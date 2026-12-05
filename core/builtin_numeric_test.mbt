@@ -1,5 +1,6 @@
 ///|
-// Source under test: core/builtin_numeric.mbt, core/builtin_range.mbt
+// Source under test: core/builtin_numeric.mbt, core/builtin_range.mbt,
+// core/builtin_numeric_nullary.mbt
 
 ///|
 test "jq 1.8.2 range zero and NaN steps produce empty streams" {

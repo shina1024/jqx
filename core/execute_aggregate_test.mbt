@@ -1,5 +1,6 @@
 ///|
-// Source under test: core/builtin_numeric.mbt, core/builtin_stream.mbt
+// Source under test: core/builtin_numeric.mbt, core/builtin_stream.mbt,
+// core/builtin_collection_nullary.mbt, core/builtin_stream_nullary.mbt
 
 ///|
 test "execute any/all compatibility" {

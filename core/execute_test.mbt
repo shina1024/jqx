@@ -1,5 +1,6 @@
 ///|
-// Source under test: core/execute.mbt, core/json_ops.mbt, core/builtin_dispatch.mbt, core/regex_ops.mbt
+// Source under test: core/execute.mbt, core/json_ops.mbt, core/builtin_dispatch.mbt, core/regex_ops.mbt,
+// core/string_ops.mbt, core/slice_ops.mbt, core/builtin_*_nullary.mbt
 
 ///|
 test "execute identity" {

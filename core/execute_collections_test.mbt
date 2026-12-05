@@ -1,5 +1,6 @@
 ///|
-// Source under test: core/collection_ops.mbt, core/builtin_collection.mbt, core/builtin_string.mbt
+// Source under test: core/collection_ops.mbt, core/builtin_collection.mbt, core/builtin_string.mbt,
+// core/builtin_collection_nullary.mbt, core/slice_ops.mbt
 
 ///|
 test "execute contains jq semantics" {

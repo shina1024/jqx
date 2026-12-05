@@ -1,5 +1,6 @@
 ///|
-// Source under test: core/path_ops.mbt, core/builtin_path.mbt
+// Source under test: core/path_ops.mbt, core/builtin_path.mbt,
+// core/slice_ops.mbt, core/builtin_stream_nullary.mbt
 
 ///|
 test "execute getpath compatibility" {
