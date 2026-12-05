@@ -160,16 +160,19 @@ fn eval_error_to_jqx_error(err : @core.EvalError) -> JqxError {
 }
 
 ///|
+#export_name("parse_json")
 pub fn parse_json(input : String) -> @core.Value raise @core.ParseError {
   @core.parse(input)
 }
 
 ///|
+#export_name("is_valid_json")
 pub fn is_valid_json(input : String) -> Bool {
   @core.valid(input)
 }
 
 ///|
+#export_name("try_parse_json")
 pub fn try_parse_json(input : String) -> Result[@core.Value, JqxError] {
   Ok(@core.parse(input)) catch {
     err => Err(parse_error_to_jqx_error(input, err))
@@ -177,11 +180,13 @@ pub fn try_parse_json(input : String) -> Result[@core.Value, JqxError] {
 }
 
 ///|
+#export_name("compile")
 pub fn compile(input : String) -> @core.Filter raise @core.FilterError {
   @core.compile(input)
 }
 
 ///|
+#export_name("try_compile")
 pub fn try_compile(input : String) -> Result[@core.Filter, JqxError] {
   Ok(@core.compile(input)) catch {
     err => Err(filter_error_to_jqx_error(input, err))
@@ -189,6 +194,7 @@ pub fn try_compile(input : String) -> Result[@core.Filter, JqxError] {
 }
 
 ///|
+#export_name("execute")
 pub fn execute(
   filter : @core.Filter,
   input : @core.Value,
@@ -197,6 +203,7 @@ pub fn execute(
 }
 
 ///|
+#export_name("try_execute")
 pub fn try_execute(
   filter : @core.Filter,
   input : @core.Value,
@@ -222,6 +229,7 @@ fn run_error_to_jqx_error(
 ///|
 /// Compatibility lane for precompiled filters:
 /// parse input JSON, execute filter, and return JSON text outputs.
+#export_name("run_compiled_json_text")
 pub fn run_compiled_json_text(
   filter : @core.Filter,
   input : String,
@@ -233,6 +241,7 @@ pub fn run_compiled_json_text(
 
 ///|
 /// Convenience lane for precompiled filters.
+#export_name("run_compiled_values")
 pub fn run_compiled_values(
   filter : @core.Filter,
   input : String,
@@ -245,6 +254,7 @@ pub fn run_compiled_values(
 ///|
 /// Compatibility lane:
 /// returns JSON text so large numbers and repr are preserved.
+#export_name("run_json_text")
 pub fn run_json_text(
   filter : String,
   input : String,
@@ -258,6 +268,7 @@ pub fn run_json_text(
 ///|
 /// Convenience lane:
 /// returns core Value values (Number uses Double semantics internally).
+#export_name("run_values")
 pub fn run_values(
   filter : String,
   input : String,

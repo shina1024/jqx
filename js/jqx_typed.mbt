@@ -20,11 +20,13 @@ pub fn[I, O] Query::to_filter(query : Query[I, O]) -> @core.Filter {
 }
 
 ///|
+#export_name("identity")
 pub fn identity() -> Query[@core.Value, @core.Value] {
   query_of_filter(@core.Filter::identity())
 }
 
 ///|
+#export_name("field")
 pub fn field(name : String) -> Query[@core.Value, @core.Value] {
   query_of_filter(
     @core.Filter::pipe(@core.Filter::identity(), @core.Filter::field(name)),
@@ -32,6 +34,7 @@ pub fn field(name : String) -> Query[@core.Value, @core.Value] {
 }
 
 ///|
+#export_name("index")
 pub fn index(i : Int32) -> Query[@core.Value, @core.Value] {
   query_of_filter(
     @core.Filter::pipe(@core.Filter::identity(), @core.Filter::index(i)),
@@ -39,6 +42,7 @@ pub fn index(i : Int32) -> Query[@core.Value, @core.Value] {
 }
 
 ///|
+#export_name("pipe")
 pub fn pipe(
   left : Query[@core.Value, @core.Value],
   right : Query[@core.Value, @core.Value],
@@ -47,6 +51,7 @@ pub fn pipe(
 }
 
 ///|
+#export_name("map")
 pub fn map(
   inner : Query[@core.Value, @core.Value],
 ) -> Query[@core.Value, @core.Value] {
@@ -58,16 +63,19 @@ pub fn map(
 /// These keep typed DSL authoring practical without exposing raw AST builders.
 
 ///|
+#export_name("literal")
 pub fn literal(value : @core.Value) -> Query[@core.Value, @core.Value] {
   query_of_filter(@core.Filter::literal(value))
 }
 
 ///|
+#export_name("iter")
 pub fn iter() -> Query[@core.Value, @core.Value] {
   query_of_filter(@core.Filter::iter())
 }
 
 ///|
+#export_name("comma")
 pub fn comma(
   left : Query[@core.Value, @core.Value],
   right : Query[@core.Value, @core.Value],
@@ -76,6 +84,7 @@ pub fn comma(
 }
 
 ///|
+#export_name("call")
 pub fn call(
   name : String,
   args : FixedArray[Query[@core.Value, @core.Value]],
@@ -86,6 +95,7 @@ pub fn call(
 }
 
 ///|
+#export_name("select")
 pub fn select(
   pred : Query[@core.Value, @core.Value],
 ) -> Query[@core.Value, @core.Value] {
@@ -93,6 +103,7 @@ pub fn select(
 }
 
 ///|
+#export_name("eq")
 pub fn eq(
   left : Query[@core.Value, @core.Value],
   right : Query[@core.Value, @core.Value],
@@ -101,6 +112,7 @@ pub fn eq(
 }
 
 ///|
+#export_name("lt")
 pub fn lt(
   left : Query[@core.Value, @core.Value],
   right : Query[@core.Value, @core.Value],
@@ -109,6 +121,7 @@ pub fn lt(
 }
 
 ///|
+#export_name("gt")
 pub fn gt(
   left : Query[@core.Value, @core.Value],
   right : Query[@core.Value, @core.Value],
@@ -117,6 +130,7 @@ pub fn gt(
 }
 
 ///|
+#export_name("and_")
 pub fn and_(
   left : Query[@core.Value, @core.Value],
   right : Query[@core.Value, @core.Value],
@@ -125,6 +139,7 @@ pub fn and_(
 }
 
 ///|
+#export_name("or_")
 pub fn or_(
   left : Query[@core.Value, @core.Value],
   right : Query[@core.Value, @core.Value],
@@ -133,6 +148,7 @@ pub fn or_(
 }
 
 ///|
+#export_name("not_")
 pub fn not_(
   value : Query[@core.Value, @core.Value],
 ) -> Query[@core.Value, @core.Value] {
@@ -140,6 +156,7 @@ pub fn not_(
 }
 
 ///|
+#export_name("add")
 pub fn add(
   left : Query[@core.Value, @core.Value],
   right : Query[@core.Value, @core.Value],
@@ -148,6 +165,7 @@ pub fn add(
 }
 
 ///|
+#export_name("if_else")
 pub fn if_else(
   cond : Query[@core.Value, @core.Value],
   then_ : Query[@core.Value, @core.Value],
@@ -159,6 +177,7 @@ pub fn if_else(
 }
 
 ///|
+#export_name("fallback")
 pub fn fallback(
   left : Query[@core.Value, @core.Value],
   right : Query[@core.Value, @core.Value],
@@ -167,6 +186,7 @@ pub fn fallback(
 }
 
 ///|
+#export_name("try_catch")
 pub fn try_catch(
   inner : Query[@core.Value, @core.Value],
   handler : Query[@core.Value, @core.Value],
@@ -175,6 +195,7 @@ pub fn try_catch(
 }
 
 ///|
+#export_name("query")
 pub fn query(
   query : Query[@core.Value, @core.Value],
   input : @core.Value,
@@ -185,6 +206,7 @@ pub fn query(
 }
 
 ///|
+#export_name("query_json_text")
 pub fn query_json_text(
   query : Query[@core.Value, @core.Value],
   input : String,
