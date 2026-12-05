@@ -1,5 +1,5 @@
 ///|
-// Source under test: core/parser_lowering.mbt
+// Source under test: core/parser_module.mbt, core/parser_as_pattern.mbt, core/parser_lowering.mbt
 
 ///|
 fn compile_diagnostic_contains(source : String, message : String) -> Bool {

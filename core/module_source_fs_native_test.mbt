@@ -1,5 +1,5 @@
 ///|
-/// Source under test: `core/module_source_fs.mbt`, `core/parser_lowering.mbt`
+/// Source under test: `core/module_source_fs.mbt`, `core/parser_module.mbt`
 using @core {clear_module_search_paths, set_module_search_paths}
 
 ///|

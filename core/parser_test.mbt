@@ -1,5 +1,7 @@
 ///|
-// Source under test: core/parser.mbt, core/parser_cursor.mbt, core/parser_atom.mbt, core/parser_expr.mbt, core/parser_lowering.mbt
+// Source under test: core/parser.mbt, core/parser_cursor.mbt, core/parser_atom.mbt,
+// core/parser_expr.mbt, core/parser_lowering.mbt, core/parser_as_pattern.mbt,
+// core/parser_definition.mbt, core/parser_update_assignment.mbt
 
 ///|
 test "parse identity" {
