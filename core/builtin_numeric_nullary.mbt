@@ -18,13 +18,13 @@ fn dispatch_nullary_numeric_builtin(
       }
     "isfinite" =>
       match input {
-        Number(n, _) =>
-          [
-            Value::boolean(
-              n == n && n != @double.infinity && n != @double.neg_infinity,
-            ),
-          ]
+        Number(n, _) => [Value::boolean(n.is_finite())]
         _ => [Value::boolean(false)]
+      }
+    "finites" =>
+      match input {
+        Number(n, _) if n.is_finite() => [input]
+        _ => []
       }
     "isinfinite" =>
       match input {

@@ -984,7 +984,16 @@
     "source_file": "jq.test",
     "source_line": 507,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-slice-extension-hidden-elements",
+    "compat_reason": "jq 1.8.2 exposes sliced-away array elements when extending a slice; jqx returns null padding as required by the vendored fixture and upstream fix 0563cba6a30c887a9dd383a72053d40a173bfc9d (#3601)",
+    "compat_removal_condition": "latest jq release pads extended slices with null instead of exposing hidden elements, incorporating upstream fix 0563cba6a30c887a9dd383a72053d40a173bfc9d",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "[0,1,2,null,null,true]"
+    ]
   },
   {
     "name": "upstream-jq-test-l511",
@@ -1458,7 +1467,16 @@
     "source_file": "jq.test",
     "source_line": 748,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-finite-nan",
+    "compat_reason": "jq 1.8.2 treats NaN as finite; jqx excludes NaN from isfinite and finites as required by the vendored fixture and upstream fix bf1da844998ca8faedd262717102dbfc197a6903 (#3510)",
+    "compat_removal_condition": "latest jq release excludes NaN from isfinite and finites, incorporating upstream fix bf1da844998ca8faedd262717102dbfc197a6903",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "false"
+    ]
   },
   {
     "name": "upstream-jq-test-l752",
@@ -1467,7 +1485,16 @@
     "source_file": "jq.test",
     "source_line": 752,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-finite-nan",
+    "compat_reason": "jq 1.8.2 treats NaN as finite; jqx excludes NaN from isfinite and finites as required by the vendored fixture and upstream fix bf1da844998ca8faedd262717102dbfc197a6903 (#3510)",
+    "compat_removal_condition": "latest jq release excludes NaN from isfinite and finites, incorporating upstream fix bf1da844998ca8faedd262717102dbfc197a6903",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "[true, true, false, false, false]"
+    ]
   },
   {
     "name": "upstream-jq-test-l756",
@@ -1476,7 +1503,16 @@
     "source_file": "jq.test",
     "source_line": 756,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-finite-nan",
+    "compat_reason": "jq 1.8.2 treats NaN as finite; jqx excludes NaN from isfinite and finites as required by the vendored fixture and upstream fix bf1da844998ca8faedd262717102dbfc197a6903 (#3510)",
+    "compat_removal_condition": "latest jq release excludes NaN from isfinite and finites, incorporating upstream fix bf1da844998ca8faedd262717102dbfc197a6903",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "[0, 1]"
+    ]
   },
   {
     "name": "upstream-jq-test-l760",
@@ -2057,7 +2093,16 @@
     "source_file": "jq.test",
     "source_line": 1108,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-destructuring-break",
+    "compat_reason": "jq 1.8.2 catches break inside destructuring alternatives and retries the next pattern; jqx propagates break and returns only the first pattern as required by the vendored fixture and upstream fix 6c8be16e2b84eab5fe7b33979fe7c497f2a0c795 (#3592)",
+    "compat_removal_condition": "latest jq release propagates break through destructuring alternatives and matches this fixture, incorporating upstream fix 6c8be16e2b84eab5fe7b33979fe7c497f2a0c795",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "{\"a\":7,\"b\":null}"
+    ]
   },
   {
     "name": "upstream-jq-test-l1112",
@@ -2066,7 +2111,16 @@
     "source_file": "jq.test",
     "source_line": 1112,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-destructuring-break",
+    "compat_reason": "jq 1.8.2 catches break inside destructuring alternatives and retries the next pattern; jqx propagates break and returns only the first pattern as required by the vendored fixture and upstream fix 6c8be16e2b84eab5fe7b33979fe7c497f2a0c795 (#3592)",
+    "compat_removal_condition": "latest jq release propagates break through destructuring alternatives and matches this fixture, incorporating upstream fix 6c8be16e2b84eab5fe7b33979fe7c497f2a0c795",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "[{\"a\":7,\"b\":null}]"
+    ]
   },
   {
     "name": "upstream-jq-test-l1116",
@@ -3922,7 +3976,16 @@
     "source_file": "jq.test",
     "source_line": 2003,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-negative-gmtime",
+    "compat_reason": "jq 1.8.2 truncates rather than floors negative fractional timestamps; jqx returns [1969,11,31,23,59,59.5] as required by the vendored fixture and upstream fix 6aeafff056a988c20672ac1359b2beea13fb9315 (#3634)",
+    "compat_removal_condition": "latest jq release returns [1969,11,31,23,59,59.5] for this fixture, incorporating upstream fix 6aeafff056a988c20672ac1359b2beea13fb9315",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "[1969,11,31,23,59,59.5]"
+    ]
   },
   {
     "name": "upstream-jq-test-l2008",
@@ -5066,7 +5129,19 @@
     "source_file": "jq.test",
     "source_line": 2558,
     "source_kind": "runtime",
-    "source_expected_count": 4
+    "source_expected_count": 4,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-double-rounding",
+    "compat_reason": "jq 1.8.2 rounds long decimal literals twice when converting to double; jqx rounds all digits once as required by the vendored fixture and upstream fix 0777ba33fc206f05967851b2231e6c4091e07a76 (#3695)",
+    "compat_removal_condition": "latest jq release converts these long literals to the fixture's nearest doubles, incorporating upstream fix 0777ba33fc206f05967851b2231e6c4091e07a76",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "\"100000000000000050\"",
+      "\"-12345678901234566\"",
+      "\"9007199254740994\"",
+      "\"1.0000000000000002\""
+    ]
   },
   {
     "name": "upstream-jq-test-l2566",
@@ -5625,7 +5700,17 @@
     "source_file": "jq.test",
     "source_line": 2860,
     "source_kind": "runtime",
-    "source_expected_count": 2
+    "source_expected_count": 2,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-reduce-init-backtracking",
+    "compat_reason": "jq 1.8.2 loses reduce input when backtracking over multiple initializer outputs; jqx returns 3 and 13 as required by the vendored fixture and upstream fix df24981307658868759faaea76b817cc62dd6be0 (#3633)",
+    "compat_removal_condition": "latest jq release preserves reduce input across initializer backtracking and returns 3 and 13 for this fixture, incorporating upstream fix df24981307658868759faaea76b817cc62dd6be0",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "3",
+      "13"
+    ]
   },
   {
     "name": "upstream-jq-test-l2866",
@@ -5904,7 +5989,16 @@
     "source_file": "base64.test",
     "source_line": 50,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-base64-padding",
+    "compat_reason": "jq 1.8.2 stops decoding at the first padding character and ignores trailing data; jqx rejects data after padding as required by the vendored fixture and upstream fix 3e208ae2b67e3963a6ca5eca99005556046fef82 (#3732)",
+    "compat_removal_condition": "latest jq release rejects data after base64 padding and matches this fixture, incorporating upstream fix 3e208ae2b67e3963a6ca5eca99005556046fef82",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "\"string (\\\"YWJjZA==ZWZn\\\") is not valid base64 data\""
+    ]
   },
   {
     "name": "upstream-base64-test-l54",
@@ -5913,7 +6007,16 @@
     "source_file": "base64.test",
     "source_line": 54,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-base64-padding",
+    "compat_reason": "jq 1.8.2 stops decoding at the first padding character and ignores trailing data; jqx rejects data after padding as required by the vendored fixture and upstream fix 3e208ae2b67e3963a6ca5eca99005556046fef82 (#3732)",
+    "compat_removal_condition": "latest jq release rejects data after base64 padding and matches this fixture, incorporating upstream fix 3e208ae2b67e3963a6ca5eca99005556046fef82",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "\"string (\\\"YW=Jj\\\") is not valid base64 data\""
+    ]
   },
   {
     "name": "upstream-base64-test-l58",
@@ -5922,7 +6025,16 @@
     "source_file": "base64.test",
     "source_line": 58,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-base64-padding",
+    "compat_reason": "jq 1.8.2 stops decoding at the first padding character and ignores trailing data; jqx rejects data after padding as required by the vendored fixture and upstream fix 3e208ae2b67e3963a6ca5eca99005556046fef82 (#3732)",
+    "compat_removal_condition": "latest jq release rejects data after base64 padding and matches this fixture, incorporating upstream fix 3e208ae2b67e3963a6ca5eca99005556046fef82",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "\"string (\\\"=YWJj\\\") is not valid base64 data\""
+    ]
   },
   {
     "name": "upstream-base64-test-l62",
@@ -5931,7 +6043,16 @@
     "source_file": "base64.test",
     "source_line": 62,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-base64-padding",
+    "compat_reason": "jq 1.8.2 stops decoding at the first padding character and ignores trailing data; jqx rejects data after padding as required by the vendored fixture and upstream fix 3e208ae2b67e3963a6ca5eca99005556046fef82 (#3732)",
+    "compat_removal_condition": "latest jq release rejects data after base64 padding and matches this fixture, incorporating upstream fix 3e208ae2b67e3963a6ca5eca99005556046fef82",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "\"string (\\\"bW9ua2V5Cg== ZmlzaAo=\\\") is not valid base64 data\""
+    ]
   },
   {
     "name": "upstream-base64-test-l67",
@@ -5940,7 +6061,17 @@
     "source_file": "base64.test",
     "source_line": 67,
     "source_kind": "runtime",
-    "source_expected_count": 2
+    "source_expected_count": 2,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-base64-padding",
+    "compat_reason": "jq 1.8.2 decodes only the first padded segment of separately encoded interpolations; jqx rejects data after padding as required by the vendored fixture and upstream fix 3e208ae2b67e3963a6ca5eca99005556046fef82 (#3732)",
+    "compat_removal_condition": "latest jq release rejects data after base64 padding and matches this fixture, incorporating upstream fix 3e208ae2b67e3963a6ca5eca99005556046fef82",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "\"YQ==YmM=\"",
+      "\"string (\\\"YQ==YmM=\\\") is not valid base64 data\""
+    ]
   },
   {
     "name": "upstream-base64-test-l73",

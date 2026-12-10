@@ -68,15 +68,11 @@ fn chars_slice_to_string(
 }
 
 ///|
-priv enum CompiledRegexMatcher {
-  Native(@regex_engine.Regex)
-  TopLevelPositiveLookahead(@regex_engine.Regex)
-}
-
-///|
 priv struct CompiledRegexPattern {
-  matcher : CompiledRegexMatcher
+  regex : @regex_engine.Regex
   group_names : ReadOnlyArray[String?]
+  match_group : Int32
+  lookbehind_width : Int32
   skip_empty_match : Bool
 }
 
@@ -85,6 +81,20 @@ priv struct RegexMatchData {
   start : Int32
   end_ : Int32
   result : @regex_engine.MatchResult
+  match_group : Int32
+}
+
+///|
+fn RegexMatchData::capture_group(
+  self : RegexMatchData,
+  index : Int32,
+) -> (Int32, Int32)? {
+  let index = if self.match_group != 0 && index >= self.match_group {
+    index + 1
+  } else {
+    index
+  }
+  self.result.group(index)
 }
 
 ///|
@@ -199,93 +209,47 @@ fn regex_rewrite_multiline(
 }
 
 ///|
-fn regex_extract_top_level_positive_lookahead(pattern : String) -> String? {
-  let chars = string_to_chars(pattern)
-  let len = chars.length()
-  if len < 4 {
-    return None
-  }
-  if chars[0] != '(' ||
-    chars[1] != '?' ||
-    chars[2] != '=' ||
-    chars[len - 1] != ')' {
-    return None
-  }
-  let mut escaped = false
-  let mut in_char_class = false
-  let mut depth = 0
-  for i in 0..<len {
-    let ch = chars[i]
-    if escaped {
-      escaped = false
-      continue
-    }
-    if ch == '\\' {
-      escaped = true
-      continue
-    }
-    if in_char_class {
-      if ch == ']' {
-        in_char_class = false
-      }
-      continue
-    }
-    if ch == '[' {
-      in_char_class = true
-      continue
-    }
-    if ch == '(' {
-      depth += 1
-      continue
-    }
-    if ch == ')' {
-      depth -= 1
-      if depth < 0 {
-        return None
-      }
-      if depth == 0 && i != len - 1 {
-        return None
-      }
-      continue
-    }
-  }
-  if escaped || in_char_class || depth != 0 {
-    return None
-  }
-  Some(chars_slice_to_string(chars, 3, len - 1))
-}
+const REGEX_MAX_WIDTH = 0x7fffffff
 
 ///|
-fn regex_parse_pattern(
-  pattern : String,
-  flags : String,
-) -> @regex_engine.Pattern raise EvalError {
-  let mut source = pattern
-  if split_regex_flag_enabled(flags, 'i') {
-    source = "(?i:" + source + ")"
+fn regex_fixed_width(pattern : @regex_engine.Pattern) -> Int32? {
+  match pattern.desc {
+    Char(_) => Some(1)
+    Assertion(_) => Some(0)
+    Capture(inner, ..) | Preference(_, inner) => regex_fixed_width(inner)
+    Sequence(parts) => {
+      let mut width = 0
+      for part in parts {
+        guard regex_fixed_width(part) is Some(n) && n <= REGEX_MAX_WIDTH - width else {
+          return None
+        }
+        width += n
+      }
+      Some(width)
+    }
+    Alternation(parts) => {
+      guard parts.get(0) is Some(first) &&
+        regex_fixed_width(first) is Some(width) else {
+        return None
+      }
+      for i in 1..<parts.length() {
+        if regex_fixed_width(parts[i]) != Some(width) {
+          return None
+        }
+      }
+      Some(width)
+    }
+    Quantifier(q, inner) => {
+      guard q.max == Some(q.min) && regex_fixed_width(inner) is Some(n) else {
+        return None
+      }
+      if q.min == 0 || n <= REGEX_MAX_WIDTH / q.min {
+        Some(n * q.min)
+      } else {
+        None
+      }
+    }
   }
-  let parsed = try
-    @regex_parser.parse(profile=regex_unicode_profile, mode=String, source[:])
-  catch {
-    err => raise TypeError("Regex failure: " + err.to_string())
-  } noraise {
-    value => value
-  }
-  if split_regex_flag_enabled(flags, 'm') ||
-    split_regex_flag_enabled(flags, 'p') {
-    regex_rewrite_multiline(parsed)
-  } else {
-    parsed
-  }
-}
-
-///|
-fn regex_compile_engine_pattern(
-  pattern : String,
-  flags : String,
-) -> @regex_engine.Regex raise EvalError {
-  let parsed = regex_parse_pattern(pattern, flags)
-  @regex_engine.compile(profile=regex_unicode_profile, parsed)
 }
 
 ///|
@@ -297,22 +261,54 @@ fn regex_compile_pattern_uncached(
   if split_regex_flag_enabled(flags, 'x') {
     normalized = regex_apply_extended_mode(normalized)
   }
-  let skip_empty_match = split_regex_flag_enabled(flags, 'n')
-  if regex_extract_top_level_positive_lookahead(normalized)
-    is Some(lookahead_inner) {
-    let lookahead_regex = regex_compile_engine_pattern(lookahead_inner, flags)
-    {
-      matcher: TopLevelPositiveLookahead(lookahead_regex),
-      group_names: lookahead_regex.group_names(),
-      skip_empty_match,
+  let (before, body, after) = @regex_parser.parse_with_context(
+    profile=regex_unicode_profile,
+    mode=String,
+    caseless=split_regex_flag_enabled(flags, 'i'),
+    normalized[:],
+  ) catch {
+    err => raise TypeError("Regex failure: " + err.to_string())
+  }
+  let lookbehind_width = match before {
+    Some(pat) => {
+      guard regex_fixed_width(pat) is Some(width) else {
+        raise TypeError("Regex failure: lookbehind must have fixed width")
+      }
+      width
     }
+    None => 0
+  }
+  // An empty capture name cannot occur in source. It marks the consumed span
+  // while the DFA matches and records captures in the surrounding assertions.
+  let parsed = if before is None && after is None {
+    body
   } else {
-    let regex = regex_compile_engine_pattern(normalized, flags)
-    {
-      matcher: Native(regex),
-      group_names: regex.group_names(),
-      skip_empty_match,
-    }
+    @regex_engine.seq([
+      before.unwrap_or(@regex_engine.epsilon),
+      @regex_engine.capture(name="", body),
+      after.unwrap_or(@regex_engine.epsilon),
+    ])
+  }
+  let parsed = if split_regex_flag_enabled(flags, 'm') ||
+    split_regex_flag_enabled(flags, 'p') {
+    regex_rewrite_multiline(parsed)
+  } else {
+    parsed
+  }
+  let regex = @regex_engine.compile(profile=regex_unicode_profile, parsed)
+  let names = regex.group_names()
+  let match_group = names.search(Some("")).unwrap_or(0)
+  let group_names = if match_group == 0 {
+    names
+  } else {
+    ReadOnlyArray::from_array([ for name in names if name != Some("") => name ])
+  }
+  {
+    regex,
+    group_names,
+    match_group,
+    lookbehind_width,
+    skip_empty_match: split_regex_flag_enabled(flags, 'n'),
   }
 }
 
@@ -348,54 +344,6 @@ fn regex_slice_string(
 }
 
 ///|
-fn regex_find_native_next_match(
-  regex : @regex_engine.Regex,
-  input : Array[Char],
-  search_start : Int32,
-) -> RegexMatchData? {
-  match regex.execute(input, search_start) {
-    None => None
-    Some(result) =>
-      match result.group(0) {
-        None => None
-        Some((start, end_)) => Some({ start, end_, result, })
-      }
-  }
-}
-
-///|
-fn regex_find_top_level_lookahead_match(
-  regex : @regex_engine.Regex,
-  input : Array[Char],
-  search_start : Int32,
-) -> RegexMatchData? {
-  let len = input.length()
-  let mut current_start = search_start
-  while current_start <= len {
-    match regex.execute(input, current_start) {
-      None => return None
-      Some(result) =>
-        match result.group(0) {
-          None => return None
-          Some((inner_start, _)) =>
-            if inner_start == current_start {
-              return Some({ start: current_start, end_: current_start, result, })
-            } else if inner_start > current_start {
-              current_start = inner_start
-              continue
-            } else if current_start < len {
-              current_start += 1
-              continue
-            } else {
-              return None
-            }
-        }
-    }
-  }
-  None
-}
-
-///|
 fn regex_find_next_match(
   compiled : CompiledRegexPattern,
   input : Array[Char],
@@ -404,24 +352,23 @@ fn regex_find_next_match(
   let len = input.length()
   let mut current_start = search_start
   while current_start <= len {
-    let found = match compiled.matcher {
-      Native(regex) => regex_find_native_next_match(regex, input, current_start)
-      TopLevelPositiveLookahead(regex) =>
-        regex_find_top_level_lookahead_match(regex, input, current_start)
+    let start = (current_start - compiled.lookbehind_width).max(0)
+    guard compiled.regex.execute(input, start) is Some(result) &&
+      result.group(compiled.match_group) is Some((match_start, end_)) else {
+      return None
     }
-    match found {
-      None => return None
-      Some(result) =>
-        if compiled.skip_empty_match && result.start == result.end_ {
-          if result.start < len {
-            current_start = result.start + 1
-            continue
-          } else {
-            return None
-          }
-        } else {
-          return Some(result)
-        }
+    if compiled.skip_empty_match && match_start == end_ {
+      if match_start == len {
+        return None
+      }
+      current_start = match_start + 1
+    } else {
+      return Some({
+        start: match_start,
+        end_,
+        result,
+        match_group: compiled.match_group,
+      })
     }
   }
   None
@@ -430,10 +377,10 @@ fn regex_find_next_match(
 ///|
 fn regex_group_value_or_null(
   s : Array[Char],
-  result : @regex_engine.MatchResult,
+  result : RegexMatchData,
   index : Int32,
 ) -> Value {
-  match result.group(index) {
+  match result.capture_group(index) {
     Some((start, end_)) => Value::string(regex_slice_string(s, start, end_))
     None => Value::null()
   }
@@ -442,7 +389,7 @@ fn regex_group_value_or_null(
 ///|
 fn regex_capture_entry(
   s : Array[Char],
-  result : @regex_engine.MatchResult,
+  result : RegexMatchData,
   group_names : ReadOnlyArray[String?],
   index : Int32,
 ) -> Value {
@@ -450,7 +397,7 @@ fn regex_capture_entry(
     Some(Some(name)) => Value::string(name)
     _ => Value::null()
   }
-  match result.group(index) {
+  match result.capture_group(index) {
     Some((start, end_)) =>
       if start == end_ {
         Value::object_from_entries([
@@ -480,7 +427,7 @@ fn regex_capture_entry(
 ///|
 fn regex_named_capture_object(
   s : Array[Char],
-  result : @regex_engine.MatchResult,
+  result : RegexMatchData,
   group_names : ReadOnlyArray[String?],
 ) -> Value {
   let out = Map([])
@@ -546,7 +493,7 @@ fn regex_scan_values(
         if has_captures {
           let groups = []
           for i in 1..<compiled.group_names.length() {
-            groups.push(regex_group_value_or_null(s, found.result, i))
+            groups.push(regex_group_value_or_null(s, found, i))
           }
           out.push(Value::array(groups))
         } else {
@@ -626,9 +573,7 @@ fn regex_match_objects(
       Some(found) => {
         let captures = []
         for i in 1..<compiled.group_names.length() {
-          captures.push(
-            regex_capture_entry(s, found.result, compiled.group_names, i),
-          )
+          captures.push(regex_capture_entry(s, found, compiled.group_names, i))
         }
         out.push(
           Value::object_from_entries([
@@ -675,9 +620,7 @@ fn regex_capture_objects(
   while search_start <= len {
     match regex_find_next_match(compiled, s, search_start) {
       Some(found) => {
-        out.push(
-          regex_named_capture_object(s, found.result, compiled.group_names),
-        )
+        out.push(regex_named_capture_object(s, found, compiled.group_names))
         if !global {
           return out
         }
@@ -771,7 +714,7 @@ fn regex_substitute_values(
         }
         let replacement_input = regex_named_capture_object(
           s,
-          found.result,
+          found,
           compiled.group_names,
         )
         let replacement_values_json = execute_with_runtime(

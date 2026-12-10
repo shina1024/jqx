@@ -331,10 +331,24 @@ fn day_of_year_from_date(year : Int32, month : Int32, day : Int32) -> Int32 {
 ///|
 fn epoch_seconds_to_datetime_components(
   seconds : Double,
-) -> (Int32, Int32, Int32, Int32, Int32, Double, Int32, Int32) {
-  // Seconds beyond 2038 exceed Int32 even though their day count still fits.
-  let days = (seconds / 86400.0).floor().to_int()
-  let seconds_of_day = seconds - days.to_double() * 86400.0
+) -> (Int32, Int32, Int32, Int32, Int32, Double, Int32, Int32) raise EvalError {
+  // January 1 of years INT_MIN + 1900 and INT_MAX + 1. The struct tm year
+  // (relative to 1900) and the calendar year must both fit in Int32.
+  guard seconds >= -67_768_040_609_740_800.0 &&
+    seconds < 67_767_976_233_532_800.0 else {
+    raise TypeError(
+      "error converting number of seconds since epoch to datetime",
+    )
+  }
+  // Gregorian dates and weekdays repeat every 400 years (146097 days).
+  let cycle_seconds = 146097L * 86400L
+  let whole = seconds.floor()
+  let cycles = whole.to_int64() / cycle_seconds
+  let remainder = (whole.to_int64() % cycle_seconds).to_double()
+  let days = (remainder / 86400.0).floor().to_int()
+  let seconds_of_day = remainder -
+    days.to_double() * 86400.0 +
+    (seconds - whole)
   let hour = (seconds_of_day / 3600.0).floor().to_int()
   let minute = ((seconds_of_day - hour.to_double() * 3600.0) / 60.0)
     .floor()
@@ -342,8 +356,9 @@ fn epoch_seconds_to_datetime_components(
   let second = seconds_of_day -
     hour.to_double() * 3600.0 -
     minute.to_double() * 60.0
-  let (year, month, day) = civil_from_days(days)
-  let day_of_year = day_of_year_from_date(year, month, day)
+  let (cycle_year, month, day) = civil_from_days(days)
+  let year = (cycle_year.to_int64() + cycles * 400L).to_int()
+  let day_of_year = day_of_year_from_date(cycle_year, month, day)
   let day_of_week = positive_mod_int(days + 4, 7)
   (year, month, day, hour, minute, second, day_of_week, day_of_year)
 }
@@ -620,7 +635,7 @@ fn format_datetime_with_strftime_pattern(
 fn strptime_utc_components(
   input : String,
   pattern : String,
-) -> (Int32, Int32, Int32, Int32, Int32, Double, Int32, Int32)? {
+) -> (Int32, Int32, Int32, Int32, Int32, Double, Int32, Int32)? raise EvalError {
   if pattern == "%Y-%m-%dT%H:%M:%SZ" {
     return match parse_rfc3339_utc_seconds(input) {
       Some(seconds) => Some(epoch_seconds_to_datetime_components(seconds))
