@@ -43,13 +43,13 @@ type Expr
 pub(all) struct Mark(Int32)
 pub fn Mark::compare(Self, Self) -> Int32
 pub fn Mark::equal(Self, Self) -> Bool
+pub fn Mark::ge(Self, Self) -> Bool
+pub fn Mark::gt(Self, Self) -> Bool
 pub fn Mark::hash(Self) -> Int32
 pub fn Mark::hash_combine(Self, Hasher) -> Unit
+pub fn Mark::le(Self, Self) -> Bool
+pub fn Mark::lt(Self, Self) -> Bool
 pub fn Mark::not_equal(Self, Self) -> Bool
-pub fn Mark::op_ge(Self, Self) -> Bool
-pub fn Mark::op_gt(Self, Self) -> Bool
-pub fn Mark::op_le(Self, Self) -> Bool
-pub fn Mark::op_lt(Self, Self) -> Bool
 
 #derive(Eq, Hash)
 type MarkSlotMap
