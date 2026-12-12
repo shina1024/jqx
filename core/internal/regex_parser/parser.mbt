@@ -353,11 +353,13 @@ fn Parser::term(
 fn Parser::alternative(
   rest : StringView,
   ctx~ : ParserContext,
+  stop_at_lookahead~ : Bool = false,
 ) -> (StringView, Pattern) raise ParserError {
   let seq = []
   let rest = for rest = rest {
     match rest {
       [] | ['|' | ')', ..] => break rest
+      ['(', '?', '=', ..] if stop_at_lookahead => break rest
       _ => {
         let (rest, pat) = Parser::term(rest, ctx~)
         seq.push(pat)
@@ -390,9 +392,17 @@ fn Parser::disjunction(
   rest : StringView,
   ctx~ : ParserContext,
 ) -> (StringView, Pattern) raise ParserError {
-  let alts = []
   let (rest, alt) = Parser::alternative(rest, ctx~)
-  alts.push(alt)
+  Parser::remaining_alternatives(rest, alt, ctx~)
+}
+
+///|
+fn Parser::remaining_alternatives(
+  rest : StringView,
+  first : Pattern,
+  ctx~ : ParserContext,
+) -> (StringView, Pattern) raise ParserError {
+  let alts = [first]
   let rest = for rest = rest {
     match rest {
       ['|', .. rest] => {
@@ -418,4 +428,43 @@ pub fn parse(
     raise ctx.error_at(rest, HINT_UNEXPECTED_CHAR)
   }
   pat
+}
+
+///|
+/// Parse positive assertions at the edges of a single top-level sequence.
+pub fn parse_with_context(
+  profile~ : Profile,
+  mode~ : Mode,
+  caseless~ : Bool,
+  pattern : StringView,
+) -> (Pattern?, Pattern, Pattern?) raise ParserError {
+  let ctx = ParserContext::new(profile~, base=pattern.start_offset(), mode~)
+  let ctx = { ..ctx, ignore_case: caseless, }
+  let (rest, before) = match pattern {
+    ['(', '?', '<', '=', .. rest] => {
+      let (rest, pat) = Parser::parse_group_continue(rest, ctx~)
+      (rest, Some(pat))
+    }
+    _ => (pattern, None)
+  }
+  let (rest, body) = Parser::alternative(rest, ctx~, stop_at_lookahead=true)
+  let (rest, after) = match rest {
+    ['(', '?', '=', .. rest] => {
+      let (rest, pat) = Parser::parse_group_continue(rest, ctx~)
+      (rest, Some(pat))
+    }
+    _ => (rest, None)
+  }
+  let (rest, body) = if before is None && after is None && rest is ['|', ..] {
+    Parser::remaining_alternatives(rest, body, ctx~)
+  } else {
+    (rest, body)
+  }
+  guard rest.is_empty() else { raise ctx.error_at(rest, HINT_UNEXPECTED_CHAR) }
+  if caseless {
+    let fold = pat => pattern_map_char(pat, ignore_case)
+    (before.map(fold), fold(body), after.map(fold))
+  } else {
+    (before, body, after)
+  }
 }

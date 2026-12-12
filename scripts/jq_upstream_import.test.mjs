@@ -5,6 +5,24 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { upstreamExpectedOutput } from "./jq_expected_output.mjs";
+
+test("upstream expectations compact JSON whitespace without changing tokens", () => {
+  assert.equal(
+    upstreamExpectedOutput([
+      '[true, true, false, false, false]',
+      '{ "z": 9007199254740993, "a": -0, "decimal": 1.0000, "huge": 1e999 }',
+      String.raw`[ "a b", "escaped \" quote", "literal\\", "\t" ]`,
+    ]),
+    '[true,true,false,false,false]\n' +
+      '{"z":9007199254740993,"a":-0,"decimal":1.0000,"huge":1e999}\n' +
+      String.raw`["a b","escaped \" quote","literal\\","\t"]`,
+  );
+});
+
+test("empty upstream output stays empty", () => {
+  assert.equal(upstreamExpectedOutput([]), "");
+});
 
 test("Windows strftime exceptions remain attached to strftime after fixture sync", () => {
   const cases = JSON.parse(

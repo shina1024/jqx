@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { upstreamExpectedOutput } from "./jq_expected_output.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -460,7 +461,7 @@ function main() {
       const jqxStderr = cleanOutput(jqxRun.stderr);
       const jqxClass = classifyRunOutput(jqxStdout, jqxStderr);
       if (compatActive && sourceKind === "runtime" && testCase.source_expected != null) {
-        const sourceExpected = testCase.source_expected.join("\n");
+        const sourceExpected = upstreamExpectedOutput(testCase.source_expected);
         if (
           jqxRun.status !== 0 ||
           jqxClass.valueText !== sourceExpected ||
