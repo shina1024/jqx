@@ -10,6 +10,8 @@ import {
 // Values
 pub fn parse(profile~ : @shared_types.Profile, mode~ : Mode, StringView) -> @ast.Pattern raise ParserError
 
+pub fn parse_with_context(profile~ : @shared_types.Profile, mode~ : Mode, caseless~ : Bool, StringView) -> (@ast.Pattern?, @ast.Pattern, @ast.Pattern?) raise ParserError
+
 // Errors
 #derive(@debug.Debug)
 type ParserError

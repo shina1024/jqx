@@ -44,6 +44,33 @@ test "jq 1.8.2 range with three arguments uses JSON comparison and addition" {
 }
 
 ///|
+test "finites emits only finite numbers and preserves their representation" {
+  @debug.assert_eq(
+    must_run_json_text(
+      "[.[], nan, infinite, -infinite | finites]", "[null,true,{},[],\"2\",0,-1.5,9007199254740993]",
+    ),
+    ["[0,-1.5,9007199254740993]"],
+  )
+}
+
+///|
+test "out-of-range epoch seconds produce catchable datetime errors" {
+  @debug.assert_eq(
+    must_run_json_text(
+      (
+        #|[(1e20, -1e20, infinite, -infinite, nan, 9223372036854775808,
+        #|  18446744073709551616, -18446744073709551616)
+        #| | (try gmtime catch ., try localtime catch .,
+        #|    try strftime("%Y") catch ., try strflocaltime("%Y") catch .)]
+        #| | length == 32 and all(. == "error converting number of seconds since epoch to datetime")
+      ),
+      "null",
+    ),
+    ["true"],
+  )
+}
+
+///|
 // jq master fix 6aeafff056a988c20672ac1359b2beea13fb9315, after jq 1.8.2.
 // Lock intended outputs independently of the narrowly declared oracle exceptions.
 test "gmtime floors negative fractional timestamps as fixed upstream does" {
