@@ -2,8 +2,8 @@
 
 - upstream: https://github.com/jqlang/jq.git
 - ref: master
-- commit: 5c001b18d7237cce1fdba63608732163f978dd23
-- synced_at_utc: 2026-11-23
+- commit: 77f38e14313305cfef2c3cb44cc4e7a159460112
+- synced_at_utc: 2026-12-07
 
 This directory is copied from `jqlang/jq` using `scripts/update_jq_tests.ps1`
 or `scripts/update_jq_tests.sh`.
