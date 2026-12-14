@@ -461,7 +461,10 @@ function main() {
       const jqxStderr = cleanOutput(jqxRun.stderr);
       const jqxClass = classifyRunOutput(jqxStdout, jqxStderr);
       if (compatActive && sourceKind === "runtime" && testCase.source_expected != null) {
-        const sourceExpected = upstreamExpectedOutput(testCase.source_expected);
+        const sourceExpected = upstreamExpectedOutput(
+          testCase.source_expected,
+          testCase.compat_empty_capture_cli_order,
+        );
         if (
           jqxRun.status !== 0 ||
           jqxClass.valueText !== sourceExpected ||
@@ -487,6 +490,22 @@ function main() {
       const expectedStatusesMatch =
         expectStatus == null ||
         (jqRun.status === expectStatus && jqxRun.status === expectStatus);
+
+      if (compatActive && testCase.compat_status_only) {
+        if (
+          expectStatus == null ||
+          jqxRun.status !== expectStatus ||
+          jqStdout !== jqxStdout ||
+          jqClass.errorText !== jqxClass.errorText ||
+          jqClass.debugText !== jqxClass.debugText ||
+          jqClass.stderrOtherText !== jqxClass.stderrOtherText
+        ) {
+          failed += 1;
+          diffRecords.push({ name, category: "unexpected-cli-difference", jq_out: jqClass.mergedText, jqx_out: jqxClass.mergedText });
+          console.log("[FAIL] " + name + " (expected only a jq exit status difference)");
+          continue;
+        }
+      }
 
       let ok = false;
       if (expectError) {

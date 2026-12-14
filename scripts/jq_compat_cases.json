@@ -1685,6 +1685,92 @@
     "compat_status": "pass"
   },
   {
+    "name": "cli-earlier-error-division",
+    "filter": "1 / .",
+    "input": "0\n2",
+    "jq_args": [],
+    "jqx_args": [],
+    "expect_status": 5,
+    "compat_status": "temporary_exception",
+    "compat_status_only": true,
+    "compat_ledger_id": "jq-1.8.2-earlier-input-error",
+    "compat_reason": "jq 1.8.2 replaces an earlier error status with the last input status; jqx retains 5 as required by upstream tests/shtest (#3753)",
+    "compat_removal_condition": "latest jq release retains exit status 5 after later inputs while matching stdout and stderr",
+    "compat_stale_policy": "fail"
+  },
+  {
+    "name": "cli-earlier-error-raw-nul",
+    "filter": ".",
+    "input": "\"a\\u0000b\"\n\"ok\"",
+    "jq_args": [
+      "--raw-output0"
+    ],
+    "jqx_args": [
+      "--raw-output0"
+    ],
+    "expect_status": 5,
+    "compat_status": "temporary_exception",
+    "compat_status_only": true,
+    "compat_ledger_id": "jq-1.8.2-earlier-input-error",
+    "compat_reason": "jq 1.8.2 replaces an earlier error status with the last input status; jqx retains 5 as required by upstream tests/shtest (#3753)",
+    "compat_removal_condition": "latest jq release retains exit status 5 after later inputs while matching stdout and stderr",
+    "compat_stale_policy": "fail"
+  },
+  {
+    "name": "cli-earlier-error-null",
+    "filter": "if . == 0 then error(\"e\") else null end",
+    "input": "0\n2",
+    "jq_args": [
+      "-e"
+    ],
+    "jqx_args": [
+      "-e"
+    ],
+    "expect_status": 5,
+    "compat_status": "temporary_exception",
+    "compat_status_only": true,
+    "compat_ledger_id": "jq-1.8.2-earlier-input-error",
+    "compat_reason": "jq 1.8.2 replaces an earlier error status with the last input status; jqx retains 5 as required by upstream tests/shtest (#3753)",
+    "compat_removal_condition": "latest jq release retains exit status 5 after later inputs while matching stdout and stderr",
+    "compat_stale_policy": "fail"
+  },
+  {
+    "name": "cli-earlier-error-empty",
+    "filter": "if . == 0 then error(\"e\") else empty end",
+    "input": "0\n2",
+    "jq_args": [
+      "-e"
+    ],
+    "jqx_args": [
+      "-e"
+    ],
+    "expect_status": 5,
+    "compat_status": "temporary_exception",
+    "compat_status_only": true,
+    "compat_ledger_id": "jq-1.8.2-earlier-input-error",
+    "compat_reason": "jq 1.8.2 replaces an earlier error status with the last input status; jqx retains 5 as required by upstream tests/shtest (#3753)",
+    "compat_removal_condition": "latest jq release retains exit status 5 after later inputs while matching stdout and stderr",
+    "compat_stale_policy": "fail"
+  },
+  {
+    "name": "cli-earlier-error-success",
+    "filter": "if . == 0 then error(\"e\") else . end",
+    "input": "0\n2",
+    "jq_args": [
+      "-e"
+    ],
+    "jqx_args": [
+      "-e"
+    ],
+    "expect_status": 5,
+    "compat_status": "temporary_exception",
+    "compat_status_only": true,
+    "compat_ledger_id": "jq-1.8.2-earlier-input-error",
+    "compat_reason": "jq 1.8.2 replaces an earlier error status with the last input status; jqx retains 5 as required by upstream tests/shtest (#3753)",
+    "compat_removal_condition": "latest jq release retains exit status 5 after later inputs while matching stdout and stderr",
+    "compat_stale_policy": "fail"
+  },
+  {
     "name": "cli-exit-status-false",
     "filter": ".",
     "input": "false",

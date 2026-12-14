@@ -85,7 +85,7 @@
     "jqx_stderr": ""
   },
   {
-    "name": "upstream-jq-test-l1108",
+    "name": "upstream-jq-test-l1112",
     "category": "temporary-exception",
     "compat_status": "temporary_exception",
     "compat_ledger_id": "jq-1.8.2-destructuring-break",
@@ -102,7 +102,7 @@
     "jqx_stderr": ""
   },
   {
-    "name": "upstream-jq-test-l1112",
+    "name": "upstream-jq-test-l1116",
     "category": "temporary-exception",
     "compat_status": "temporary_exception",
     "compat_ledger_id": "jq-1.8.2-destructuring-break",
@@ -119,7 +119,58 @@
     "jqx_stderr": ""
   },
   {
-    "name": "upstream-jq-test-l1540",
+    "name": "upstream-jq-test-l1245",
+    "category": "temporary-exception",
+    "compat_status": "temporary_exception",
+    "compat_ledger_id": "jq-1.8.2-del-stable-indices",
+    "compat_reason": "jq 1.8.2 deletes overlapping paths using shifted array indices; jqx follows the vendored upstream fixture",
+    "compat_removal_condition": "latest jq release uses original array indices for overlapping deletions (#3786) and matches the fixture",
+    "compat_stale_policy": "fail",
+    "jq_status": "0",
+    "jqx_status": "0",
+    "jq_out": "[[0,1,2,4,5,7,8,9]]\n[[0,1,2,3,5,6,8,9]]",
+    "jqx_out": "[[0,1,2,3,5,7,8,9]]\n[[0,1,2,3,5,7,8,9]]",
+    "jq_stdout": "[[0,1,2,4,5,7,8,9]]\n[[0,1,2,3,5,6,8,9]]",
+    "jq_stderr": "",
+    "jqx_stdout": "[[0,1,2,3,5,7,8,9]]\n[[0,1,2,3,5,7,8,9]]",
+    "jqx_stderr": ""
+  },
+  {
+    "name": "upstream-jq-test-l1254",
+    "category": "temporary-exception",
+    "compat_status": "temporary_exception",
+    "compat_ledger_id": "jq-1.8.2-del-stable-indices",
+    "compat_reason": "jq 1.8.2 deletes overlapping paths using shifted array indices; jqx follows the vendored upstream fixture",
+    "compat_removal_condition": "latest jq release uses original array indices for overlapping deletions (#3786) and matches the fixture",
+    "compat_stale_policy": "fail",
+    "jq_status": "0",
+    "jqx_status": "0",
+    "jq_out": "[[4]]",
+    "jqx_out": "[[{},4]]",
+    "jq_stdout": "[[4]]",
+    "jq_stderr": "",
+    "jqx_stdout": "[[{},4]]",
+    "jqx_stderr": ""
+  },
+  {
+    "name": "upstream-jq-test-l1258",
+    "category": "temporary-exception",
+    "compat_status": "temporary_exception",
+    "compat_ledger_id": "jq-1.8.2-del-stable-indices",
+    "compat_reason": "jq 1.8.2 deletes overlapping paths using shifted array indices; jqx follows the vendored upstream fixture",
+    "compat_removal_condition": "latest jq release uses original array indices for overlapping deletions (#3786) and matches the fixture",
+    "compat_stale_policy": "fail",
+    "jq_status": "0",
+    "jqx_status": "0",
+    "jq_out": "[[1,3,4],[5,6,7]]",
+    "jqx_out": "[[2,3,4],[5,6,7]]",
+    "jq_stdout": "[[1,3,4],[5,6,7]]",
+    "jq_stderr": "",
+    "jqx_stdout": "[[2,3,4],[5,6,7]]",
+    "jqx_stderr": ""
+  },
+  {
+    "name": "upstream-jq-test-l1562",
     "category": "temporary-exception",
     "compat_status": "temporary_exception",
     "compat_ledger_id": "jq-1.8.2-error-fallback-operator",
@@ -136,7 +187,7 @@
     "jqx_stderr": ""
   },
   {
-    "name": "upstream-jq-test-l1949",
+    "name": "upstream-jq-test-l1971",
     "category": "temporary-exception",
     "compat_status": "temporary_exception",
     "compat_ledger_id": "jq-1.8.2-ascii-case-errors",
@@ -153,7 +204,7 @@
     "jqx_stderr": ""
   },
   {
-    "name": "upstream-jq-test-l1973",
+    "name": "upstream-jq-test-l1995",
     "category": "temporary-exception",
     "compat_status": "temporary_exception",
     "compat_ledger_id": "jq-1.8.2-windows-strftime-encoding",
@@ -170,7 +221,7 @@
     "jqx_stderr": ""
   },
   {
-    "name": "upstream-jq-test-l2003",
+    "name": "upstream-jq-test-l2025",
     "category": "temporary-exception",
     "compat_status": "temporary_exception",
     "compat_ledger_id": "jq-1.8.2-negative-gmtime",
@@ -187,7 +238,7 @@
     "jqx_stderr": ""
   },
   {
-    "name": "upstream-jq-test-l2033",
+    "name": "upstream-jq-test-l2055",
     "category": "temporary-exception",
     "compat_status": "temporary_exception",
     "compat_ledger_id": "jq-1.8.2-strftime-result-too-long",
@@ -204,7 +255,7 @@
     "jqx_stderr": ""
   },
   {
-    "name": "upstream-jq-test-l2041",
+    "name": "upstream-jq-test-l2063",
     "category": "temporary-exception",
     "compat_status": "temporary_exception",
     "compat_ledger_id": "jq-1.8.2-strftime-result-too-long",
@@ -221,7 +272,7 @@
     "jqx_stderr": ""
   },
   {
-    "name": "upstream-jq-test-l2050",
+    "name": "upstream-jq-test-l2072",
     "category": "temporary-exception",
     "compat_status": "temporary_exception",
     "compat_ledger_id": "jq-1.8.2-strptime-default-day",
@@ -238,7 +289,7 @@
     "jqx_stderr": ""
   },
   {
-    "name": "upstream-jq-test-l2054",
+    "name": "upstream-jq-test-l2076",
     "category": "temporary-exception",
     "compat_status": "temporary_exception",
     "compat_ledger_id": "jq-1.8.2-strptime-default-day",
@@ -255,7 +306,7 @@
     "jqx_stderr": ""
   },
   {
-    "name": "upstream-jq-test-l2058",
+    "name": "upstream-jq-test-l2080",
     "category": "temporary-exception",
     "compat_status": "temporary_exception",
     "compat_ledger_id": "jq-1.8.2-mktime-pre-epoch",
@@ -272,7 +323,7 @@
     "jqx_stderr": ""
   },
   {
-    "name": "upstream-jq-test-l2062",
+    "name": "upstream-jq-test-l2084",
     "category": "temporary-exception",
     "compat_status": "temporary_exception",
     "compat_ledger_id": "jq-1.8.2-mktime-pre-epoch",
@@ -289,7 +340,7 @@
     "jqx_stderr": ""
   },
   {
-    "name": "upstream-jq-test-l2165",
+    "name": "upstream-jq-test-l2187",
     "category": "temporary-exception",
     "compat_status": "temporary_exception",
     "compat_ledger_id": "jq-1.8.2-fromdateiso8601-surrounding-whitespace",
@@ -306,7 +357,7 @@
     "jqx_stderr": ""
   },
   {
-    "name": "upstream-jq-test-l2540",
+    "name": "upstream-jq-test-l2570",
     "category": "temporary-exception",
     "compat_status": "temporary_exception",
     "compat_ledger_id": "jq-1.8.2-negate-zero-sign",
@@ -323,7 +374,7 @@
     "jqx_stderr": ""
   },
   {
-    "name": "upstream-jq-test-l2558",
+    "name": "upstream-jq-test-l2588",
     "category": "temporary-exception",
     "compat_status": "temporary_exception",
     "compat_ledger_id": "jq-1.8.2-double-rounding",
@@ -340,7 +391,7 @@
     "jqx_stderr": ""
   },
   {
-    "name": "upstream-jq-test-l2854",
+    "name": "upstream-jq-test-l2884",
     "category": "temporary-exception",
     "compat_status": "temporary_exception",
     "compat_ledger_id": "jq-1.8.2-reduce-init-backtracking",
@@ -357,7 +408,7 @@
     "jqx_stderr": ""
   },
   {
-    "name": "upstream-jq-test-l2860",
+    "name": "upstream-jq-test-l2890",
     "category": "temporary-exception",
     "compat_status": "temporary_exception",
     "compat_ledger_id": "jq-1.8.2-reduce-init-backtracking",
@@ -371,6 +422,23 @@
     "jq_stdout": "3",
     "jq_stderr": "jq: error (at <stdin>:0): Cannot iterate over null (null)",
     "jqx_stdout": "3\n13",
+    "jqx_stderr": ""
+  },
+  {
+    "name": "upstream-jq-test-l2956",
+    "category": "temporary-exception",
+    "compat_status": "temporary_exception",
+    "compat_ledger_id": "jq-1.8.2-delpaths-deep-comparison",
+    "compat_reason": "jq 1.8.2 can abort when comparing deeply nested path components; jqx follows the vendored upstream fixture",
+    "compat_removal_condition": "latest jq release reports Comparison too deep for this fixture (#3681) and matches the fixture",
+    "compat_stale_policy": "fail",
+    "jq_status": "3221226505",
+    "jqx_status": "0",
+    "jq_out": "Assertion failed: JVP_HAS_KIND(j, JV_KIND_ARRAY), file src/jv.c, line 991",
+    "jqx_out": "\"Comparison too deep\"",
+    "jq_stdout": "",
+    "jq_stderr": "Assertion failed: JVP_HAS_KIND(j, JV_KIND_ARRAY), file src/jv.c, line 991",
+    "jqx_stdout": "\"Comparison too deep\"",
     "jqx_stderr": ""
   },
   {
@@ -442,6 +510,23 @@
     "jqx_stderr": ""
   },
   {
+    "name": "upstream-onig-test-l100",
+    "category": "temporary-exception",
+    "compat_status": "temporary_exception",
+    "compat_ledger_id": "jq-1.8.2-counted-empty-capture",
+    "compat_reason": "jq 1.8.2 can abort for a counted group whose capture starts past its end; jqx follows the vendored upstream fixture",
+    "compat_removal_condition": "latest jq release treats reversed capture bounds as an empty capture (#3787) and matches the fixture",
+    "compat_stale_policy": "fail",
+    "jq_status": "3221226505",
+    "jqx_status": "0",
+    "jq_out": "Assertion failed: in <= end, file src/jv_unicode.c, line 31",
+    "jqx_out": "\"x x\"",
+    "jq_stdout": "",
+    "jq_stderr": "Assertion failed: in <= end, file src/jv_unicode.c, line 31",
+    "jqx_stdout": "\"x x\"",
+    "jqx_stderr": ""
+  },
+  {
     "name": "upstream-onig-test-l15",
     "category": "temporary-exception",
     "compat_status": "temporary_exception",
@@ -490,6 +575,23 @@
     "jq_stdout": "[\"\",\"a\",\"é\",\"\",\"\"]",
     "jq_stderr": "",
     "jqx_stdout": "[\"\",\"a\",\"é\",\"\"]",
+    "jqx_stderr": ""
+  },
+  {
+    "name": "upstream-onig-test-l91",
+    "category": "temporary-exception",
+    "compat_status": "temporary_exception",
+    "compat_ledger_id": "jq-1.8.2-counted-empty-capture",
+    "compat_reason": "jq 1.8.2 can abort on reversed capture bounds; upstream builtin.c (#3787) emits empty captures in offset,string,length,name order, while onig.test lists length before string",
+    "compat_removal_condition": "latest jq release emits both empty captures in CLI order without aborting (#3787); remove the capture order override with this exception",
+    "compat_stale_policy": "fail",
+    "jq_status": "3221226505",
+    "jqx_status": "0",
+    "jq_out": "Assertion failed: in <= end, file src/jv_unicode.c, line 31",
+    "jqx_out": "{\"offset\":0,\"length\":1,\"string\":\"b\",\"captures\":[{\"offset\":0,\"string\":\"\",\"length\":0,\"name\":null}]}\n{\"offset\":1,\"length\":1,\"string\":\"b\",\"captures\":[{\"offset\":1,\"string\":\"\",\"length\":0,\"name\":null}]}",
+    "jq_stdout": "",
+    "jq_stderr": "Assertion failed: in <= end, file src/jv_unicode.c, line 31",
+    "jqx_stdout": "{\"offset\":0,\"length\":1,\"string\":\"b\",\"captures\":[{\"offset\":0,\"string\":\"\",\"length\":0,\"name\":null}]}\n{\"offset\":1,\"length\":1,\"string\":\"b\",\"captures\":[{\"offset\":1,\"string\":\"\",\"length\":0,\"name\":null}]}",
     "jqx_stderr": ""
   },
   {

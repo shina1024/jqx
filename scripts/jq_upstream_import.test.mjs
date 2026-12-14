@@ -20,6 +20,14 @@ test("upstream expectations compact JSON whitespace without changing tokens", ()
   );
 });
 
+test("empty capture order override preserves the other keys and expires with the fixture", () => {
+  const fixture = '{"offset":1,"captures":[{"offset":1,"length":0,"string":"","name":null}]}';
+  const cli = '{"offset":1,"captures":[{"offset":1,"string":"","length":0,"name":null}]}';
+  assert.equal(upstreamExpectedOutput([fixture]), fixture);
+  assert.equal(upstreamExpectedOutput([fixture], true), cli);
+  assert.throws(() => upstreamExpectedOutput([cli], true), /stale/);
+});
+
 test("empty upstream output stays empty", () => {
   assert.equal(upstreamExpectedOutput([]), "");
 });
