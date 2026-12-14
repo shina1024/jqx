@@ -11,7 +11,7 @@
 | Corpus | Total | Passing | Declared Temporary Exceptions | Broken | Stale Exception Metadata |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | maintained | 266 | 266 | 0 | 0 | 0 |
-| upstream | 972 | 940 | 32 | 0 | 0 |
+| upstream | 972 | 939 | 33 | 0 | 0 |
 
 ## Temporary Exceptions
 
@@ -25,6 +25,7 @@
 - [upstream; all platforms] upstream-jq-test-l1540 (`jq-1.8.2-error-fallback-operator`): jq 1.8.2 rejects the ?// token; jqx accepts it and returns the vendored upstream fixture's expected value 1; remove when latest jq release accepts error(0) ?// 1 and returns 1.
 - [upstream; all platforms] upstream-jq-test-l1949 (`jq-1.8.2-ascii-case-errors`): jq 1.8.2 reports explode input must be a string; jqx preserves the function-specific errors required by upstream commit 864d769d888e49621849c8ad616d794f099e713f (#3689) and the vendored fixture, covered by execute ascii case conversion tests; remove when latest jq release reports ascii_downcase and ascii_upcase input must be a string for this fixture, incorporating upstream commit 864d769d888e49621849c8ad616d794f099e713f.
 - [upstream; win32] upstream-jq-test-l1973 (`jq-1.8.2-windows-strftime-encoding`): jq 1.8.2 for Windows emits non-UTF-8 mojibake for localized strftime names in this release artifact; jqx emits UTF-8 English names; remove when jq Windows release artifacts emit stable UTF-8 strftime names or jqx intentionally adopts platform-locale encoded output.
+- [upstream; darwin] upstream-jq-test-l1994 (`jq-1.8.2-macos-invalid-timestamps`): jq 1.8.2 converts invalid timestamps to time_t before checking the range, which is undefined behavior; its macOS release returns false for this fixture, while jqx returns true as required by upstream fix a5dc7f59671e3330fd1fd0e5b3c2d155bde6a1a9 (#3645); remove when latest jq macOS release returns true for this fixture after incorporating upstream fix a5dc7f59671e3330fd1fd0e5b3c2d155bde6a1a9.
 - [upstream; all platforms] upstream-jq-test-l2003 (`jq-1.8.2-negative-gmtime`): jq 1.8.2 truncates rather than floors negative fractional timestamps; jqx returns [1969,11,31,23,59,59.5] as required by the vendored fixture and upstream fix 6aeafff056a988c20672ac1359b2beea13fb9315 (#3634); remove when latest jq release returns [1969,11,31,23,59,59.5] for this fixture, incorporating upstream fix 6aeafff056a988c20672ac1359b2beea13fb9315.
 - [upstream; all platforms] upstream-jq-test-l2033 (`jq-1.8.2-strftime-result-too-long`): jq 1.8.2 reports unknown system failure for an oversized format; jqx reports the vendored upstream fixture's expected strftime/1: result too long; remove when latest jq release reports strftime/1: result too long for this fixture.
 - [upstream; all platforms] upstream-jq-test-l2041 (`jq-1.8.2-strftime-result-too-long`): jq 1.8.2 reports unknown system failure for an oversized local format; jqx reports the vendored upstream fixture's expected strflocaltime/1: result too long; remove when latest jq release reports strflocaltime/1: result too long for this fixture.
@@ -59,57 +60,25 @@
 ## Upstream Drift Summary
 
 - upstream cases old/new: 972 -> 972
-- upstream cases added/removed/changed: 0 / 0 / 14
+- upstream cases added/removed/changed: 0 / 0 / 1
 - upstream differences old/new: 32 -> 32
-- upstream differences new/resolved/changed: 2 / 2 / 18
+- upstream differences new/resolved/changed: 0 / 0 / 0
 
 ## New Upstream Differences
 
-- upstream-jq-test-l1973 (`temporary-exception`)
-- upstream-optional-test-l4 (`temporary-exception`)
+- none
 
 ## Resolved Upstream Differences
 
-- upstream-jq-test-l1994
-- upstream-onig-test-l50
+- none
 
 ## Upstream Difference Behavior Changes
 
-- upstream-base64-test-l50 (`output-mismatch` -> `temporary-exception`)
-- upstream-base64-test-l54 (`output-mismatch` -> `temporary-exception`)
-- upstream-base64-test-l58 (`output-mismatch` -> `temporary-exception`)
-- upstream-base64-test-l62 (`output-mismatch` -> `temporary-exception`)
-- upstream-base64-test-l67 (`output-mismatch` -> `temporary-exception`)
-- upstream-jq-test-l1108 (`output-mismatch` -> `temporary-exception`)
-- upstream-jq-test-l1112 (`output-mismatch` -> `temporary-exception`)
-- upstream-jq-test-l2003 (`output-mismatch` -> `temporary-exception`)
-- upstream-jq-test-l2050 (`temporary-exception` -> `temporary-exception`)
-- upstream-jq-test-l2054 (`temporary-exception` -> `temporary-exception`)
-- upstream-jq-test-l2165 (`temporary-exception` -> `temporary-exception`)
-- upstream-jq-test-l2558 (`output-mismatch` -> `temporary-exception`)
-- upstream-jq-test-l2860 (`output-mismatch` -> `temporary-exception`)
-- upstream-jq-test-l507 (`output-mismatch` -> `temporary-exception`)
-- upstream-jq-test-l748 (`output-mismatch` -> `temporary-exception`)
-- upstream-jq-test-l752 (`output-mismatch` -> `temporary-exception`)
-- upstream-jq-test-l756 (`unknown-function` -> `temporary-exception`)
-- upstream-optional-test-l9 (`temporary-exception` -> `temporary-exception`)
+- none
 
 ## Upstream Case Behavior Changes
 
-- upstream-base64-test-l50: compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-base64-test-l54: compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-base64-test-l58: compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-base64-test-l62: compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-base64-test-l67: compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-jq-test-l1108: compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-jq-test-l1112: compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-jq-test-l2003: compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-jq-test-l2558: compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-jq-test-l2860: compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-jq-test-l507: compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-jq-test-l748: compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-jq-test-l752: compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-jq-test-l756: compat_status, compat_ledger_id, compat_reason, compat_removal_condition
+- upstream-jq-test-l1994: compat_status, compat_platforms, compat_ledger_id, compat_reason, compat_removal_condition
 
 ## Added Upstream Cases
 

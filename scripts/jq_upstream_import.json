@@ -81,6 +81,19 @@
     },
     {
       "source_file": "jq.test",
+      "filter": "[(1e20, -1e20, infinite, -infinite, nan, 9223372036854775808, 18446744073709551616, -18446744073709551616) | (try gmtime catch ., try localtime catch ., try strftime(\"%Y\") catch ., try strflocaltime(\"%Y\") catch .)] | length == 32 and all(. == \"error converting number of seconds since epoch to datetime\")",
+      "input": "null",
+      "compat_status": "temporary_exception",
+      "compat_platforms": [
+        "darwin"
+      ],
+      "compat_ledger_id": "jq-1.8.2-macos-invalid-timestamps",
+      "compat_reason": "jq 1.8.2 converts invalid timestamps to time_t before checking the range, which is undefined behavior; its macOS release returns false for this fixture, while jqx returns true as required by upstream fix a5dc7f59671e3330fd1fd0e5b3c2d155bde6a1a9 (#3645)",
+      "compat_removal_condition": "latest jq macOS release returns true for this fixture after incorporating upstream fix a5dc7f59671e3330fd1fd0e5b3c2d155bde6a1a9",
+      "compat_stale_policy": "fail"
+    },
+    {
+      "source_file": "jq.test",
       "filter": "gmtime | .[0:6]",
       "input": "-0.5",
       "compat_status": "temporary_exception",

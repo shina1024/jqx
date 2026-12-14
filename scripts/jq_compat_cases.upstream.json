@@ -3967,7 +3967,18 @@
     "source_file": "jq.test",
     "source_line": 1994,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [
+      "darwin"
+    ],
+    "compat_ledger_id": "jq-1.8.2-macos-invalid-timestamps",
+    "compat_reason": "jq 1.8.2 converts invalid timestamps to time_t before checking the range, which is undefined behavior; its macOS release returns false for this fixture, while jqx returns true as required by upstream fix a5dc7f59671e3330fd1fd0e5b3c2d155bde6a1a9 (#3645)",
+    "compat_removal_condition": "latest jq macOS release returns true for this fixture after incorporating upstream fix a5dc7f59671e3330fd1fd0e5b3c2d155bde6a1a9",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "true"
+    ]
   },
   {
     "name": "upstream-jq-test-l2003",
