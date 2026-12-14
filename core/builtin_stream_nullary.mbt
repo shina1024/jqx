@@ -20,6 +20,8 @@ fn dispatch_nullary_stream_builtin(
     "env" => [Value::object(Map([]))]
     "builtins" => [Value::array(builtin_list())]
     "error" => raise Thrown(input)
+    "halt" => raise HaltSignal(0, Value::null(), [])
+    "halt_error" => raise HaltSignal(5, input, [])
     "debug" => [input, Value::array([Value::string("DEBUG:"), input])]
     "input" => raise TypeError("break")
     "type" => [Value::string(json_type_name(input))]

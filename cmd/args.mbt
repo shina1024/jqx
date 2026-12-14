@@ -1,6 +1,7 @@
 ///|
 struct CliArgs {
   raw : Bool
+  raw_zero : Bool
   compact : Bool
   raw_input : Bool
   no_input : Bool
@@ -19,6 +20,7 @@ fn read_cli_args() -> Array[String] {
 ///|
 fn parse_cli_args(args : Array[String]) -> Result[CliArgs, String] {
   let mut raw = false
+  let mut raw_zero = false
   let mut compact = false
   let mut raw_input = false
   let mut no_input = false
@@ -32,7 +34,8 @@ fn parse_cli_args(args : Array[String]) -> Result[CliArgs, String] {
       idx += 1
       break
     }
-    if a == "-r" {
+    if a == "-r" || a == "--raw-output0" {
+      raw_zero = raw_zero || a == "--raw-output0"
       raw = true
       idx += 1
       continue
@@ -84,6 +87,7 @@ fn parse_cli_args(args : Array[String]) -> Result[CliArgs, String] {
   if idx >= args.length() {
     return Ok({
       raw,
+      raw_zero,
       compact,
       raw_input,
       no_input,
@@ -102,6 +106,7 @@ fn parse_cli_args(args : Array[String]) -> Result[CliArgs, String] {
     }
     return Ok({
       raw,
+      raw_zero,
       compact,
       raw_input,
       no_input,
@@ -124,6 +129,7 @@ fn parse_cli_args(args : Array[String]) -> Result[CliArgs, String] {
   }
   Ok({
     raw,
+    raw_zero,
     compact,
     raw_input,
     no_input,

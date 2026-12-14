@@ -1,6 +1,7 @@
 ///|
 priv struct CliExecutionResult {
   stderr_lines : Array[String]
+  halt_message : String?
   exit_code : Int32?
 }
 
@@ -49,12 +50,13 @@ fn configure_module_search_paths(cfg : CliArgs) -> Unit {
 fn execute_cli(
   args : Array[String],
   stdin_text : String,
-  emit : (Bool, Bool, @lib.Value) -> Unit,
+  emit : (CliArgs, @lib.Value) -> Unit,
 ) -> CliExecutionResult {
   let parsed = parse_cli_args(args)
   guard parsed is Ok(cfg) else {
     return {
       stderr_lines: ["jqx: error: " + parsed.unwrap_err(), usage_summary_line()],
+      halt_message: None,
       exit_code: Some(2),
     }
   }
@@ -72,33 +74,68 @@ fn execute_cli(
   guard compiled_result is Ok(compiled) else {
     return {
       stderr_lines: render_error_lines(compiled_result.unwrap_err()),
+      halt_message: None,
       exit_code: Some(3),
     }
   }
   try {
     let inputs = parse_cli_inputs(cfg, cli_stdin)
     let mut last_output : @lib.Value? = None
+    let stderr_lines = []
     for input in inputs {
-      let result = @lib.execute_for_cli(compiled, input)
-      for value in result.0 {
-        last_output = Some(value)
-        emit(cfg.raw, cfg.compact, value)
+      let (values, failure) = try @lib.execute(compiled, input) catch {
+        err => (@lib.eval_error_outputs(err), Some(err))
+      } noraise {
+        values => (values, None)
       }
-      match result.1 {
-        Some(msg) =>
-          return { stderr_lines: render_error_lines(msg), exit_code: Some(5), }
+      let mut invalid_output = false
+      for value in values {
+        if cfg.raw_zero && value is String(s) && s.contains("\u0000") {
+          stderr_lines.push(
+            format_error_message(
+              "Cannot dump a string containing NUL with --raw-output0 option",
+            ),
+          )
+          invalid_output = true
+          break
+        }
+        last_output = Some(value)
+        emit(cfg, value)
+      }
+      if invalid_output {
+        continue
+      }
+      match failure {
+        Some(HaltSignal(code, message, _)) => {
+          let halt_message = match message {
+            JNull => None
+            String(s) => Some(s)
+            _ => Some(message.to_json_string() + "\n")
+          }
+          return { stderr_lines, halt_message, exit_code: Some(code), }
+        }
+        Some(err) =>
+          for line in render_error_lines(@lib.eval_error_message(err)) {
+            stderr_lines.push(line)
+          }
         None => ()
       }
     }
-    let exit_code = if cfg.exit_status {
+    let exit_code = if stderr_lines.length() > 0 {
+      Some(5)
+    } else if cfg.exit_status {
       Some(compute_exit_status(last_output))
     } else {
       None
     }
-    { stderr_lines: [], exit_code, }
+    { stderr_lines, halt_message: None, exit_code, }
   } catch {
     err =>
-      { stderr_lines: render_error_lines(err.to_string()), exit_code: Some(5), }
+      {
+        stderr_lines: render_error_lines(err.to_string()),
+        halt_message: None,
+        exit_code: Some(5),
+      }
   }
 }
 

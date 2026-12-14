@@ -14,6 +14,7 @@ test "compute exit status" {
 test "parse cli inputs json basic" {
   let cfg = {
     raw: false,
+    raw_zero: false,
     compact: false,
     raw_input: false,
     no_input: false,
@@ -33,6 +34,7 @@ test "parse cli inputs json basic" {
 test "parse cli inputs direct input overrides stdin" {
   let cfg = {
     raw: false,
+    raw_zero: false,
     compact: false,
     raw_input: false,
     no_input: false,
@@ -52,6 +54,7 @@ test "parse cli inputs direct input overrides stdin" {
 test "parse cli inputs json stream accepts leading bom" {
   let cfg = {
     raw: false,
+    raw_zero: false,
     compact: false,
     raw_input: false,
     no_input: false,
@@ -69,6 +72,7 @@ test "parse cli inputs json stream accepts leading bom" {
 test "parse cli inputs json stream ndjson" {
   let cfg = {
     raw: false,
+    raw_zero: false,
     compact: false,
     raw_input: false,
     no_input: false,
@@ -90,6 +94,7 @@ test "parse cli inputs json stream ndjson" {
 test "parse cli inputs json stream whitespace separated" {
   let cfg = {
     raw: false,
+    raw_zero: false,
     compact: false,
     raw_input: false,
     no_input: false,
@@ -107,6 +112,7 @@ test "parse cli inputs json stream whitespace separated" {
 test "parse cli inputs json stream adjacent structured values" {
   let cfg = {
     raw: false,
+    raw_zero: false,
     compact: false,
     raw_input: false,
     no_input: false,
@@ -128,6 +134,7 @@ test "parse cli inputs json stream adjacent structured values" {
 test "parse cli inputs json stream invalid scalar adjacency" {
   let cfg = {
     raw: false,
+    raw_zero: false,
     compact: false,
     raw_input: false,
     no_input: false,
@@ -150,6 +157,7 @@ test "parse cli inputs json stream invalid scalar adjacency" {
 test "parse cli inputs json empty stdin" {
   let cfg = {
     raw: false,
+    raw_zero: false,
     compact: false,
     raw_input: false,
     no_input: false,
@@ -167,6 +175,7 @@ test "parse cli inputs json empty stdin" {
 test "parse cli inputs json slurp single" {
   let cfg = {
     raw: false,
+    raw_zero: false,
     compact: false,
     raw_input: false,
     no_input: false,
@@ -186,6 +195,7 @@ test "parse cli inputs json slurp single" {
 test "parse cli inputs json slurp ndjson" {
   let cfg = {
     raw: false,
+    raw_zero: false,
     compact: false,
     raw_input: false,
     no_input: false,
@@ -209,6 +219,7 @@ test "parse cli inputs json slurp ndjson" {
 test "parse cli inputs json slurp whitespace separated" {
   let cfg = {
     raw: false,
+    raw_zero: false,
     compact: false,
     raw_input: false,
     no_input: false,
@@ -228,6 +239,7 @@ test "parse cli inputs json slurp whitespace separated" {
 test "parse cli inputs json slurp empty" {
   let cfg = {
     raw: false,
+    raw_zero: false,
     compact: false,
     raw_input: false,
     no_input: false,
@@ -245,6 +257,7 @@ test "parse cli inputs json slurp empty" {
 test "parse cli inputs no-input with slurp" {
   let cfg = {
     raw: false,
+    raw_zero: false,
     compact: false,
     raw_input: false,
     no_input: true,
@@ -262,6 +275,7 @@ test "parse cli inputs no-input with slurp" {
 test "parse cli inputs raw lines" {
   let cfg = {
     raw: false,
+    raw_zero: false,
     compact: false,
     raw_input: true,
     no_input: false,
@@ -279,6 +293,7 @@ test "parse cli inputs raw lines" {
 test "parse cli inputs raw lines keep empty records" {
   let cfg = {
     raw: false,
+    raw_zero: false,
     compact: false,
     raw_input: true,
     no_input: false,
@@ -300,6 +315,7 @@ test "parse cli inputs raw lines keep empty records" {
 test "parse cli inputs raw lines trim crlf" {
   let cfg = {
     raw: false,
+    raw_zero: false,
     compact: false,
     raw_input: true,
     no_input: false,
@@ -317,6 +333,7 @@ test "parse cli inputs raw lines trim crlf" {
 test "parse cli inputs raw slurp" {
   let cfg = {
     raw: false,
+    raw_zero: false,
     compact: false,
     raw_input: true,
     no_input: false,
@@ -334,6 +351,7 @@ test "parse cli inputs raw slurp" {
 test "parse cli inputs raw direct input slurp" {
   let cfg = {
     raw: false,
+    raw_zero: false,
     compact: false,
     raw_input: true,
     no_input: false,
@@ -351,6 +369,7 @@ test "parse cli inputs raw direct input slurp" {
 test "parse cli inputs raw no-input takes precedence" {
   let cfg = {
     raw: false,
+    raw_zero: false,
     compact: false,
     raw_input: true,
     no_input: true,
@@ -458,6 +477,49 @@ test "run cli formats compile errors" {
 }
 
 ///|
+test "later inputs still emit after an error and cannot clear its status" {
+  let result = run_cli(["jqx", "1 / ."], "0\n2\n")
+  @debug.assert_eq(result.stdout_lines, ["0.5"])
+  @debug.assert_eq(result.exit_code, Some(5))
+  for next in ["null", "2", "empty"] {
+    let r = run_cli(
+      ["jqx", "-e", "if . == 0 then error(\"e\") else " + next + " end"],
+      "0\n1",
+    )
+    @debug.assert_eq(r.exit_code, Some(5))
+    @debug.assert_eq(r.stderr_lines, ["jqx: error: e"])
+    @debug.assert_eq(r.stdout_lines, if next == "empty" { [] } else { [next] })
+  }
+}
+
+///|
+test "explicit halt overrides earlier errors and ends the input stream" {
+  for pair in [("halt", 0), ("halt_error(0)", 0), ("halt_error(7)", 7)] {
+    let r = run_cli(
+      [
+        "jqx",
+        "-e",
+        "if . == 0 then error(\"e\") else (1, try " + pair.0 + ") end",
+      ],
+      "0\nnull\n2",
+    )
+    @debug.assert_eq(r.exit_code, Some(pair.1))
+    @debug.assert_eq(r.stdout_lines, ["1"])
+    @debug.assert_eq(r.stderr_lines, ["jqx: error: e"])
+  }
+}
+
+///|
+test "raw-output0 rejects embedded NUL and processes the next input" {
+  let r = run_cli(["jqx", "--raw-output0", "."], "\"a\\u0000b\"\n\"ok\"")
+  @debug.assert_eq(r.stdout_lines, ["ok"])
+  @debug.assert_eq(r.stderr_lines, [
+    "jqx: error: Cannot dump a string containing NUL with --raw-output0 option",
+  ])
+  @debug.assert_eq(r.exit_code, Some(5))
+}
+
+///|
 test "run cli runtime error parity corpus case" {
   let result = run_cli(["jqx", ".[] | tonumber", "[1,\"x\"]"], "")
   @debug.assert_eq(exit_code_matches(result.exit_code, Some(5)), true)
@@ -528,6 +590,7 @@ test "cli reads stdin only for parsed stdin input" {
 test "configure module search paths accepts explicit paths" {
   configure_module_search_paths({
     raw: false,
+    raw_zero: false,
     compact: false,
     raw_input: false,
     no_input: false,

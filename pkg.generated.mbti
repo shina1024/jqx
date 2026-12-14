@@ -87,6 +87,7 @@ pub suberror RuntimeError {
   UnknownFunction(String)
   UnknownVariable(String)
   BreakSignal(String, Array[@json.Json])
+  HaltSignal(Int32, @json.Json, Array[@json.Json])
   Partial(Array[@json.Json], @json.Json, String)
 }
 pub fn RuntimeError::equal(Self, Self) -> Bool

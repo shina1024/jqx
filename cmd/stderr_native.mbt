@@ -23,6 +23,11 @@ fn append_utf8_bytes(out : Array[Byte], code : Int32) -> Unit {
 
 ///|
 fn write_stderr_line_internal(line : String) -> Unit {
+  write_stderr_chunk(line + "\n")
+}
+
+///|
+fn write_stderr_chunk(line : String) -> Unit {
   let byte_array = []
   for ch in line {
     append_utf8_bytes(byte_array, ch.to_int())

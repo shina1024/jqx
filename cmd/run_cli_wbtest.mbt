@@ -18,8 +18,8 @@ fn format_output(raw : Bool, compact : Bool, value : @lib.Value) -> String {
 ///|
 fn run_cli(args : Array[String], stdin_text : String) -> CliRunResult {
   let stdout_lines = []
-  let result = execute_cli(args, stdin_text, fn(raw, compact, value) {
-    stdout_lines.push(format_output(raw, compact, value))
+  let result = execute_cli(args, stdin_text, fn(cfg, value) {
+    stdout_lines.push(format_output(cfg.raw, cfg.compact, value))
   })
   {
     stdout_lines,

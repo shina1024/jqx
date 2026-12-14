@@ -57,6 +57,7 @@ pub suberror EvalError {
   UnknownFunction(String)
   UnknownVariable(String)
   BreakSignal(String, Array[Value])
+  HaltSignal(Int32, Value, Array[Value])
   Partial(Array[Value], Value, String)
 }
 pub fn EvalError::equal(Self, Self) -> Bool

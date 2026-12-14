@@ -155,6 +155,7 @@ fn eval_error_to_jqx_error(err : @core.EvalError) -> JqxError {
     UnknownFunction(_) => jqx_error("eval_unknown_function", err.to_string())
     UnknownVariable(_) => jqx_error("eval_unknown_variable", err.to_string())
     BreakSignal(_, _) => jqx_error("eval_break", err.to_string())
+    HaltSignal(_, _, _) => jqx_error("eval_halt", err.to_string())
     Partial(_, _, _) => jqx_error("eval_partial", err.to_string())
   }
 }

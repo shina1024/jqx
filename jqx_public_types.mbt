@@ -116,6 +116,7 @@ pub suberror RuntimeError {
   UnknownFunction(String)
   UnknownVariable(String)
   BreakSignal(String, Array[Json])
+  HaltSignal(Int32, Json, Array[Json])
   Partial(Array[Json], Json, String)
 }
 
@@ -131,6 +132,8 @@ pub impl Show for RuntimeError with fn output(self, logger) {
     UnknownFunction(name) => logger.write_string("Unknown function: " + name)
     UnknownVariable(name) => logger.write_string("Unknown variable: $" + name)
     BreakSignal(name, _) => logger.write_string("break $" + name)
+    HaltSignal(code, _, _) =>
+      logger.write_string("halt with status " + code.to_string())
     Partial(_, _, message) => logger.write_string(message)
   }
 }
@@ -237,6 +240,8 @@ fn runtime_error_from_core(input : @core.EvalError) -> RuntimeError {
     UnknownFunction(name) => UnknownFunction(name)
     UnknownVariable(name) => UnknownVariable(name)
     BreakSignal(name, values) => BreakSignal(name, @core.values_to_json(values))
+    HaltSignal(code, message, values) =>
+      HaltSignal(code, message.to_json(), @core.values_to_json(values))
     Partial(values, catch_input, message) =>
       Partial(
         @core.values_to_json(values),

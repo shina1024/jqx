@@ -47,6 +47,9 @@ Common jq-compatible flags:
 # Raw string output (no JSON quotes)
 jqx -r ".foo" '{"foo":"bar"}'
 
+# NUL-terminated raw output (native CLI)
+jqx --raw-output0 ".[]" '["one","two"]'
+
 # Raw input mode (line-based strings)
 jqx -R "." "a\nb"
 

@@ -22,7 +22,7 @@ MOONBIT_FFI_EXPORT int32_t jqx_write_stderr(
     return -1;
   }
   size_t written = fwrite(bytes, 1, (size_t)len, stderr);
-  if (written != (size_t)len || fputc('\n', stderr) == EOF) {
+  if (written != (size_t)len) {
     return -1;
   }
   return fflush(stderr) == 0 ? len : -1;

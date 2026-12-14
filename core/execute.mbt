@@ -18,6 +18,7 @@ pub suberror EvalError {
   UnknownFunction(String)
   UnknownVariable(String)
   BreakSignal(String, Array[Value])
+  HaltSignal(Int32, Value, Array[Value])
   Partial(Array[Value], Value, String)
 }
 
@@ -33,6 +34,8 @@ pub impl Show for EvalError with fn output(self, logger) {
     UnknownFunction(name) => logger.write_string("Unknown function: " + name)
     UnknownVariable(name) => logger.write_string("Unknown variable: $" + name)
     BreakSignal(name, _) => logger.write_string("break $" + name)
+    HaltSignal(code, _, _) =>
+      logger.write_string("halt with status " + code.to_string())
     Partial(_, _, message) => logger.write_string(message)
   }
 }
@@ -49,7 +52,7 @@ fn eval_error_to_message(err : EvalError) -> String {
 ///|
 fn eval_error_prefix(err : EvalError) -> Array[Value] {
   match err {
-    BreakSignal(_, values) => values.copy()
+    BreakSignal(_, values) | HaltSignal(_, _, values) => values.copy()
     Partial(values, _, _) => values.copy()
     _ => []
   }
@@ -116,6 +119,11 @@ fn[T] raise_with_prefix(
       append_json_values(merged, values)
       raise BreakSignal(name, merged)
     }
+    HaltSignal(code, message, values) => {
+      let merged = prefix.copy()
+      append_json_values(merged, values)
+      raise HaltSignal(code, message, merged)
+    }
     _ => ()
   }
   if prefix.length() == 0 {
@@ -134,6 +142,7 @@ fn[T] raise_with_prefix(
 fn eval_error_without_prefix(err : EvalError) -> EvalError {
   match err {
     BreakSignal(name, _) => BreakSignal(name, [])
+    HaltSignal(code, message, _) => HaltSignal(code, message, [])
     Partial(_, catch_input, message) => Partial([], catch_input, message)
     _ => err
   }
@@ -710,7 +719,7 @@ fn execute_with_runtime(
       try execute_with_runtime(runtime, inner, input, env) catch {
         err =>
           match err {
-            BreakSignal(_, _) => raise err
+            BreakSignal(_, _) | HaltSignal(_, _, _) => raise err
             Partial(values, _, _) => values
             _ => []
           }
@@ -721,7 +730,7 @@ fn execute_with_runtime(
       try execute_with_runtime(runtime, inner, input, env) catch {
         err =>
           match err {
-            BreakSignal(_, _) => raise err
+            BreakSignal(_, _) | HaltSignal(_, _, _) => raise err
             _ => {
               let prefix = eval_error_prefix(err)
               let handled = try

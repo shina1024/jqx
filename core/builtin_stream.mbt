@@ -400,6 +400,19 @@ fn dispatch_stream_builtin(
   env : Map[String, Value],
 ) -> Array[Value]? raise EvalError {
   match name {
+    "halt_error" => {
+      guard args.length() == 1 else { raise UnknownFunction(name) }
+      let codes = execute_with_runtime(runtime, args[0], input, env)
+      match codes {
+        [] => Some([])
+        [Number(n, _), ..] => raise HaltSignal(n.to_int(), input, [])
+        _ =>
+          raise TypeError(
+            json_type_with_value_preview(input) +
+            " halt_error/1: number required",
+          )
+      }
+    }
     "error" =>
       if args.length() == 0 {
         Some([raise_error_value(input)])
