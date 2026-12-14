@@ -235,7 +235,8 @@ fn normalize_delpaths_arg(paths : Value) -> Array[Array[Value]] raise EvalError 
   match paths {
     Array(path_list) => {
       let out = []
-      for p in path_list {
+      // jq sorts paths before walking the input, even when it is null.
+      for p in sort_json_array(path_list) {
         match p {
           Array(parts) => {
             validate_path_depth(parts)
@@ -314,8 +315,30 @@ fn delpaths_on_input_at(
       let groups : Map[Int32, Array[(Array[Value], Int32)]] = Map([])
       for entry in paths {
         let path = entry.0
-        let offset = entry.1
-        if offset >= path.length() {
+        let mut offset = entry.1
+        let mut base = 0
+        let mut len = a.length()
+        // A slice is a view. Resolve every subsequent index against that
+        // view before grouping deletions by index in the original array.
+        while offset < path.length() && path[offset] is Object(bounds) {
+          guard bounds.get("start") is Some(start) &&
+            bounds.get("end") is Some(end) else {
+            raise TypeError("Array/string slice indices must be integers")
+          }
+          let lo = normalize_slice_index(call_parse_slice_index(start), len, 0)
+          let hi = normalize_slice_index(
+            call_parse_slice_index(end, end=true),
+            len,
+            len,
+          )
+          base += lo
+          len = if hi > lo { hi - lo } else { 0 }
+          offset += 1
+        }
+        if offset == path.length() {
+          for i in base..<(base + len) {
+            add_array_path_group(groups, i, path, offset)
+          }
           continue
         }
         let key = path[offset]
@@ -325,13 +348,11 @@ fn delpaths_on_input_at(
               continue
             }
             let i = n.to_int()
-            let idx = if i < 0 { a.length() + i } else { i }
-            if idx >= 0 && idx < a.length() {
-              add_array_path_group(groups, idx, path, offset + 1)
+            let idx = if i < 0 { len + i } else { i }
+            if idx >= 0 && idx < len {
+              add_array_path_group(groups, base + idx, path, offset + 1)
             }
           }
-          Object(_) =>
-            raise TypeError("Array/string slice indices must be integers")
           _ =>
             raise TypeError(
               "Cannot delete " + json_type_name(key) + " element of array",
@@ -549,35 +570,20 @@ fn path_slice_state(
       "Invalid path expression with result " + state.value.to_json_string(),
     )
   }
-  match state.value {
-    Array(a) => {
-      let len = a.length()
-      let lo = normalize_slice_index(start, len, 0)
-      let hi = normalize_slice_index(end, len, len)
-      if hi <= lo {
-        []
-      } else {
-        let out = []
-        for i in lo..<hi {
-          let next_path = path_with_segment(
-            state.path,
-            Value::number(i.to_double()),
-          )
-          out.push(path_eval_state(a[i], next_path, true))
-        }
-        out
-      }
+  fn bound(index : Int32?) -> Value {
+    match index {
+      Some(i) => Value::number(i.to_double())
+      None => Value::null()
     }
-    JNull => []
-    _ =>
-      if optional {
-        []
-      } else {
-        raise TypeError(
-          "Cannot index " + json_type_name(state.value) + " with object",
-        )
-      }
   }
+  let segment = Value::object_from_entries([
+    ("start", bound(start)),
+    ("end", bound(end)),
+  ])
+  let path = path_with_segment(state.path, segment)
+  execute_slice(start, end, state.value, optional~).map(value => {
+    path_eval_state(value, path, true)
+  })
 }
 
 ///|

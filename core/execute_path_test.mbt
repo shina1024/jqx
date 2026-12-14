@@ -312,6 +312,17 @@ test "execute setpath errors" {
 }
 
 ///|
+test "slice paths retain the view until deletion indices are resolved" {
+  let input = must_parse("[[0,1,2,3,4],[5,6,7]]")
+  @debug.assert_eq(must_execute(compile("path(.[:1][-1][1])"), input), [
+    must_parse("[{\"start\":null,\"end\":1},-1,1]"),
+  ])
+  @debug.assert_eq(must_execute(compile("del(.[0:1][0][1], .[0][0])"), input), [
+    must_parse("[[2,3,4],[5,6,7]]"),
+  ])
+}
+
+///|
 test "execute delpaths compatibility" {
   @debug.assert_eq(
     must_execute(
