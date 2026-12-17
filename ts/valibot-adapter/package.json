@@ -50,7 +50,7 @@
     "@shina1024/jqx-adapter-core": "workspace:^"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "valibot": "^1.6.0"
   },
   "peerDependencies": {
