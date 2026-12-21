@@ -3,15 +3,15 @@
 - maintained cases: `scripts/jq_compat_cases.json`
 - upstream cases: `scripts/jq_compat_cases.upstream.json`
 - upstream diff snapshot: `scripts/jq_upstream_failures.snapshot.json`
-- upstream commit (HEAD): `77f38e14313305cfef2c3cb44cc4e7a159460112`
-- upstream commit (current): `0ae0618cff9e563f53e8f8da7e8a0faddd82e2bf`
+- upstream commit (HEAD): `0ae0618cff9e563f53e8f8da7e8a0faddd82e2bf`
+- upstream commit (current): `9ec630989563aa53c5f9f3af31f82c07cba7b926`
 
 ## Corpus Status
 
 | Corpus | Total | Passing | Declared Temporary Exceptions | Broken | Stale Exception Metadata |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | maintained | 271 | 266 | 5 | 0 | 0 |
-| upstream | 983 | 944 | 39 | 0 | 0 |
+| upstream | 998 | 948 | 39 | 11 | 0 |
 
 ## Temporary Exceptions
 
@@ -25,44 +25,54 @@
 - [upstream; all platforms] upstream-base64-test-l58 (`jq-1.8.2-base64-padding`): jq 1.8.2 stops decoding at the first padding character and ignores trailing data; jqx rejects data after padding as required by the vendored fixture and upstream fix 3e208ae2b67e3963a6ca5eca99005556046fef82 (#3732); remove when latest jq release rejects data after base64 padding and matches this fixture, incorporating upstream fix 3e208ae2b67e3963a6ca5eca99005556046fef82.
 - [upstream; all platforms] upstream-base64-test-l62 (`jq-1.8.2-base64-padding`): jq 1.8.2 stops decoding at the first padding character and ignores trailing data; jqx rejects data after padding as required by the vendored fixture and upstream fix 3e208ae2b67e3963a6ca5eca99005556046fef82 (#3732); remove when latest jq release rejects data after base64 padding and matches this fixture, incorporating upstream fix 3e208ae2b67e3963a6ca5eca99005556046fef82.
 - [upstream; all platforms] upstream-base64-test-l67 (`jq-1.8.2-base64-padding`): jq 1.8.2 decodes only the first padded segment of separately encoded interpolations; jqx rejects data after padding as required by the vendored fixture and upstream fix 3e208ae2b67e3963a6ca5eca99005556046fef82 (#3732); remove when latest jq release rejects data after base64 padding and matches this fixture, incorporating upstream fix 3e208ae2b67e3963a6ca5eca99005556046fef82.
-- [upstream; all platforms] upstream-jq-test-l1112 (`jq-1.8.2-destructuring-break`): jq 1.8.2 catches break inside destructuring alternatives and retries the next pattern; jqx propagates break and returns only the first pattern as required by the vendored fixture and upstream fix 6c8be16e2b84eab5fe7b33979fe7c497f2a0c795 (#3592); remove when latest jq release propagates break through destructuring alternatives and matches this fixture, incorporating upstream fix 6c8be16e2b84eab5fe7b33979fe7c497f2a0c795.
-- [upstream; all platforms] upstream-jq-test-l1116 (`jq-1.8.2-destructuring-break`): jq 1.8.2 catches break inside destructuring alternatives and retries the next pattern; jqx propagates break and returns only the first pattern as required by the vendored fixture and upstream fix 6c8be16e2b84eab5fe7b33979fe7c497f2a0c795 (#3592); remove when latest jq release propagates break through destructuring alternatives and matches this fixture, incorporating upstream fix 6c8be16e2b84eab5fe7b33979fe7c497f2a0c795.
-- [upstream; all platforms] upstream-jq-test-l1245 (`jq-1.8.2-del-stable-indices`): jq 1.8.2 deletes overlapping paths using shifted array indices; jqx follows the vendored upstream fixture; remove when latest jq release uses original array indices for overlapping deletions (#3786) and matches the fixture.
-- [upstream; all platforms] upstream-jq-test-l1254 (`jq-1.8.2-del-stable-indices`): jq 1.8.2 deletes overlapping paths using shifted array indices; jqx follows the vendored upstream fixture; remove when latest jq release uses original array indices for overlapping deletions (#3786) and matches the fixture.
-- [upstream; all platforms] upstream-jq-test-l1258 (`jq-1.8.2-del-stable-indices`): jq 1.8.2 deletes overlapping paths using shifted array indices; jqx follows the vendored upstream fixture; remove when latest jq release uses original array indices for overlapping deletions (#3786) and matches the fixture.
-- [upstream; all platforms] upstream-jq-test-l1562 (`jq-1.8.2-error-fallback-operator`): jq 1.8.2 rejects the ?// token; jqx accepts it and returns the vendored upstream fixture's expected value 1; remove when latest jq release accepts error(0) ?// 1 and returns 1.
-- [upstream; all platforms] upstream-jq-test-l1971 (`jq-1.8.2-ascii-case-errors`): jq 1.8.2 reports explode input must be a string; jqx preserves the function-specific errors required by upstream commit 864d769d888e49621849c8ad616d794f099e713f (#3689) and the vendored fixture, covered by execute ascii case conversion tests; remove when latest jq release reports ascii_downcase and ascii_upcase input must be a string for this fixture, incorporating upstream commit 864d769d888e49621849c8ad616d794f099e713f.
-- [upstream; win32] upstream-jq-test-l1995 (`jq-1.8.2-windows-strftime-encoding`): jq 1.8.2 for Windows emits non-UTF-8 mojibake for localized strftime names in this release artifact; jqx emits UTF-8 English names; remove when jq Windows release artifacts emit stable UTF-8 strftime names or jqx intentionally adopts platform-locale encoded output.
-- [upstream; darwin] upstream-jq-test-l2016 (`jq-1.8.2-macos-invalid-timestamps`): jq 1.8.2 converts invalid timestamps to time_t before checking the range, which is undefined behavior; its macOS release returns false for this fixture, while jqx returns true as required by upstream fix a5dc7f59671e3330fd1fd0e5b3c2d155bde6a1a9 (#3645); remove when latest jq macOS release returns true for this fixture after incorporating upstream fix a5dc7f59671e3330fd1fd0e5b3c2d155bde6a1a9.
-- [upstream; all platforms] upstream-jq-test-l2025 (`jq-1.8.2-negative-gmtime`): jq 1.8.2 truncates rather than floors negative fractional timestamps; jqx returns [1969,11,31,23,59,59.5] as required by the vendored fixture and upstream fix 6aeafff056a988c20672ac1359b2beea13fb9315 (#3634); remove when latest jq release returns [1969,11,31,23,59,59.5] for this fixture, incorporating upstream fix 6aeafff056a988c20672ac1359b2beea13fb9315.
-- [upstream; all platforms] upstream-jq-test-l2055 (`jq-1.8.2-strftime-result-too-long`): jq 1.8.2 reports unknown system failure for an oversized format; jqx reports the vendored upstream fixture's expected strftime/1: result too long; remove when latest jq release reports strftime/1: result too long for this fixture.
-- [upstream; all platforms] upstream-jq-test-l2063 (`jq-1.8.2-strftime-result-too-long`): jq 1.8.2 reports unknown system failure for an oversized local format; jqx reports the vendored upstream fixture's expected strflocaltime/1: result too long; remove when latest jq release reports strflocaltime/1: result too long for this fixture.
-- [upstream; all platforms] upstream-jq-test-l2072 (`jq-1.8.2-strptime-default-day`): jq 1.8.2 defaults a missing day to zero and converts to the previous month; jqx defaults to day one as required by upstream commit ac35c7dcbb991fa0f3c3196dd00ca479211e9847 (#3679) and the vendored fixture, covered by builtin_numeric tests; remove when latest jq release defaults a missing day to one and returns June 1 and January 1 for this fixture, incorporating upstream commit ac35c7dcbb991fa0f3c3196dd00ca479211e9847.
-- [upstream; all platforms] upstream-jq-test-l2076 (`jq-1.8.2-strptime-default-day`): jq 1.8.2 leaves day zero and invalid weekday/year-day placeholders for a time-only format; jqx returns [1900,0,1,10,15,0,1,0] as required by upstream commit ac35c7dcbb991fa0f3c3196dd00ca479211e9847 (#3679) and the vendored fixture, covered by builtin_numeric tests; remove when latest jq release returns [1900,0,1,10,15,0,1,0] for this fixture, incorporating upstream commit ac35c7dcbb991fa0f3c3196dd00ca479211e9847.
-- [upstream; all platforms] upstream-jq-test-l2080 (`jq-1.8.2-mktime-pre-epoch`): jq 1.8.2 reports mktime not supported on this platform for timestamp -2 and invalid gmtime representation for -1; jqx round-trips both timestamps as required by upstream fix 5c001b18d7237cce1fdba63608732163f978dd23 (#3671); remove when latest jq release round-trips this fixture to [-3,-2,-1,0,1], incorporating upstream fix 5c001b18d7237cce1fdba63608732163f978dd23.
-- [upstream; all platforms] upstream-jq-test-l2084 (`jq-1.8.2-mktime-pre-epoch`): jq 1.8.2 reports invalid gmtime representation when the normalized timestamp is -1; jqx returns -1 as required by upstream fix 5c001b18d7237cce1fdba63608732163f978dd23 (#3671); remove when latest jq release normalizes day zero in this fixture and returns -1, incorporating upstream fix 5c001b18d7237cce1fdba63608732163f978dd23.
-- [upstream; all platforms] upstream-jq-test-l2187 (`jq-1.8.2-fromdateiso8601-surrounding-whitespace`): jq 1.8.2 accepts surrounding whitespace; jqx rejects both forms as required by the vendored upstream fixture; remove when latest jq release rejects both surrounding-whitespace inputs and this fixture returns ["ERR","ERR"].
-- [upstream; all platforms] upstream-jq-test-l2570 (`jq-1.8.2-negate-zero-sign`): jq 1.8.2 loses the sign when negating a decnum literal; jqx preserves the sign as required by upstream commit afa23a53cde43cbd7d6e5d91ae759e342d518de6 (#3662) and the vendored fixture, covered by execute unary negation keeps the sign of zero; remove when latest jq release returns ["-0","0","-0","0"] for this fixture, incorporating upstream commit afa23a53cde43cbd7d6e5d91ae759e342d518de6.
-- [upstream; all platforms] upstream-jq-test-l2588 (`jq-1.8.2-double-rounding`): jq 1.8.2 rounds long decimal literals twice when converting to double; jqx rounds all digits once as required by the vendored fixture and upstream fix 0777ba33fc206f05967851b2231e6c4091e07a76 (#3695); remove when latest jq release converts these long literals to the fixture's nearest doubles, incorporating upstream fix 0777ba33fc206f05967851b2231e6c4091e07a76.
-- [upstream; all platforms] upstream-jq-test-l2884 (`jq-1.8.2-reduce-init-backtracking`): jq 1.8.2 loses reduce input when backtracking over multiple initializer outputs; jqx preserves input as required by the vendored fixture and upstream fix df24981307658868759faaea76b817cc62dd6be0 (#3633); remove when latest jq release preserves reduce input across initializer backtracking and matches this fixture, incorporating upstream fix df24981307658868759faaea76b817cc62dd6be0.
-- [upstream; all platforms] upstream-jq-test-l2890 (`jq-1.8.2-reduce-init-backtracking`): jq 1.8.2 loses reduce input when backtracking over multiple initializer outputs; jqx returns 3 and 13 as required by the vendored fixture and upstream fix df24981307658868759faaea76b817cc62dd6be0 (#3633); remove when latest jq release preserves reduce input across initializer backtracking and returns 3 and 13 for this fixture, incorporating upstream fix df24981307658868759faaea76b817cc62dd6be0.
-- [upstream; all platforms] upstream-jq-test-l2956 (`jq-1.8.2-delpaths-deep-comparison`): jq 1.8.2 can abort when comparing deeply nested path components; jqx follows the vendored upstream fixture; remove when latest jq release reports Comparison too deep for this fixture (#3681) and matches the fixture.
+- [upstream; all platforms] upstream-jq-test-l1122 (`jq-1.8.2-destructuring-break`): jq 1.8.2 catches break inside destructuring alternatives and retries the next pattern; jqx propagates break and returns only the first pattern as required by the vendored fixture and upstream fix 6c8be16e2b84eab5fe7b33979fe7c497f2a0c795 (#3592); remove when latest jq release propagates break through destructuring alternatives and matches this fixture, incorporating upstream fix 6c8be16e2b84eab5fe7b33979fe7c497f2a0c795.
+- [upstream; all platforms] upstream-jq-test-l1126 (`jq-1.8.2-destructuring-break`): jq 1.8.2 catches break inside destructuring alternatives and retries the next pattern; jqx propagates break and returns only the first pattern as required by the vendored fixture and upstream fix 6c8be16e2b84eab5fe7b33979fe7c497f2a0c795 (#3592); remove when latest jq release propagates break through destructuring alternatives and matches this fixture, incorporating upstream fix 6c8be16e2b84eab5fe7b33979fe7c497f2a0c795.
+- [upstream; all platforms] upstream-jq-test-l1268 (`jq-1.8.2-del-stable-indices`): jq 1.8.2 deletes overlapping paths using shifted array indices; jqx follows the vendored upstream fixture; remove when latest jq release uses original array indices for overlapping deletions (#3786) and matches the fixture.
+- [upstream; all platforms] upstream-jq-test-l1277 (`jq-1.8.2-del-stable-indices`): jq 1.8.2 deletes overlapping paths using shifted array indices; jqx follows the vendored upstream fixture; remove when latest jq release uses original array indices for overlapping deletions (#3786) and matches the fixture.
+- [upstream; all platforms] upstream-jq-test-l1281 (`jq-1.8.2-del-stable-indices`): jq 1.8.2 deletes overlapping paths using shifted array indices; jqx follows the vendored upstream fixture; remove when latest jq release uses original array indices for overlapping deletions (#3786) and matches the fixture.
+- [upstream; all platforms] upstream-jq-test-l1585 (`jq-1.8.2-error-fallback-operator`): jq 1.8.2 rejects the ?// token; jqx accepts it and returns the vendored upstream fixture's expected value 1; remove when latest jq release accepts error(0) ?// 1 and returns 1.
+- [upstream; all platforms] upstream-jq-test-l1994 (`jq-1.8.2-ascii-case-errors`): jq 1.8.2 reports explode input must be a string; jqx preserves the function-specific errors required by upstream commit 864d769d888e49621849c8ad616d794f099e713f (#3689) and the vendored fixture, covered by execute ascii case conversion tests; remove when latest jq release reports ascii_downcase and ascii_upcase input must be a string for this fixture, incorporating upstream commit 864d769d888e49621849c8ad616d794f099e713f.
+- [upstream; win32] upstream-jq-test-l2018 (`jq-1.8.2-windows-strftime-encoding`): jq 1.8.2 for Windows emits non-UTF-8 mojibake for localized strftime names in this release artifact; jqx emits UTF-8 English names; remove when jq Windows release artifacts emit stable UTF-8 strftime names or jqx intentionally adopts platform-locale encoded output.
+- [upstream; darwin] upstream-jq-test-l2039 (`jq-1.8.2-macos-invalid-timestamps`): jq 1.8.2 converts invalid timestamps to time_t before checking the range, which is undefined behavior; its macOS release returns false for this fixture, while jqx returns true as required by upstream fix a5dc7f59671e3330fd1fd0e5b3c2d155bde6a1a9 (#3645); remove when latest jq macOS release returns true for this fixture after incorporating upstream fix a5dc7f59671e3330fd1fd0e5b3c2d155bde6a1a9.
+- [upstream; all platforms] upstream-jq-test-l2048 (`jq-1.8.2-negative-gmtime`): jq 1.8.2 truncates rather than floors negative fractional timestamps; jqx returns [1969,11,31,23,59,59.5] as required by the vendored fixture and upstream fix 6aeafff056a988c20672ac1359b2beea13fb9315 (#3634); remove when latest jq release returns [1969,11,31,23,59,59.5] for this fixture, incorporating upstream fix 6aeafff056a988c20672ac1359b2beea13fb9315.
+- [upstream; all platforms] upstream-jq-test-l2093 (`jq-1.8.2-strftime-result-too-long`): jq 1.8.2 reports unknown system failure for an oversized format; jqx reports the vendored upstream fixture's expected strftime/1: result too long; remove when latest jq release reports strftime/1: result too long for this fixture.
+- [upstream; all platforms] upstream-jq-test-l2101 (`jq-1.8.2-strftime-result-too-long`): jq 1.8.2 reports unknown system failure for an oversized local format; jqx reports the vendored upstream fixture's expected strflocaltime/1: result too long; remove when latest jq release reports strflocaltime/1: result too long for this fixture.
+- [upstream; all platforms] upstream-jq-test-l2110 (`jq-1.8.2-strptime-default-day`): jq 1.8.2 defaults a missing day to zero and converts to the previous month; jqx defaults to day one as required by upstream commit ac35c7dcbb991fa0f3c3196dd00ca479211e9847 (#3679) and the vendored fixture, covered by builtin_numeric tests; remove when latest jq release defaults a missing day to one and returns June 1 and January 1 for this fixture, incorporating upstream commit ac35c7dcbb991fa0f3c3196dd00ca479211e9847.
+- [upstream; all platforms] upstream-jq-test-l2114 (`jq-1.8.2-strptime-default-day`): jq 1.8.2 leaves day zero and invalid weekday/year-day placeholders for a time-only format; jqx returns [1900,0,1,10,15,0,1,0] as required by upstream commit ac35c7dcbb991fa0f3c3196dd00ca479211e9847 (#3679) and the vendored fixture, covered by builtin_numeric tests; remove when latest jq release returns [1900,0,1,10,15,0,1,0] for this fixture, incorporating upstream commit ac35c7dcbb991fa0f3c3196dd00ca479211e9847.
+- [upstream; all platforms] upstream-jq-test-l2118 (`jq-1.8.2-mktime-pre-epoch`): jq 1.8.2 reports mktime not supported on this platform for timestamp -2 and invalid gmtime representation for -1; jqx round-trips both timestamps as required by upstream fix 5c001b18d7237cce1fdba63608732163f978dd23 (#3671); remove when latest jq release round-trips this fixture to [-3,-2,-1,0,1], incorporating upstream fix 5c001b18d7237cce1fdba63608732163f978dd23.
+- [upstream; all platforms] upstream-jq-test-l2122 (`jq-1.8.2-mktime-pre-epoch`): jq 1.8.2 reports invalid gmtime representation when the normalized timestamp is -1; jqx returns -1 as required by upstream fix 5c001b18d7237cce1fdba63608732163f978dd23 (#3671); remove when latest jq release normalizes day zero in this fixture and returns -1, incorporating upstream fix 5c001b18d7237cce1fdba63608732163f978dd23.
+- [upstream; all platforms] upstream-jq-test-l2225 (`jq-1.8.2-fromdateiso8601-surrounding-whitespace`): jq 1.8.2 accepts surrounding whitespace; jqx rejects both forms as required by the vendored upstream fixture; remove when latest jq release rejects both surrounding-whitespace inputs and this fixture returns ["ERR","ERR"].
+- [upstream; all platforms] upstream-jq-test-l2608 (`jq-1.8.2-negate-zero-sign`): jq 1.8.2 loses the sign when negating a decnum literal; jqx preserves the sign as required by upstream commit afa23a53cde43cbd7d6e5d91ae759e342d518de6 (#3662) and the vendored fixture, covered by execute unary negation keeps the sign of zero; remove when latest jq release returns ["-0","0","-0","0"] for this fixture, incorporating upstream commit afa23a53cde43cbd7d6e5d91ae759e342d518de6.
+- [upstream; all platforms] upstream-jq-test-l2626 (`jq-1.8.2-double-rounding`): jq 1.8.2 rounds long decimal literals twice when converting to double; jqx rounds all digits once as required by the vendored fixture and upstream fix 0777ba33fc206f05967851b2231e6c4091e07a76 (#3695); remove when latest jq release converts these long literals to the fixture's nearest doubles, incorporating upstream fix 0777ba33fc206f05967851b2231e6c4091e07a76.
+- [upstream; all platforms] upstream-jq-test-l2922 (`jq-1.8.2-reduce-init-backtracking`): jq 1.8.2 loses reduce input when backtracking over multiple initializer outputs; jqx preserves input as required by the vendored fixture and upstream fix df24981307658868759faaea76b817cc62dd6be0 (#3633); remove when latest jq release preserves reduce input across initializer backtracking and matches this fixture, incorporating upstream fix df24981307658868759faaea76b817cc62dd6be0.
+- [upstream; all platforms] upstream-jq-test-l2928 (`jq-1.8.2-reduce-init-backtracking`): jq 1.8.2 loses reduce input when backtracking over multiple initializer outputs; jqx returns 3 and 13 as required by the vendored fixture and upstream fix df24981307658868759faaea76b817cc62dd6be0 (#3633); remove when latest jq release preserves reduce input across initializer backtracking and returns 3 and 13 for this fixture, incorporating upstream fix df24981307658868759faaea76b817cc62dd6be0.
+- [upstream; all platforms] upstream-jq-test-l2994 (`jq-1.8.2-delpaths-deep-comparison`): jq 1.8.2 can abort when comparing deeply nested path components; jqx follows the vendored upstream fixture; remove when latest jq release reports Comparison too deep for this fixture (#3681) and matches the fixture.
 - [upstream; all platforms] upstream-jq-test-l507 (`jq-1.8.2-slice-extension-hidden-elements`): jq 1.8.2 exposes sliced-away array elements when extending a slice; jqx returns null padding as required by the vendored fixture and upstream fix 0563cba6a30c887a9dd383a72053d40a173bfc9d (#3601); remove when latest jq release pads extended slices with null instead of exposing hidden elements, incorporating upstream fix 0563cba6a30c887a9dd383a72053d40a173bfc9d.
 - [upstream; all platforms] upstream-jq-test-l748 (`jq-1.8.2-finite-nan`): jq 1.8.2 treats NaN as finite; jqx excludes NaN from isfinite and finites as required by the vendored fixture and upstream fix bf1da844998ca8faedd262717102dbfc197a6903 (#3510); remove when latest jq release excludes NaN from isfinite and finites, incorporating upstream fix bf1da844998ca8faedd262717102dbfc197a6903.
 - [upstream; all platforms] upstream-jq-test-l752 (`jq-1.8.2-finite-nan`): jq 1.8.2 treats NaN as finite; jqx excludes NaN from isfinite and finites as required by the vendored fixture and upstream fix bf1da844998ca8faedd262717102dbfc197a6903 (#3510); remove when latest jq release excludes NaN from isfinite and finites, incorporating upstream fix bf1da844998ca8faedd262717102dbfc197a6903.
 - [upstream; all platforms] upstream-jq-test-l756 (`jq-1.8.2-finite-nan`): jq 1.8.2 treats NaN as finite; jqx excludes NaN from isfinite and finites as required by the vendored fixture and upstream fix bf1da844998ca8faedd262717102dbfc197a6903 (#3510); remove when latest jq release excludes NaN from isfinite and finites, incorporating upstream fix bf1da844998ca8faedd262717102dbfc197a6903.
-- [upstream; all platforms] upstream-onig-test-l100 (`jq-1.8.2-counted-empty-capture`): jq 1.8.2 can abort for a counted group whose capture starts past its end; jqx follows the vendored upstream fixture; remove when latest jq release treats reversed capture bounds as an empty capture (#3787) and matches the fixture.
-- [upstream; all platforms] upstream-onig-test-l15 (`jq-onig-zero-width-multibyte-boundary`): jq's current release matches empty regex at byte boundaries inside multibyte characters; jqx implements the upstream fixture's intended char-boundary semantics (upstream comment: 'global zero-width matches must not land inside a multibyte character'); remove when jq release adopts char-boundary zero-width match semantics matching upstream fixture expectations.
-- [upstream; all platforms] upstream-onig-test-l19 (`jq-onig-zero-width-multibyte-boundary`): jq's current release matches empty regex at byte boundaries inside multibyte characters; jqx implements the upstream fixture's intended char-boundary semantics (upstream comment: 'global zero-width matches must not land inside a multibyte character'); remove when jq release adopts char-boundary zero-width match semantics matching upstream fixture expectations.
-- [upstream; all platforms] upstream-onig-test-l23 (`jq-onig-zero-width-multibyte-boundary`): jq's current release matches empty regex at byte boundaries inside multibyte characters; jqx implements the upstream fixture's intended char-boundary semantics (upstream comment: 'global zero-width matches must not land inside a multibyte character'); remove when jq release adopts char-boundary zero-width match semantics matching upstream fixture expectations.
-- [upstream; all platforms] upstream-onig-test-l91 (`jq-1.8.2-counted-empty-capture`): jq 1.8.2 can abort on reversed capture bounds; upstream builtin.c (#3787) emits empty captures in offset,string,length,name order, while onig.test lists length before string; remove when latest jq release emits both empty captures in CLI order without aborting (#3787); remove the capture order override with this exception.
+- [upstream; all platforms] upstream-onig-test-l103 (`jq-1.8.2-counted-empty-capture`): jq 1.8.2 can abort on reversed capture bounds; upstream builtin.c (#3787) emits empty captures in offset,string,length,name order, while onig.test lists length before string; remove when latest jq release emits both empty captures in CLI order without aborting (#3787); remove the capture order override with this exception.
+- [upstream; all platforms] upstream-onig-test-l112 (`jq-1.8.2-counted-empty-capture`): jq 1.8.2 can abort for a counted group whose capture starts past its end; jqx follows the vendored upstream fixture; remove when latest jq release treats reversed capture bounds as an empty capture (#3787) and matches the fixture.
+- [upstream; all platforms] upstream-onig-test-l27 (`jq-onig-zero-width-multibyte-boundary`): jq's current release matches empty regex at byte boundaries inside multibyte characters; jqx implements the upstream fixture's intended char-boundary semantics (upstream comment: 'global zero-width matches must not land inside a multibyte character'); remove when jq release adopts char-boundary zero-width match semantics matching upstream fixture expectations.
+- [upstream; all platforms] upstream-onig-test-l31 (`jq-onig-zero-width-multibyte-boundary`): jq's current release matches empty regex at byte boundaries inside multibyte characters; jqx implements the upstream fixture's intended char-boundary semantics (upstream comment: 'global zero-width matches must not land inside a multibyte character'); remove when jq release adopts char-boundary zero-width match semantics matching upstream fixture expectations.
+- [upstream; all platforms] upstream-onig-test-l35 (`jq-onig-zero-width-multibyte-boundary`): jq's current release matches empty regex at byte boundaries inside multibyte characters; jqx implements the upstream fixture's intended char-boundary semantics (upstream comment: 'global zero-width matches must not land inside a multibyte character'); remove when jq release adopts char-boundary zero-width match semantics matching upstream fixture expectations.
 - [upstream; all platforms] upstream-optional-test-l13 (`jq-1.8.2-negative-gmtime`): jq 1.8.2 negative fractional gmtime results are not monotonic; jqx matches the sorted-date fixture added by upstream fix 6aeafff056a988c20672ac1359b2beea13fb9315 (#3634), with pre-epoch timestamps also unsupported by the Windows release artifact; remove when latest jq release artifact on the target platform produces monotonic gmtime results for the fixture; remove or re-scope the exception when the fractional fix lands but Windows remains unsupported.
 - [upstream; win32] upstream-optional-test-l4 (`jq-1.8.2-windows-strftime-encoding`): jq 1.8.2 for Windows emits non-UTF-8 mojibake for localized strftime names in this release artifact; jqx emits UTF-8 English names; remove when jq Windows release artifacts emit stable UTF-8 strftime names or jqx intentionally adopts platform-locale encoded output.
 - [upstream; all platforms] upstream-optional-test-l9 (`jq-1.8.2-negative-gmtime`): jq 1.8.2 truncates rather than floors negative fractional timestamps; jqx matches upstream fix 6aeafff056a988c20672ac1359b2beea13fb9315 (#3634). Windows release artifacts additionally misreport pre-epoch weekdays, which the upstream fixture marks unsupported on mingw/WIN32; remove when latest jq release artifact on the target platform matches the fixture, including floored seconds and correct pre-epoch weekday; remove or re-scope the exception when the fractional fix lands but Windows remains unsupported.
 
 ## Broken Cases
 
-- none
+- [upstream] upstream-jq-test-l1209 (`output-mismatch`)
+- [upstream] upstream-jq-test-l1213 (`output-mismatch`)
+- [upstream] upstream-jq-test-l1217 (`output-mismatch`)
+- [upstream] upstream-jq-test-l2067 (`output-mismatch`)
+- [upstream] upstream-jq-test-l2071 (`runtime-error-vs-jq-success`)
+- [upstream] upstream-jq-test-l2076 (`runtime-error-vs-jq-success`)
+- [upstream] upstream-jq-test-l949 (`output-mismatch`)
+- [upstream] upstream-jq-test-l954 (`unknown-function`)
+- [upstream] upstream-onig-test-l10 (`output-mismatch`)
+- [upstream] upstream-onig-test-l14 (`output-mismatch`)
+- [upstream] upstream-onig-test-l18 (`output-mismatch`)
 
 ## Stale Exception Metadata
 
@@ -70,176 +80,663 @@
 
 ## Upstream Drift Summary
 
-- upstream cases old/new: 972 -> 983
-- upstream cases added/removed/changed: 396 / 385 / 110
-- upstream differences old/new: 32 -> 38
-- upstream differences new/resolved/changed: 22 / 16 / 1
+- upstream cases old/new: 983 -> 998
+- upstream cases added/removed/changed: 466 / 451 / 100
+- upstream differences old/new: 38 -> 47
+- upstream differences new/resolved/changed: 35 / 26 / 2
 
 ## New Upstream Differences
 
-- upstream-jq-test-l1116 (`temporary-exception`)
-- upstream-jq-test-l1245 (`temporary-exception`)
-- upstream-jq-test-l1254 (`temporary-exception`)
-- upstream-jq-test-l1258 (`temporary-exception`)
-- upstream-jq-test-l1562 (`temporary-exception`)
-- upstream-jq-test-l1971 (`temporary-exception`)
-- upstream-jq-test-l1995 (`temporary-exception`)
-- upstream-jq-test-l2025 (`temporary-exception`)
-- upstream-jq-test-l2055 (`temporary-exception`)
-- upstream-jq-test-l2063 (`temporary-exception`)
-- upstream-jq-test-l2072 (`temporary-exception`)
-- upstream-jq-test-l2076 (`temporary-exception`)
-- upstream-jq-test-l2080 (`temporary-exception`)
-- upstream-jq-test-l2084 (`temporary-exception`)
-- upstream-jq-test-l2187 (`temporary-exception`)
-- upstream-jq-test-l2570 (`temporary-exception`)
-- upstream-jq-test-l2588 (`temporary-exception`)
-- upstream-jq-test-l2884 (`temporary-exception`)
-- upstream-jq-test-l2890 (`temporary-exception`)
-- upstream-jq-test-l2956 (`temporary-exception`)
-- upstream-onig-test-l100 (`temporary-exception`)
-- upstream-onig-test-l91 (`temporary-exception`)
+- upstream-jq-test-l1122 (`temporary-exception`)
+- upstream-jq-test-l1126 (`temporary-exception`)
+- upstream-jq-test-l1209 (`output-mismatch`)
+- upstream-jq-test-l1213 (`output-mismatch`)
+- upstream-jq-test-l1217 (`output-mismatch`)
+- upstream-jq-test-l1268 (`temporary-exception`)
+- upstream-jq-test-l1277 (`temporary-exception`)
+- upstream-jq-test-l1281 (`temporary-exception`)
+- upstream-jq-test-l1585 (`temporary-exception`)
+- upstream-jq-test-l1994 (`temporary-exception`)
+- upstream-jq-test-l2048 (`temporary-exception`)
+- upstream-jq-test-l2067 (`output-mismatch`)
+- upstream-jq-test-l2071 (`runtime-error-vs-jq-success`)
+- upstream-jq-test-l2093 (`temporary-exception`)
+- upstream-jq-test-l2101 (`temporary-exception`)
+- upstream-jq-test-l2110 (`temporary-exception`)
+- upstream-jq-test-l2114 (`temporary-exception`)
+- upstream-jq-test-l2118 (`temporary-exception`)
+- upstream-jq-test-l2122 (`temporary-exception`)
+- upstream-jq-test-l2225 (`temporary-exception`)
+- upstream-jq-test-l2608 (`temporary-exception`)
+- upstream-jq-test-l2626 (`temporary-exception`)
+- upstream-jq-test-l2922 (`temporary-exception`)
+- upstream-jq-test-l2928 (`temporary-exception`)
+- upstream-jq-test-l2994 (`temporary-exception`)
+- upstream-jq-test-l949 (`output-mismatch`)
+- upstream-jq-test-l954 (`unknown-function`)
+- upstream-onig-test-l10 (`output-mismatch`)
+- upstream-onig-test-l103 (`temporary-exception`)
+- upstream-onig-test-l112 (`temporary-exception`)
+- upstream-onig-test-l14 (`output-mismatch`)
+- upstream-onig-test-l18 (`output-mismatch`)
+- upstream-onig-test-l27 (`temporary-exception`)
+- upstream-onig-test-l31 (`temporary-exception`)
+- upstream-onig-test-l35 (`temporary-exception`)
 
 ## Resolved Upstream Differences
 
-- upstream-jq-test-l1108
-- upstream-jq-test-l1540
-- upstream-jq-test-l1949
-- upstream-jq-test-l1973
-- upstream-jq-test-l2003
-- upstream-jq-test-l2033
-- upstream-jq-test-l2041
-- upstream-jq-test-l2050
-- upstream-jq-test-l2054
-- upstream-jq-test-l2058
-- upstream-jq-test-l2062
-- upstream-jq-test-l2165
-- upstream-jq-test-l2540
-- upstream-jq-test-l2558
-- upstream-jq-test-l2854
-- upstream-jq-test-l2860
+- upstream-jq-test-l1112
+- upstream-jq-test-l1116
+- upstream-jq-test-l1245
+- upstream-jq-test-l1254
+- upstream-jq-test-l1258
+- upstream-jq-test-l1562
+- upstream-jq-test-l1971
+- upstream-jq-test-l1995
+- upstream-jq-test-l2025
+- upstream-jq-test-l2055
+- upstream-jq-test-l2063
+- upstream-jq-test-l2072
+- upstream-jq-test-l2080
+- upstream-jq-test-l2084
+- upstream-jq-test-l2187
+- upstream-jq-test-l2570
+- upstream-jq-test-l2588
+- upstream-jq-test-l2884
+- upstream-jq-test-l2890
+- upstream-jq-test-l2956
+- upstream-onig-test-l100
+- upstream-onig-test-l15
+- upstream-onig-test-l19
+- upstream-onig-test-l23
+- upstream-onig-test-l91
+- upstream-optional-test-l4
 
 ## Upstream Difference Behavior Changes
 
-- upstream-jq-test-l1112 (`temporary-exception` -> `temporary-exception`)
+- upstream-jq-test-l2076 (`temporary-exception` -> `runtime-error-vs-jq-success`)
+- upstream-optional-test-l9 (`temporary-exception` -> `temporary-exception`)
 
 ## Upstream Case Behavior Changes
 
-- upstream-jq-test-l1012: filter
-- upstream-jq-test-l1016: filter, input
-- upstream-jq-test-l1020: filter
-- upstream-jq-test-l1024: filter, input, source_expected_count
-- upstream-jq-test-l1112: filter
-- upstream-jq-test-l1116: filter, input, compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-jq-test-l1120: input
-- upstream-jq-test-l1124: filter, input
-- upstream-jq-test-l1128: input
-- upstream-jq-test-l1137: filter
-- upstream-jq-test-l1141: filter, input
-- upstream-jq-test-l1145: filter
-- upstream-jq-test-l1149: filter, input
-- upstream-jq-test-l1153: filter
-- upstream-jq-test-l1157: filter, input
-- upstream-jq-test-l1161: input
-- upstream-jq-test-l1165: input
-- upstream-jq-test-l1169: input
-- upstream-jq-test-l1173: input
-- upstream-jq-test-l1190: filter, input
-- upstream-jq-test-l1194: filter, input
-- upstream-jq-test-l1198: filter
-- upstream-jq-test-l1202: filter
-- upstream-jq-test-l1206: filter
-- upstream-jq-test-l1210: filter, input
-- upstream-jq-test-l1214: filter, input
-- upstream-jq-test-l1218: filter, input, source_expected_count
-- upstream-jq-test-l1234: filter, input, source_expected_count
-- upstream-jq-test-l1285: filter, input
+- upstream-jq-test-l1245: filter, input, source_expected_count, compat_status, compat_ledger_id, compat_reason, compat_removal_condition
+- upstream-jq-test-l1277: filter, input, compat_status, compat_ledger_id, compat_reason, compat_removal_condition
+- upstream-jq-test-l1281: filter, input, compat_status, compat_ledger_id, compat_reason, compat_removal_condition
+- upstream-jq-test-l1285: filter
 - upstream-jq-test-l1478: filter, input
-- upstream-jq-test-l1487: filter
-- upstream-jq-test-l1492: filter
-- upstream-jq-test-l1509: filter, input
 - upstream-jq-test-l1519: filter, input
 - upstream-jq-test-l1523: filter, input
 - upstream-jq-test-l1527: filter, input
-- upstream-jq-test-l1531: filter, input
-- upstream-jq-test-l1535: filter, input
-- upstream-jq-test-l1549: filter, input
-- upstream-jq-test-l1553: filter, input
-- upstream-jq-test-l1557: filter, input
-- upstream-jq-test-l1575: filter, input
-- upstream-jq-test-l1651: filter, source_expected_count
+- upstream-jq-test-l1602: filter, input
+- upstream-jq-test-l1606: filter, input
+- upstream-jq-test-l1610: filter, input
+- upstream-jq-test-l1614: filter, input, source_expected_count
 - upstream-jq-test-l1661: filter, input, source_expected_count
-- upstream-jq-test-l1673: filter, input, source_expected_count
-- upstream-jq-test-l1859: filter, input
-- upstream-jq-test-l1863: filter, input
-- upstream-jq-test-l1867: filter, input
-- upstream-jq-test-l1871: filter, input
-- upstream-jq-test-l1875: filter, input
-- upstream-jq-test-l1945: filter, input
-- upstream-jq-test-l1949: filter, input, compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-jq-test-l1953: filter, input, source_expected_count
-- upstream-jq-test-l2003: filter, input, compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-jq-test-l2016: filter, input, compat_status, compat_platforms, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-jq-test-l2025: filter, input, compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-jq-test-l2084: filter, compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-jq-test-l2182: filter
-- upstream-jq-test-l2195: filter, input
-- upstream-jq-test-l2229: filter, source_kind, expect_error, expect_error_mode, source_expected_count, source_error_lines
-- upstream-jq-test-l2400: filter, source_expected_count
-- upstream-jq-test-l2408: filter, source_kind, expect_error, expect_error_mode, source_expected_count, source_error_lines
-- upstream-jq-test-l2419: filter, source_expected_count
-- upstream-jq-test-l2438: filter, input, source_expected_count
-- upstream-jq-test-l2468: filter, input
-- upstream-jq-test-l2472: filter
-- upstream-jq-test-l2544: filter, input
-- upstream-jq-test-l2570: filter, input, compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-jq-test-l2574: filter, input
-- upstream-jq-test-l2613: filter, input
-- upstream-jq-test-l2631: filter, input
-- upstream-jq-test-l2635: filter, input
-- upstream-jq-test-l2670: filter, input, source_expected_count
-- upstream-jq-test-l2683: filter, input
-- upstream-jq-test-l2723: filter, input
-- upstream-jq-test-l2732: filter, input
-- upstream-jq-test-l2736: filter, input
-- upstream-jq-test-l2741: filter, input
-- upstream-jq-test-l2771: filter, input
-- upstream-jq-test-l2825: filter, input, source_expected_count
-- upstream-jq-test-l2896: filter, input, source_expected_count
-- upstream-jq-test-l2921: filter
-- upstream-jq-test-l2926: filter
-- upstream-jq-test-l2935: filter
-- upstream-jq-test-l2939: filter
-- upstream-jq-test-l2961: filter
-- upstream-jq-test-l768: filter, input
-- upstream-jq-test-l772: filter, input, source_expected_count
-- upstream-jq-test-l804: filter, input
-- upstream-jq-test-l808: filter, input
-- upstream-jq-test-l817: filter, input
-- upstream-jq-test-l821: filter, input
-- upstream-jq-test-l825: filter, input
-- upstream-jq-test-l829: filter, input
-- upstream-jq-test-l838: filter, input
-- upstream-jq-test-l861: filter, input
-- upstream-jq-test-l875: filter, input
-- upstream-jq-test-l879: filter, input
-- upstream-jq-test-l883: filter, input, source_expected_count
-- upstream-jq-test-l893: filter, input
-- upstream-jq-test-l897: filter, input
-- upstream-jq-test-l901: filter, input
-- upstream-jq-test-l914: filter, input
-- upstream-jq-test-l918: filter
+- upstream-jq-test-l2030: filter, input
+- upstream-jq-test-l2034: filter, input
+- upstream-jq-test-l2067: filter, input
+- upstream-jq-test-l2076: filter, compat_status, compat_ledger_id, compat_reason, compat_removal_condition
+- upstream-jq-test-l2101: filter, input, compat_status, compat_ledger_id, compat_reason, compat_removal_condition
+- upstream-jq-test-l2204: filter
+- upstream-jq-test-l2225: filter, compat_status, compat_ledger_id, compat_reason, compat_removal_condition
+- upstream-jq-test-l2229: filter, input
+- upstream-jq-test-l2242: filter
+- upstream-jq-test-l2246: filter
+- upstream-jq-test-l2263: filter, source_kind, expect_error, expect_error_mode, source_expected_count, source_error_lines
+- upstream-jq-test-l2438: filter, source_expected_count
+- upstream-jq-test-l2468: filter, input, source_expected_count
+- upstream-jq-test-l2476: filter, source_expected_count
+- upstream-jq-test-l2523: filter, input
+- upstream-jq-test-l2561: filter, input, jqx_args
+- upstream-jq-test-l2608: filter, input, compat_status, compat_ledger_id, compat_reason, compat_removal_condition
+- upstream-jq-test-l2617: filter, input, source_expected_count
+- upstream-jq-test-l2665: filter, input
+- upstream-jq-test-l2692: filter, input
+- upstream-jq-test-l2766: filter, input
+- upstream-jq-test-l2809: filter, input
+- upstream-jq-test-l2855: filter, input, source_expected_count
 - upstream-jq-test-l966: filter, input
-- upstream-jq-test-l970: filter, input
-- upstream-jq-test-l974: filter, input
-- upstream-jq-test-l978: filter, input
-- upstream-jq-test-l982: filter, input
-- upstream-jq-test-l996: filter
+- upstream-jq-test-l996: filter, input
+- upstream-man-test-l1001: filter, input
+- upstream-man-test-l1005: filter, input
+- upstream-man-test-l1009: filter, input
+- upstream-man-test-l1013: filter, input, source_expected_count
+- upstream-man-test-l750: filter, input
+- upstream-man-test-l754: filter, input
+- upstream-man-test-l758: filter, input
+- upstream-man-test-l762: filter, input
+- upstream-man-test-l766: filter, input
+- upstream-man-test-l770: filter, input
+- upstream-man-test-l774: filter, input
+- upstream-man-test-l778: filter, input, source_expected_count
+- upstream-man-test-l793: filter, input
+- upstream-man-test-l797: filter, input, source_expected_count
+- upstream-man-test-l817: filter, input
+- upstream-man-test-l821: filter, input
+- upstream-man-test-l825: filter, input
+- upstream-man-test-l829: filter, input, source_expected_count
+- upstream-man-test-l843: filter
+- upstream-man-test-l847: filter
+- upstream-man-test-l851: filter, input
+- upstream-man-test-l855: filter, input
+- upstream-man-test-l859: filter, input
+- upstream-man-test-l863: filter, input
+- upstream-man-test-l867: filter, input, source_expected_count
+- upstream-man-test-l891: filter, input
+- upstream-man-test-l895: filter, input
+- upstream-man-test-l899: filter, input
+- upstream-man-test-l903: filter, input
+- upstream-man-test-l907: filter, input
+- upstream-man-test-l911: filter, input
+- upstream-man-test-l915: filter, input
+- upstream-man-test-l919: filter, input
+- upstream-man-test-l923: filter, input
+- upstream-man-test-l927: filter, input
+- upstream-man-test-l931: filter
+- upstream-man-test-l935: filter, input
+- upstream-man-test-l939: filter, input
+- upstream-man-test-l943: filter, input
+- upstream-man-test-l947: filter, input, source_expected_count
+- upstream-man-test-l955: filter, input, source_expected_count
+- upstream-man-test-l963: filter, input, source_expected_count
+- upstream-man-test-l985: filter, source_expected_count
+- upstream-onig-test-l10: filter, input
+- upstream-onig-test-l139: filter, input
+- upstream-onig-test-l143: filter, input
+- upstream-onig-test-l147: filter, input
+- upstream-onig-test-l151: filter, input
+- upstream-onig-test-l155: filter, input
+- upstream-onig-test-l159: filter, input
+- upstream-onig-test-l163: filter, input
+- upstream-onig-test-l167: filter, input
+- upstream-onig-test-l171: filter, input
+- upstream-onig-test-l175: filter, input
+- upstream-onig-test-l179: filter, input
+- upstream-onig-test-l196: filter, input
+- upstream-onig-test-l200: filter, input
+- upstream-onig-test-l217: filter, input
+- upstream-onig-test-l234: filter, input
+- upstream-onig-test-l251: filter, input
+- upstream-onig-test-l27: filter, input, compat_status, compat_ledger_id, compat_reason, compat_removal_condition
+- upstream-onig-test-l31: filter, input, compat_status, compat_ledger_id, compat_reason, compat_removal_condition
 
 ## Added Upstream Cases
 
+- upstream-jq-test-l1001
+- upstream-jq-test-l1006
+- upstream-jq-test-l1010
+- upstream-jq-test-l1015
+- upstream-jq-test-l1022
+- upstream-jq-test-l1026
+- upstream-jq-test-l1030
+- upstream-jq-test-l1034
+- upstream-jq-test-l1038
+- upstream-jq-test-l1045
+- upstream-jq-test-l1052
+- upstream-jq-test-l1059
+- upstream-jq-test-l1066
+- upstream-jq-test-l1073
+- upstream-jq-test-l1080
+- upstream-jq-test-l1087
+- upstream-jq-test-l1094
+- upstream-jq-test-l1101
+- upstream-jq-test-l1108
+- upstream-jq-test-l1115
+- upstream-jq-test-l1122
+- upstream-jq-test-l1126
+- upstream-jq-test-l1130
+- upstream-jq-test-l1134
+- upstream-jq-test-l1138
+- upstream-jq-test-l1142
+- upstream-jq-test-l1147
+- upstream-jq-test-l1151
+- upstream-jq-test-l1155
+- upstream-jq-test-l1159
+- upstream-jq-test-l1163
+- upstream-jq-test-l1167
+- upstream-jq-test-l1171
+- upstream-jq-test-l1175
+- upstream-jq-test-l1179
+- upstream-jq-test-l1183
+- upstream-jq-test-l1187
+- upstream-jq-test-l1195
+- upstream-jq-test-l1200
+- upstream-jq-test-l1204
+- upstream-jq-test-l1209
+- upstream-jq-test-l1213
+- upstream-jq-test-l1217
+- upstream-jq-test-l1221
+- upstream-jq-test-l1225
+- upstream-jq-test-l1229
+- upstream-jq-test-l1233
+- upstream-jq-test-l1237
+- upstream-jq-test-l1241
+- upstream-jq-test-l1251
+- upstream-jq-test-l1257
+- upstream-jq-test-l1261
+- upstream-jq-test-l1268
+- upstream-jq-test-l1273
+- upstream-jq-test-l1289
+- upstream-jq-test-l1293
+- upstream-jq-test-l1300
+- upstream-jq-test-l1304
+- upstream-jq-test-l1308
+- upstream-jq-test-l1313
+- upstream-jq-test-l1317
+- upstream-jq-test-l1321
+- upstream-jq-test-l1325
+- upstream-jq-test-l1330
+- upstream-jq-test-l1337
+- upstream-jq-test-l1341
+- upstream-jq-test-l1345
+- upstream-jq-test-l1349
+- upstream-jq-test-l1357
+- upstream-jq-test-l1361
+- upstream-jq-test-l1365
+- upstream-jq-test-l1369
+- upstream-jq-test-l1374
+- upstream-jq-test-l1386
+- upstream-jq-test-l1390
+- upstream-jq-test-l1394
+- upstream-jq-test-l1398
+- upstream-jq-test-l1402
+- upstream-jq-test-l1406
+- upstream-jq-test-l1410
+- upstream-jq-test-l1414
+- upstream-jq-test-l1418
+- upstream-jq-test-l1422
+- upstream-jq-test-l1430
+- upstream-jq-test-l1434
+- upstream-jq-test-l1438
+- upstream-jq-test-l1442
+- upstream-jq-test-l1446
+- upstream-jq-test-l1450
+- upstream-jq-test-l1454
+- upstream-jq-test-l1458
+- upstream-jq-test-l1462
+- upstream-jq-test-l1466
+- upstream-jq-test-l1470
+- upstream-jq-test-l1474
+- upstream-jq-test-l1482
+- upstream-jq-test-l1486
+- upstream-jq-test-l1490
+- upstream-jq-test-l1494
+- upstream-jq-test-l1501
+- upstream-jq-test-l1506
+- upstream-jq-test-l1510
+- upstream-jq-test-l1515
+- upstream-jq-test-l1532
+- upstream-jq-test-l1537
+- upstream-jq-test-l1542
+- upstream-jq-test-l1546
+- upstream-jq-test-l1550
+- upstream-jq-test-l1554
+- upstream-jq-test-l1558
+- upstream-jq-test-l1564
+- upstream-jq-test-l1568
+- upstream-jq-test-l1572
+- upstream-jq-test-l1576
+- upstream-jq-test-l1580
+- upstream-jq-test-l1585
+- upstream-jq-test-l1589
+- upstream-jq-test-l1594
+- upstream-jq-test-l1598
+- upstream-jq-test-l1620
+- upstream-jq-test-l1625
+- upstream-jq-test-l1629
+- upstream-jq-test-l1633
+- upstream-jq-test-l1637
+- upstream-jq-test-l1641
+- upstream-jq-test-l1645
+- upstream-jq-test-l1649
+- upstream-jq-test-l1653
+- upstream-jq-test-l1657
+- upstream-jq-test-l1665
+- upstream-jq-test-l1669
+- upstream-jq-test-l1674
+- upstream-jq-test-l1678
+- upstream-jq-test-l1684
+- upstream-jq-test-l1690
+- upstream-jq-test-l1696
+- upstream-jq-test-l1702
+- upstream-jq-test-l1706
+- upstream-jq-test-l1710
+- upstream-jq-test-l1714
+- upstream-jq-test-l1718
+- upstream-jq-test-l1722
+- upstream-jq-test-l1726
+- upstream-jq-test-l1730
+- upstream-jq-test-l1734
+- upstream-jq-test-l1738
+- upstream-jq-test-l1742
+- upstream-jq-test-l1746
+- upstream-jq-test-l1750
+- upstream-jq-test-l1754
+- upstream-jq-test-l1758
+- upstream-jq-test-l1762
+- upstream-jq-test-l1766
+- upstream-jq-test-l1770
+- upstream-jq-test-l1774
+- upstream-jq-test-l1778
+- upstream-jq-test-l1782
+- upstream-jq-test-l1786
+- upstream-jq-test-l1790
+- upstream-jq-test-l1794
+- upstream-jq-test-l1798
+- upstream-jq-test-l1806
+- upstream-jq-test-l1810
+- upstream-jq-test-l1814
+- upstream-jq-test-l1818
+- upstream-jq-test-l1822
+- upstream-jq-test-l1826
+- upstream-jq-test-l1830
+- upstream-jq-test-l1834
+- upstream-jq-test-l1838
+- upstream-jq-test-l1842
+- upstream-jq-test-l1846
+- upstream-jq-test-l1850
+- upstream-jq-test-l1854
+- upstream-jq-test-l1858
+- upstream-jq-test-l1862
+- upstream-jq-test-l1866
+- upstream-jq-test-l1870
+- upstream-jq-test-l1874
+- upstream-jq-test-l1878
+- upstream-jq-test-l1882
+- upstream-jq-test-l1886
+- upstream-jq-test-l1890
+- upstream-jq-test-l1894
+- upstream-jq-test-l1898
+- upstream-jq-test-l1904
+- upstream-jq-test-l1908
+- upstream-jq-test-l1912
+- upstream-jq-test-l1916
+- upstream-jq-test-l1920
+- upstream-jq-test-l1924
+- upstream-jq-test-l1928
+- upstream-jq-test-l1932
+- upstream-jq-test-l1936
+- upstream-jq-test-l1940
+- upstream-jq-test-l1944
+- upstream-jq-test-l1948
+- upstream-jq-test-l1952
+- upstream-jq-test-l1956
+- upstream-jq-test-l1960
+- upstream-jq-test-l1964
+- upstream-jq-test-l1968
+- upstream-jq-test-l1972
+- upstream-jq-test-l1976
+- upstream-jq-test-l1981
+- upstream-jq-test-l1985
+- upstream-jq-test-l1990
+- upstream-jq-test-l1994
+- upstream-jq-test-l1998
+- upstream-jq-test-l2006
+- upstream-jq-test-l2010
+- upstream-jq-test-l2014
+- upstream-jq-test-l2018
+- upstream-jq-test-l2022
+- upstream-jq-test-l2026
+- upstream-jq-test-l2039
+- upstream-jq-test-l2048
+- upstream-jq-test-l2053
+- upstream-jq-test-l2057
+- upstream-jq-test-l2061
+- upstream-jq-test-l2071
+- upstream-jq-test-l2081
+- upstream-jq-test-l2085
+- upstream-jq-test-l2089
+- upstream-jq-test-l2093
+- upstream-jq-test-l2097
+- upstream-jq-test-l2105
+- upstream-jq-test-l2110
+- upstream-jq-test-l2114
+- upstream-jq-test-l2118
+- upstream-jq-test-l2122
+- upstream-jq-test-l2128
+- upstream-jq-test-l2134
+- upstream-jq-test-l2139
+- upstream-jq-test-l2144
+- upstream-jq-test-l2149
+- upstream-jq-test-l2154
+- upstream-jq-test-l2159
+- upstream-jq-test-l2164
+- upstream-jq-test-l2169
+- upstream-jq-test-l2174
+- upstream-jq-test-l2179
+- upstream-jq-test-l2184
+- upstream-jq-test-l2189
+- upstream-jq-test-l2194
+- upstream-jq-test-l2199
+- upstream-jq-test-l2209
+- upstream-jq-test-l2215
+- upstream-jq-test-l2220
+- upstream-jq-test-l2233
+- upstream-jq-test-l2238
+- upstream-jq-test-l2250
+- upstream-jq-test-l2255
+- upstream-jq-test-l2259
+- upstream-jq-test-l2267
+- upstream-jq-test-l2274
+- upstream-jq-test-l2280
+- upstream-jq-test-l2284
+- upstream-jq-test-l2289
+- upstream-jq-test-l2295
+- upstream-jq-test-l2301
+- upstream-jq-test-l2307
+- upstream-jq-test-l2313
+- upstream-jq-test-l2319
+- upstream-jq-test-l2324
+- upstream-jq-test-l2328
+- upstream-jq-test-l2332
+- upstream-jq-test-l2337
+- upstream-jq-test-l2343
+- upstream-jq-test-l2348
+- upstream-jq-test-l2352
+- upstream-jq-test-l2356
+- upstream-jq-test-l2360
+- upstream-jq-test-l2369
+- upstream-jq-test-l2373
+- upstream-jq-test-l2377
+- upstream-jq-test-l2384
+- upstream-jq-test-l2389
+- upstream-jq-test-l2393
+- upstream-jq-test-l2397
+- upstream-jq-test-l2401
+- upstream-jq-test-l2405
+- upstream-jq-test-l2409
+- upstream-jq-test-l2413
+- upstream-jq-test-l2417
+- upstream-jq-test-l2421
+- upstream-jq-test-l2425
+- upstream-jq-test-l2429
+- upstream-jq-test-l2433
+- upstream-jq-test-l2442
+- upstream-jq-test-l2446
+- upstream-jq-test-l2452
+- upstream-jq-test-l2457
+- upstream-jq-test-l2460
+- upstream-jq-test-l2464
+- upstream-jq-test-l2487
+- upstream-jq-test-l2492
+- upstream-jq-test-l2496
+- upstream-jq-test-l2501
+- upstream-jq-test-l2506
+- upstream-jq-test-l2510
+- upstream-jq-test-l2514
+- upstream-jq-test-l2518
+- upstream-jq-test-l2528
+- upstream-jq-test-l2532
+- upstream-jq-test-l2536
+- upstream-jq-test-l2540
+- upstream-jq-test-l2567
+- upstream-jq-test-l2571
+- upstream-jq-test-l2575
+- upstream-jq-test-l2582
+- upstream-jq-test-l2586
+- upstream-jq-test-l2590
+- upstream-jq-test-l2595
+- upstream-jq-test-l2599
+- upstream-jq-test-l2603
+- upstream-jq-test-l2612
+- upstream-jq-test-l2626
+- upstream-jq-test-l2634
+- upstream-jq-test-l2638
+- upstream-jq-test-l2642
+- upstream-jq-test-l2646
+- upstream-jq-test-l2651
+- upstream-jq-test-l2655
+- upstream-jq-test-l2659
+- upstream-jq-test-l2669
+- upstream-jq-test-l2673
+- upstream-jq-test-l2677
+- upstream-jq-test-l2681
+- upstream-jq-test-l2688
+- upstream-jq-test-l2699
+- upstream-jq-test-l2703
+- upstream-jq-test-l2708
+- upstream-jq-test-l2721
+- upstream-jq-test-l2725
+- upstream-jq-test-l2730
+- upstream-jq-test-l2734
+- upstream-jq-test-l2738
+- upstream-jq-test-l2743
+- upstream-jq-test-l2747
+- upstream-jq-test-l2751
+- upstream-jq-test-l2756
+- upstream-jq-test-l2761
+- upstream-jq-test-l2770
+- upstream-jq-test-l2774
+- upstream-jq-test-l2779
+- upstream-jq-test-l2787
+- upstream-jq-test-l2791
+- upstream-jq-test-l2795
+- upstream-jq-test-l2800
+- upstream-jq-test-l2804
+- upstream-jq-test-l2814
+- upstream-jq-test-l2819
+- upstream-jq-test-l2823
+- upstream-jq-test-l2827
+- upstream-jq-test-l2831
+- upstream-jq-test-l2835
+- upstream-jq-test-l2839
+- upstream-jq-test-l2843
+- upstream-jq-test-l2847
+- upstream-jq-test-l2851
+- upstream-jq-test-l2859
+- upstream-jq-test-l2863
+- upstream-jq-test-l2867
+- upstream-jq-test-l2871
+- upstream-jq-test-l2878
+- upstream-jq-test-l2882
+- upstream-jq-test-l2888
+- upstream-jq-test-l2893
+- upstream-jq-test-l2900
+- upstream-jq-test-l2907
+- upstream-jq-test-l2917
+- upstream-jq-test-l2922
+- upstream-jq-test-l2928
+- upstream-jq-test-l2934
+- upstream-jq-test-l2944
+- upstream-jq-test-l2954
+- upstream-jq-test-l2959
+- upstream-jq-test-l2964
+- upstream-jq-test-l2969
+- upstream-jq-test-l2973
+- upstream-jq-test-l2977
+- upstream-jq-test-l2981
+- upstream-jq-test-l2985
+- upstream-jq-test-l2989
+- upstream-jq-test-l2994
+- upstream-jq-test-l2999
+- upstream-jq-test-l3003
+- upstream-jq-test-l3008
+- upstream-jq-test-l3012
+- upstream-jq-test-l3017
+- upstream-jq-test-l3022
+- upstream-jq-test-l3026
+- upstream-jq-test-l3030
+- upstream-jq-test-l3034
+- upstream-jq-test-l949
+- upstream-jq-test-l954
+- upstream-jq-test-l961
+- upstream-jq-test-l976
+- upstream-jq-test-l980
+- upstream-jq-test-l984
+- upstream-jq-test-l988
+- upstream-jq-test-l992
+- upstream-man-test-l1017
+- upstream-man-test-l1021
+- upstream-man-test-l1025
+- upstream-man-test-l1029
+- upstream-man-test-l1034
+- upstream-man-test-l1038
+- upstream-man-test-l1042
+- upstream-man-test-l1048
+- upstream-man-test-l782
+- upstream-man-test-l786
+- upstream-man-test-l801
+- upstream-man-test-l805
+- upstream-man-test-l810
+- upstream-man-test-l833
+- upstream-man-test-l837
+- upstream-man-test-l871
+- upstream-man-test-l875
+- upstream-man-test-l881
+- upstream-man-test-l886
+- upstream-man-test-l951
+- upstream-man-test-l959
+- upstream-man-test-l971
+- upstream-man-test-l979
+- upstream-man-test-l992
+- upstream-man-test-l996
+- upstream-onig-test-l103
+- upstream-onig-test-l108
+- upstream-onig-test-l112
+- upstream-onig-test-l117
+- upstream-onig-test-l121
+- upstream-onig-test-l125
+- upstream-onig-test-l130
+- upstream-onig-test-l14
+- upstream-onig-test-l18
+- upstream-onig-test-l183
+- upstream-onig-test-l187
+- upstream-onig-test-l191
+- upstream-onig-test-l204
+- upstream-onig-test-l208
+- upstream-onig-test-l212
+- upstream-onig-test-l22
+- upstream-onig-test-l221
+- upstream-onig-test-l225
+- upstream-onig-test-l229
+- upstream-onig-test-l238
+- upstream-onig-test-l242
+- upstream-onig-test-l246
+- upstream-onig-test-l255
+- upstream-onig-test-l259
+- upstream-onig-test-l263
+- upstream-onig-test-l35
+- upstream-onig-test-l39
+- upstream-onig-test-l43
+- upstream-onig-test-l48
+- upstream-onig-test-l53
+- upstream-onig-test-l57
+- upstream-onig-test-l62
+- upstream-onig-test-l67
+- upstream-onig-test-l71
+- upstream-onig-test-l76
+- upstream-onig-test-l82
+- upstream-onig-test-l89
+- upstream-onig-test-l95
+
+## Removed Upstream Cases
+
 - upstream-jq-test-l1000
 - upstream-jq-test-l1005
+- upstream-jq-test-l1012
+- upstream-jq-test-l1016
+- upstream-jq-test-l1020
+- upstream-jq-test-l1024
 - upstream-jq-test-l1028
 - upstream-jq-test-l1035
 - upstream-jq-test-l1042
@@ -252,21 +749,42 @@
 - upstream-jq-test-l1091
 - upstream-jq-test-l1098
 - upstream-jq-test-l1105
+- upstream-jq-test-l1112
+- upstream-jq-test-l1116
+- upstream-jq-test-l1120
+- upstream-jq-test-l1124
+- upstream-jq-test-l1128
 - upstream-jq-test-l1132
+- upstream-jq-test-l1137
+- upstream-jq-test-l1141
+- upstream-jq-test-l1145
+- upstream-jq-test-l1149
+- upstream-jq-test-l1153
+- upstream-jq-test-l1157
+- upstream-jq-test-l1161
+- upstream-jq-test-l1165
+- upstream-jq-test-l1169
+- upstream-jq-test-l1173
 - upstream-jq-test-l1177
 - upstream-jq-test-l1185
+- upstream-jq-test-l1190
+- upstream-jq-test-l1194
+- upstream-jq-test-l1198
+- upstream-jq-test-l1202
+- upstream-jq-test-l1206
+- upstream-jq-test-l1210
+- upstream-jq-test-l1214
+- upstream-jq-test-l1218
 - upstream-jq-test-l1222
 - upstream-jq-test-l1228
+- upstream-jq-test-l1234
 - upstream-jq-test-l1238
-- upstream-jq-test-l1245
 - upstream-jq-test-l1250
 - upstream-jq-test-l1254
 - upstream-jq-test-l1258
 - upstream-jq-test-l1262
 - upstream-jq-test-l1266
 - upstream-jq-test-l1270
-- upstream-jq-test-l1277
-- upstream-jq-test-l1281
 - upstream-jq-test-l1290
 - upstream-jq-test-l1294
 - upstream-jq-test-l1298
@@ -309,24 +827,29 @@
 - upstream-jq-test-l1467
 - upstream-jq-test-l1471
 - upstream-jq-test-l1483
+- upstream-jq-test-l1487
+- upstream-jq-test-l1492
 - upstream-jq-test-l1496
 - upstream-jq-test-l1500
 - upstream-jq-test-l1504
+- upstream-jq-test-l1509
 - upstream-jq-test-l1514
+- upstream-jq-test-l1531
+- upstream-jq-test-l1535
 - upstream-jq-test-l1541
 - upstream-jq-test-l1545
+- upstream-jq-test-l1549
+- upstream-jq-test-l1553
+- upstream-jq-test-l1557
 - upstream-jq-test-l1562
 - upstream-jq-test-l1566
 - upstream-jq-test-l1571
+- upstream-jq-test-l1575
 - upstream-jq-test-l1579
 - upstream-jq-test-l1583
 - upstream-jq-test-l1587
 - upstream-jq-test-l1591
 - upstream-jq-test-l1597
-- upstream-jq-test-l1602
-- upstream-jq-test-l1606
-- upstream-jq-test-l1610
-- upstream-jq-test-l1614
 - upstream-jq-test-l1618
 - upstream-jq-test-l1622
 - upstream-jq-test-l1626
@@ -335,8 +858,10 @@
 - upstream-jq-test-l1638
 - upstream-jq-test-l1642
 - upstream-jq-test-l1646
+- upstream-jq-test-l1651
 - upstream-jq-test-l1655
 - upstream-jq-test-l1667
+- upstream-jq-test-l1673
 - upstream-jq-test-l1679
 - upstream-jq-test-l1683
 - upstream-jq-test-l1687
@@ -381,6 +906,11 @@
 - upstream-jq-test-l1847
 - upstream-jq-test-l1851
 - upstream-jq-test-l1855
+- upstream-jq-test-l1859
+- upstream-jq-test-l1863
+- upstream-jq-test-l1867
+- upstream-jq-test-l1871
+- upstream-jq-test-l1875
 - upstream-jq-test-l1881
 - upstream-jq-test-l1885
 - upstream-jq-test-l1889
@@ -397,6 +927,9 @@
 - upstream-jq-test-l1933
 - upstream-jq-test-l1937
 - upstream-jq-test-l1941
+- upstream-jq-test-l1945
+- upstream-jq-test-l1949
+- upstream-jq-test-l1953
 - upstream-jq-test-l1958
 - upstream-jq-test-l1962
 - upstream-jq-test-l1967
@@ -407,10 +940,11 @@
 - upstream-jq-test-l1991
 - upstream-jq-test-l1995
 - upstream-jq-test-l1999
+- upstream-jq-test-l2003
 - upstream-jq-test-l2007
 - upstream-jq-test-l2011
-- upstream-jq-test-l2030
-- upstream-jq-test-l2034
+- upstream-jq-test-l2016
+- upstream-jq-test-l2025
 - upstream-jq-test-l2038
 - upstream-jq-test-l2043
 - upstream-jq-test-l2047
@@ -418,13 +952,11 @@
 - upstream-jq-test-l2055
 - upstream-jq-test-l2059
 - upstream-jq-test-l2063
-- upstream-jq-test-l2067
 - upstream-jq-test-l2072
-- upstream-jq-test-l2076
 - upstream-jq-test-l2080
+- upstream-jq-test-l2084
 - upstream-jq-test-l2090
 - upstream-jq-test-l2096
-- upstream-jq-test-l2101
 - upstream-jq-test-l2106
 - upstream-jq-test-l2111
 - upstream-jq-test-l2116
@@ -440,21 +972,18 @@
 - upstream-jq-test-l2166
 - upstream-jq-test-l2171
 - upstream-jq-test-l2177
+- upstream-jq-test-l2182
 - upstream-jq-test-l2187
 - upstream-jq-test-l2191
+- upstream-jq-test-l2195
 - upstream-jq-test-l2200
-- upstream-jq-test-l2204
 - upstream-jq-test-l2208
 - upstream-jq-test-l2212
 - upstream-jq-test-l2217
 - upstream-jq-test-l2221
-- upstream-jq-test-l2225
 - upstream-jq-test-l2236
-- upstream-jq-test-l2242
-- upstream-jq-test-l2246
 - upstream-jq-test-l2251
 - upstream-jq-test-l2257
-- upstream-jq-test-l2263
 - upstream-jq-test-l2269
 - upstream-jq-test-l2275
 - upstream-jq-test-l2281
@@ -483,8 +1012,11 @@
 - upstream-jq-test-l2387
 - upstream-jq-test-l2391
 - upstream-jq-test-l2395
+- upstream-jq-test-l2400
 - upstream-jq-test-l2404
+- upstream-jq-test-l2408
 - upstream-jq-test-l2414
+- upstream-jq-test-l2419
 - upstream-jq-test-l2422
 - upstream-jq-test-l2426
 - upstream-jq-test-l2430
@@ -492,51 +1024,57 @@
 - upstream-jq-test-l2454
 - upstream-jq-test-l2458
 - upstream-jq-test-l2463
-- upstream-jq-test-l2476
+- upstream-jq-test-l2472
 - upstream-jq-test-l2480
 - upstream-jq-test-l2485
 - upstream-jq-test-l2490
 - upstream-jq-test-l2494
 - upstream-jq-test-l2498
 - upstream-jq-test-l2502
-- upstream-jq-test-l2523
 - upstream-jq-test-l2529
 - upstream-jq-test-l2533
 - upstream-jq-test-l2537
+- upstream-jq-test-l2544
 - upstream-jq-test-l2548
 - upstream-jq-test-l2552
 - upstream-jq-test-l2557
-- upstream-jq-test-l2561
 - upstream-jq-test-l2565
+- upstream-jq-test-l2570
+- upstream-jq-test-l2574
 - upstream-jq-test-l2579
 - upstream-jq-test-l2588
 - upstream-jq-test-l2596
 - upstream-jq-test-l2600
 - upstream-jq-test-l2604
-- upstream-jq-test-l2608
-- upstream-jq-test-l2617
+- upstream-jq-test-l2613
 - upstream-jq-test-l2621
 - upstream-jq-test-l2627
+- upstream-jq-test-l2631
+- upstream-jq-test-l2635
 - upstream-jq-test-l2639
 - upstream-jq-test-l2643
 - upstream-jq-test-l2650
 - upstream-jq-test-l2654
 - upstream-jq-test-l2661
-- upstream-jq-test-l2665
+- upstream-jq-test-l2670
+- upstream-jq-test-l2683
 - upstream-jq-test-l2687
-- upstream-jq-test-l2692
 - upstream-jq-test-l2696
 - upstream-jq-test-l2700
 - upstream-jq-test-l2705
 - upstream-jq-test-l2709
 - upstream-jq-test-l2713
 - upstream-jq-test-l2718
+- upstream-jq-test-l2723
 - upstream-jq-test-l2728
+- upstream-jq-test-l2732
+- upstream-jq-test-l2736
+- upstream-jq-test-l2741
 - upstream-jq-test-l2749
 - upstream-jq-test-l2753
 - upstream-jq-test-l2757
 - upstream-jq-test-l2762
-- upstream-jq-test-l2766
+- upstream-jq-test-l2771
 - upstream-jq-test-l2776
 - upstream-jq-test-l2781
 - upstream-jq-test-l2785
@@ -545,28 +1083,33 @@
 - upstream-jq-test-l2797
 - upstream-jq-test-l2801
 - upstream-jq-test-l2805
-- upstream-jq-test-l2809
 - upstream-jq-test-l2813
 - upstream-jq-test-l2817
 - upstream-jq-test-l2821
+- upstream-jq-test-l2825
 - upstream-jq-test-l2829
 - upstream-jq-test-l2833
 - upstream-jq-test-l2840
 - upstream-jq-test-l2844
 - upstream-jq-test-l2850
-- upstream-jq-test-l2855
 - upstream-jq-test-l2862
 - upstream-jq-test-l2869
 - upstream-jq-test-l2879
 - upstream-jq-test-l2884
 - upstream-jq-test-l2890
+- upstream-jq-test-l2896
 - upstream-jq-test-l2906
 - upstream-jq-test-l2916
+- upstream-jq-test-l2921
+- upstream-jq-test-l2926
 - upstream-jq-test-l2931
+- upstream-jq-test-l2935
+- upstream-jq-test-l2939
 - upstream-jq-test-l2943
 - upstream-jq-test-l2947
 - upstream-jq-test-l2951
 - upstream-jq-test-l2956
+- upstream-jq-test-l2961
 - upstream-jq-test-l2965
 - upstream-jq-test-l2970
 - upstream-jq-test-l2974
@@ -575,27 +1118,35 @@
 - upstream-jq-test-l2988
 - upstream-jq-test-l2992
 - upstream-jq-test-l2996
-- upstream-jq-test-l776
-- upstream-jq-test-l787
-- upstream-jq-test-l792
-- upstream-jq-test-l812
-- upstream-jq-test-l833
-- upstream-jq-test-l842
-- upstream-jq-test-l851
-- upstream-jq-test-l856
-- upstream-jq-test-l865
-- upstream-jq-test-l870
-- upstream-jq-test-l887
-- upstream-jq-test-l905
-- upstream-jq-test-l922
-- upstream-jq-test-l927
-- upstream-jq-test-l935
-- upstream-jq-test-l940
-- upstream-jq-test-l945
 - upstream-jq-test-l951
 - upstream-jq-test-l956
+- upstream-jq-test-l970
+- upstream-jq-test-l974
+- upstream-jq-test-l978
+- upstream-jq-test-l982
 - upstream-jq-test-l986
 - upstream-jq-test-l991
+- upstream-man-test-l1018
+- upstream-man-test-l1022
+- upstream-man-test-l1026
+- upstream-man-test-l1032
+- upstream-man-test-l785
+- upstream-man-test-l789
+- upstream-man-test-l802
+- upstream-man-test-l809
+- upstream-man-test-l813
+- upstream-man-test-l835
+- upstream-man-test-l839
+- upstream-man-test-l873
+- upstream-man-test-l878
+- upstream-man-test-l883
+- upstream-man-test-l887
+- upstream-man-test-l969
+- upstream-man-test-l976
+- upstream-man-test-l980
+- upstream-man-test-l989
+- upstream-man-test-l993
+- upstream-man-test-l997
 - upstream-onig-test-l100
 - upstream-onig-test-l105
 - upstream-onig-test-l109
@@ -604,422 +1155,31 @@
 - upstream-onig-test-l127
 - upstream-onig-test-l131
 - upstream-onig-test-l135
-- upstream-onig-test-l139
-- upstream-onig-test-l143
-- upstream-onig-test-l147
-- upstream-onig-test-l151
-- upstream-onig-test-l155
-- upstream-onig-test-l159
-- upstream-onig-test-l163
-- upstream-onig-test-l167
-- upstream-onig-test-l171
-- upstream-onig-test-l175
-- upstream-onig-test-l179
+- upstream-onig-test-l15
 - upstream-onig-test-l184
 - upstream-onig-test-l188
+- upstream-onig-test-l19
 - upstream-onig-test-l192
-- upstream-onig-test-l196
-- upstream-onig-test-l200
 - upstream-onig-test-l205
 - upstream-onig-test-l209
 - upstream-onig-test-l213
-- upstream-onig-test-l217
 - upstream-onig-test-l222
 - upstream-onig-test-l226
+- upstream-onig-test-l23
 - upstream-onig-test-l230
-- upstream-onig-test-l234
 - upstream-onig-test-l239
 - upstream-onig-test-l243
 - upstream-onig-test-l247
-- upstream-onig-test-l251
+- upstream-onig-test-l36
+- upstream-onig-test-l41
+- upstream-onig-test-l45
+- upstream-onig-test-l50
+- upstream-onig-test-l55
+- upstream-onig-test-l59
+- upstream-onig-test-l64
+- upstream-onig-test-l70
+- upstream-onig-test-l77
+- upstream-onig-test-l83
 - upstream-onig-test-l91
 - upstream-onig-test-l96
-
-## Removed Upstream Cases
-
-- upstream-jq-test-l1001
-- upstream-jq-test-l1008
-- upstream-jq-test-l1031
-- upstream-jq-test-l1038
-- upstream-jq-test-l1045
-- upstream-jq-test-l1052
-- upstream-jq-test-l1059
-- upstream-jq-test-l1066
-- upstream-jq-test-l1073
-- upstream-jq-test-l1080
-- upstream-jq-test-l1087
-- upstream-jq-test-l1094
-- upstream-jq-test-l1101
-- upstream-jq-test-l1108
-- upstream-jq-test-l1133
-- upstream-jq-test-l1181
-- upstream-jq-test-l1186
-- upstream-jq-test-l1224
-- upstream-jq-test-l1230
-- upstream-jq-test-l1240
-- upstream-jq-test-l1244
-- upstream-jq-test-l1248
-- upstream-jq-test-l1255
-- upstream-jq-test-l1259
-- upstream-jq-test-l1263
-- upstream-jq-test-l1268
-- upstream-jq-test-l1272
-- upstream-jq-test-l1276
-- upstream-jq-test-l1280
-- upstream-jq-test-l1292
-- upstream-jq-test-l1296
-- upstream-jq-test-l1300
-- upstream-jq-test-l1304
-- upstream-jq-test-l1312
-- upstream-jq-test-l1316
-- upstream-jq-test-l1320
-- upstream-jq-test-l1324
-- upstream-jq-test-l1329
-- upstream-jq-test-l1341
-- upstream-jq-test-l1345
-- upstream-jq-test-l1349
-- upstream-jq-test-l1353
-- upstream-jq-test-l1357
-- upstream-jq-test-l1361
-- upstream-jq-test-l1365
-- upstream-jq-test-l1369
-- upstream-jq-test-l1373
-- upstream-jq-test-l1377
-- upstream-jq-test-l1385
-- upstream-jq-test-l1389
-- upstream-jq-test-l1393
-- upstream-jq-test-l1397
-- upstream-jq-test-l1401
-- upstream-jq-test-l1405
-- upstream-jq-test-l1409
-- upstream-jq-test-l1413
-- upstream-jq-test-l1417
-- upstream-jq-test-l1421
-- upstream-jq-test-l1425
-- upstream-jq-test-l1429
-- upstream-jq-test-l1433
-- upstream-jq-test-l1437
-- upstream-jq-test-l1441
-- upstream-jq-test-l1445
-- upstream-jq-test-l1449
-- upstream-jq-test-l1456
-- upstream-jq-test-l1461
-- upstream-jq-test-l1465
-- upstream-jq-test-l1470
-- upstream-jq-test-l1474
-- upstream-jq-test-l1482
-- upstream-jq-test-l1497
-- upstream-jq-test-l1501
-- upstream-jq-test-l1505
-- upstream-jq-test-l1513
-- upstream-jq-test-l1540
-- upstream-jq-test-l1544
-- upstream-jq-test-l1561
-- upstream-jq-test-l1565
-- upstream-jq-test-l1569
-- upstream-jq-test-l1580
-- upstream-jq-test-l1584
-- upstream-jq-test-l1588
-- upstream-jq-test-l1592
-- upstream-jq-test-l1596
-- upstream-jq-test-l1600
-- upstream-jq-test-l1604
-- upstream-jq-test-l1608
-- upstream-jq-test-l1612
-- upstream-jq-test-l1616
-- upstream-jq-test-l1620
-- upstream-jq-test-l1624
-- upstream-jq-test-l1629
-- upstream-jq-test-l1633
-- upstream-jq-test-l1639
-- upstream-jq-test-l1645
-- upstream-jq-test-l1657
-- upstream-jq-test-l1665
-- upstream-jq-test-l1669
-- upstream-jq-test-l1677
-- upstream-jq-test-l1681
-- upstream-jq-test-l1685
-- upstream-jq-test-l1689
-- upstream-jq-test-l1693
-- upstream-jq-test-l1697
-- upstream-jq-test-l1701
-- upstream-jq-test-l1705
-- upstream-jq-test-l1709
-- upstream-jq-test-l1713
-- upstream-jq-test-l1717
-- upstream-jq-test-l1721
-- upstream-jq-test-l1725
-- upstream-jq-test-l1729
-- upstream-jq-test-l1733
-- upstream-jq-test-l1737
-- upstream-jq-test-l1741
-- upstream-jq-test-l1745
-- upstream-jq-test-l1749
-- upstream-jq-test-l1753
-- upstream-jq-test-l1761
-- upstream-jq-test-l1765
-- upstream-jq-test-l1769
-- upstream-jq-test-l1773
-- upstream-jq-test-l1777
-- upstream-jq-test-l1781
-- upstream-jq-test-l1785
-- upstream-jq-test-l1789
-- upstream-jq-test-l1793
-- upstream-jq-test-l1797
-- upstream-jq-test-l1801
-- upstream-jq-test-l1805
-- upstream-jq-test-l1809
-- upstream-jq-test-l1813
-- upstream-jq-test-l1817
-- upstream-jq-test-l1821
-- upstream-jq-test-l1825
-- upstream-jq-test-l1829
-- upstream-jq-test-l1833
-- upstream-jq-test-l1837
-- upstream-jq-test-l1841
-- upstream-jq-test-l1845
-- upstream-jq-test-l1849
-- upstream-jq-test-l1853
-- upstream-jq-test-l1879
-- upstream-jq-test-l1883
-- upstream-jq-test-l1887
-- upstream-jq-test-l1891
-- upstream-jq-test-l1895
-- upstream-jq-test-l1899
-- upstream-jq-test-l1903
-- upstream-jq-test-l1907
-- upstream-jq-test-l1911
-- upstream-jq-test-l1915
-- upstream-jq-test-l1919
-- upstream-jq-test-l1923
-- upstream-jq-test-l1927
-- upstream-jq-test-l1931
-- upstream-jq-test-l1936
-- upstream-jq-test-l1940
-- upstream-jq-test-l1961
-- upstream-jq-test-l1965
-- upstream-jq-test-l1969
-- upstream-jq-test-l1973
-- upstream-jq-test-l1977
-- upstream-jq-test-l1981
-- upstream-jq-test-l1985
-- upstream-jq-test-l1989
-- upstream-jq-test-l1994
-- upstream-jq-test-l2008
-- upstream-jq-test-l2012
-- upstream-jq-test-l2021
-- upstream-jq-test-l2029
-- upstream-jq-test-l2033
-- upstream-jq-test-l2037
-- upstream-jq-test-l2041
-- upstream-jq-test-l2045
-- upstream-jq-test-l2050
-- upstream-jq-test-l2054
-- upstream-jq-test-l2058
-- upstream-jq-test-l2062
-- upstream-jq-test-l2068
-- upstream-jq-test-l2074
-- upstream-jq-test-l2079
-- upstream-jq-test-l2089
-- upstream-jq-test-l2094
-- upstream-jq-test-l2099
-- upstream-jq-test-l2104
-- upstream-jq-test-l2109
-- upstream-jq-test-l2114
-- upstream-jq-test-l2119
-- upstream-jq-test-l2124
-- upstream-jq-test-l2129
-- upstream-jq-test-l2134
-- upstream-jq-test-l2139
-- upstream-jq-test-l2144
-- upstream-jq-test-l2149
-- upstream-jq-test-l2155
-- upstream-jq-test-l2160
-- upstream-jq-test-l2165
-- upstream-jq-test-l2169
-- upstream-jq-test-l2173
-- upstream-jq-test-l2178
-- upstream-jq-test-l2186
-- upstream-jq-test-l2190
-- upstream-jq-test-l2199
-- upstream-jq-test-l2203
-- upstream-jq-test-l2207
-- upstream-jq-test-l2214
-- upstream-jq-test-l2220
-- upstream-jq-test-l2224
-- upstream-jq-test-l2235
-- upstream-jq-test-l2241
-- upstream-jq-test-l2247
-- upstream-jq-test-l2253
-- upstream-jq-test-l2259
-- upstream-jq-test-l2264
-- upstream-jq-test-l2268
-- upstream-jq-test-l2272
-- upstream-jq-test-l2277
-- upstream-jq-test-l2283
-- upstream-jq-test-l2288
-- upstream-jq-test-l2292
-- upstream-jq-test-l2296
-- upstream-jq-test-l2300
-- upstream-jq-test-l2309
-- upstream-jq-test-l2313
-- upstream-jq-test-l2317
-- upstream-jq-test-l2324
-- upstream-jq-test-l2329
-- upstream-jq-test-l2333
-- upstream-jq-test-l2337
-- upstream-jq-test-l2341
-- upstream-jq-test-l2345
-- upstream-jq-test-l2349
-- upstream-jq-test-l2353
-- upstream-jq-test-l2357
-- upstream-jq-test-l2361
-- upstream-jq-test-l2365
-- upstream-jq-test-l2370
-- upstream-jq-test-l2374
-- upstream-jq-test-l2378
-- upstream-jq-test-l2384
-- upstream-jq-test-l2389
-- upstream-jq-test-l2392
-- upstream-jq-test-l2396
-- upstream-jq-test-l2424
-- upstream-jq-test-l2428
-- upstream-jq-test-l2433
-- upstream-jq-test-l2442
-- upstream-jq-test-l2446
-- upstream-jq-test-l2450
-- upstream-jq-test-l2455
-- upstream-jq-test-l2460
-- upstream-jq-test-l2464
-- upstream-jq-test-l2493
-- upstream-jq-test-l2499
-- upstream-jq-test-l2503
-- upstream-jq-test-l2507
-- upstream-jq-test-l2514
-- upstream-jq-test-l2518
-- upstream-jq-test-l2522
-- upstream-jq-test-l2527
-- upstream-jq-test-l2531
-- upstream-jq-test-l2535
-- upstream-jq-test-l2540
-- upstream-jq-test-l2549
-- upstream-jq-test-l2558
-- upstream-jq-test-l2566
-- upstream-jq-test-l2578
-- upstream-jq-test-l2583
-- upstream-jq-test-l2587
-- upstream-jq-test-l2591
-- upstream-jq-test-l2597
-- upstream-jq-test-l2601
-- upstream-jq-test-l2605
-- upstream-jq-test-l2609
-- upstream-jq-test-l2620
-- upstream-jq-test-l2624
-- upstream-jq-test-l2640
-- upstream-jq-test-l2653
-- upstream-jq-test-l2657
-- upstream-jq-test-l2662
-- upstream-jq-test-l2666
-- upstream-jq-test-l2675
-- upstream-jq-test-l2679
-- upstream-jq-test-l2688
-- upstream-jq-test-l2693
-- upstream-jq-test-l2698
-- upstream-jq-test-l2702
-- upstream-jq-test-l2706
-- upstream-jq-test-l2711
-- upstream-jq-test-l2719
-- upstream-jq-test-l2727
-- upstream-jq-test-l2746
-- upstream-jq-test-l2751
-- upstream-jq-test-l2755
-- upstream-jq-test-l2759
-- upstream-jq-test-l2763
-- upstream-jq-test-l2767
-- upstream-jq-test-l2775
-- upstream-jq-test-l2779
-- upstream-jq-test-l2783
-- upstream-jq-test-l2787
-- upstream-jq-test-l2791
-- upstream-jq-test-l2795
-- upstream-jq-test-l2799
-- upstream-jq-test-l2803
-- upstream-jq-test-l2810
-- upstream-jq-test-l2814
-- upstream-jq-test-l2820
-- upstream-jq-test-l2832
-- upstream-jq-test-l2839
-- upstream-jq-test-l2849
-- upstream-jq-test-l2854
-- upstream-jq-test-l2860
-- upstream-jq-test-l2866
-- upstream-jq-test-l2876
-- upstream-jq-test-l2886
-- upstream-jq-test-l2891
-- upstream-jq-test-l2901
-- upstream-jq-test-l2905
-- upstream-jq-test-l2909
-- upstream-jq-test-l2913
-- upstream-jq-test-l2917
-- upstream-jq-test-l2930
-- upstream-jq-test-l2944
-- upstream-jq-test-l2949
-- upstream-jq-test-l2953
-- upstream-jq-test-l2957
-- upstream-jq-test-l783
-- upstream-jq-test-l788
-- upstream-jq-test-l800
-- upstream-jq-test-l813
-- upstream-jq-test-l834
-- upstream-jq-test-l847
-- upstream-jq-test-l852
-- upstream-jq-test-l857
-- upstream-jq-test-l866
-- upstream-jq-test-l871
-- upstream-jq-test-l889
-- upstream-jq-test-l910
-- upstream-jq-test-l923
-- upstream-jq-test-l931
-- upstream-jq-test-l936
-- upstream-jq-test-l941
-- upstream-jq-test-l947
-- upstream-jq-test-l952
-- upstream-jq-test-l962
-- upstream-jq-test-l987
-- upstream-jq-test-l992
-- upstream-onig-test-l103
-- upstream-onig-test-l112
-- upstream-onig-test-l116
-- upstream-onig-test-l120
-- upstream-onig-test-l124
-- upstream-onig-test-l128
-- upstream-onig-test-l132
-- upstream-onig-test-l136
-- upstream-onig-test-l140
-- upstream-onig-test-l144
-- upstream-onig-test-l148
-- upstream-onig-test-l152
-- upstream-onig-test-l156
-- upstream-onig-test-l160
-- upstream-onig-test-l164
-- upstream-onig-test-l169
-- upstream-onig-test-l173
-- upstream-onig-test-l177
-- upstream-onig-test-l181
-- upstream-onig-test-l185
-- upstream-onig-test-l190
-- upstream-onig-test-l194
-- upstream-onig-test-l198
-- upstream-onig-test-l202
-- upstream-onig-test-l207
-- upstream-onig-test-l211
-- upstream-onig-test-l215
-- upstream-onig-test-l219
-- upstream-onig-test-l224
-- upstream-onig-test-l228
-- upstream-onig-test-l232
-- upstream-onig-test-l236
-- upstream-onig-test-l90
-- upstream-onig-test-l94
-- upstream-onig-test-l98
 
