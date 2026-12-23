@@ -96,6 +96,29 @@ test "upstream mktime accepts timestamps immediately before the Unix epoch" {
 }
 
 ///|
+test "upstream mktime carries broken-down time fields" {
+  // Upstream #3733; jq 1.8.2 clamps fields instead of carrying them.
+  @debug.assert_eq(
+    must_run_json_text(
+      "[.[] | try mktime catch .]", "[[2015,0,1,0,0,3e9,3,0],[2100,0,1,0,0,-3e9,5,0],[1e10,0,1,0,0,0,0,0],[2015,0,1,0,0,86400,3,0]]",
+    ),
+    [
+      "[4420070400,1102444800,\"mktime requires parsed datetime inputs\",1420156800]",
+    ],
+  )
+  @debug.assert_eq(
+    must_run_json_text(
+      "1420070400 | gmtime | .[5] += 3e9 | mktime | todate", "null",
+    ),
+    ["\"2110-01-25T05:20:00Z\""],
+  )
+  @debug.assert_eq(
+    must_run_json_text("[-5877985,0,2147625901,0,0,0,0,0] | mktime", "null"),
+    ["1420070400"],
+  )
+}
+
+///|
 test "upstream strptime defaults missing date fields to January first 1900" {
   // Upstream #3679; jq 1.8.2 defaults to day zero instead.
   @debug.assert_eq(

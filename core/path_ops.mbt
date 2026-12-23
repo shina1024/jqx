@@ -864,6 +864,15 @@ fn path_filter_state_with_bindings(
       }
       out
     }
+    TryCatch(left, right) =>
+      try
+        path_filter_state_with_bindings(runtime, left, state, env, bindings)
+      catch {
+        _ =>
+          path_filter_state_with_bindings(runtime, right, state, env, bindings)
+      } noraise {
+        states => states
+      }
     Field(name) => path_field_state(state, name, false)
     FieldOpt(name) => path_field_state(state, name, true)
     Index(index) => path_index_state(state, index, false)

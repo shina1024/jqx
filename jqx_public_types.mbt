@@ -139,8 +139,8 @@ pub impl Show for RuntimeError with fn output(self, logger) {
 }
 
 ///|
-pub struct CompiledFilter {
-  priv filter : @core.Filter
+struct CompiledFilter {
+  filter : @core.Filter
 }
 
 ///|

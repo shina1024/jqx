@@ -89,6 +89,48 @@ fn days_from_civil(year : Int32, month : Int32, day : Int32) -> Int32 {
 }
 
 ///|
+fn days_from_civil_i64(year : Int64, month : Int64, day : Int64) -> Int64 {
+  let adjusted_year = if month <= 2L { year - 1L } else { year }
+  let era = if adjusted_year >= 0L {
+    adjusted_year / 400L
+  } else {
+    (adjusted_year - 399L) / 400L
+  }
+  let year_of_era = adjusted_year - era * 400L
+  let shifted_month = if month > 2L { month - 3L } else { month + 9L }
+  let day_of_year = (153L * shifted_month + 2L) / 5L + day - 1L
+  let day_of_era = year_of_era * 365L +
+    year_of_era / 4L -
+    year_of_era / 100L +
+    day_of_year
+  era * 146097L + day_of_era - 719468L
+}
+
+///|
+fn floor_div_i64(a : Int64, b : Int64) -> Int64 {
+  let quotient = a / b
+  let remainder = a % b
+  if remainder < 0L {
+    quotient - 1L
+  } else {
+    quotient
+  }
+}
+
+///|
+fn carry_time_field(
+  fields : Array[Double],
+  field_index : Int32,
+  next_index : Int32,
+  unit : Double,
+  units_per_next : Double,
+) -> Unit {
+  let carry = (fields[field_index] / unit).trunc()
+  fields[field_index] = fields[field_index] - carry * unit
+  fields[next_index] = fields[next_index] + carry * units_per_next
+}
+
+///|
 fn parse_rfc3339_utc_seconds(s : String) -> Double? {
   if s.length() != 20 {
     return None
@@ -736,14 +778,50 @@ fn todate_iso8601_json(input : Value) -> Value raise EvalError {
 
 ///|
 fn mktime_json(input : Value) -> Value raise EvalError {
-  let (year, month, day, hour, minute, second) = parse_datetime_array_input(
-    input,
-    "mktime",
-    min_day=0,
-  )
-  json_number_value(
-    datetime_components_to_epoch_seconds(year, month, day, hour, minute, second),
-  )
+  match input {
+    Array(a) => {
+      let fields = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      let count = if a.length() < 8 { a.length() } else { 8 }
+      for i in 0..<count {
+        match a[i] {
+          Number(n, _) => {
+            if n != n || n == @double.infinity || n == @double.neg_infinity {
+              raise TypeError("mktime requires parsed datetime inputs")
+            }
+            fields[i] = n.trunc()
+          }
+          _ => raise TypeError("mktime requires parsed datetime inputs")
+        }
+      }
+      fields[0] = fields[0] - 1900.0
+      carry_time_field(fields, 5, 4, 60.0, 1.0)
+      carry_time_field(fields, 4, 3, 60.0, 1.0)
+      carry_time_field(fields, 3, 2, 24.0, 1.0)
+      // Every 400 years of the Gregorian calendar have 146097 days.
+      carry_time_field(fields, 2, 0, 146097.0, 400.0)
+      carry_time_field(fields, 1, 0, 12.0, 1.0)
+      for i in 0..<6 {
+        let d = fields[i]
+        if d < -2147483648.0 || d > 2147483647.0 {
+          raise TypeError("mktime requires parsed datetime inputs")
+        }
+      }
+      let tm_year = fields[0].to_int64()
+      let mon = fields[1].to_int64()
+      let mday = fields[2].to_int64()
+      let hour = fields[3].to_int64()
+      let minute = fields[4].to_int64()
+      let second = fields[5]
+      let total_months = (tm_year + 1900L) * 12L + mon
+      let year = floor_div_i64(total_months, 12L)
+      let month = total_months - year * 12L + 1L
+      let days = days_from_civil_i64(year, month, 1L) + (mday - 1L)
+      let seconds = (days * 86400L + hour * 3600L + minute * 60L).to_double() +
+        second
+      json_number_value(seconds)
+    }
+    _ => raise TypeError("mktime requires parsed datetime inputs")
+  }
 }
 
 ///|
