@@ -571,6 +571,39 @@ test "execute path compatibility" {
 }
 
 ///|
+test "execute path destructuring keeps tracked paths" {
+  // Upstream #3602; jq 1.8.2 rejects these path expressions.
+  @debug.assert_eq(
+    must_execute(
+      compile("[path({} as {$a} | .), path(. as {$a} | .)]"),
+      must_parse("null"),
+    ),
+    [Value::array([Value::array([]), Value::array([])])],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile("path({meta: {key: \"a\"}} as {meta: {$key}} | .[$key])"),
+      must_parse("{\"a\": 1}"),
+    ),
+    [Value::array([Value::string("a")])],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile(
+        "[path({key: \"a\"} as {$key} ?// [$key] | .[$key]), path([\"a\"] as {$key} ?// [$key] | .[$key])]",
+      ),
+      must_parse("{\"a\": 1}"),
+    ),
+    [
+      Value::array([
+        Value::array([Value::string("a")]),
+        Value::array([Value::string("a")]),
+      ]),
+    ],
+  )
+}
+
+///|
 test "execute path invalid expression errors" {
   guard (try
     execute(

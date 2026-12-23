@@ -1854,7 +1854,16 @@
     "source_file": "jq.test",
     "source_line": 949,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-function-param-shadowing",
+    "compat_reason": "jq 1.8.2 binds value parameters as both `$x` and `x`, so plain names resolve to the parameters; jqx binds only `$x` as required by the vendored fixture and upstream fix dcae71d001676c6eb27ed748198e7d4ad2174c83 (#3837)",
+    "compat_removal_condition": "latest jq release returns [1,0,2,3] for this fixture, incorporating upstream fix dcae71d001676c6eb27ed748198e7d4ad2174c83",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "[1,0,2,3]"
+    ]
   },
   {
     "name": "upstream-jq-test-l954",
@@ -1869,7 +1878,13 @@
       "jq: error: x/0 is not defined at <top-level>, line 1, column 12:",
       "    def f($x): x; f(1)",
       "               ^"
-    ]
+    ],
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-function-param-shadowing",
+    "compat_reason": "jq 1.8.2 binds value parameters as both `$x` and `x`, so `x` resolves to the parameter; jqx reports the unknown function required by the vendored fixture and upstream fix dcae71d001676c6eb27ed748198e7d4ad2174c83 (#3837)",
+    "compat_removal_condition": "latest jq release rejects this fixture and matches the vendored fixture error, incorporating upstream fix dcae71d001676c6eb27ed748198e7d4ad2174c83",
+    "compat_stale_policy": "fail"
   },
   {
     "name": "upstream-jq-test-l961",
@@ -2324,7 +2339,16 @@
     "source_file": "jq.test",
     "source_line": 1209,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-destructuring-path-expressions",
+    "compat_reason": "jq 1.8.2 rejects destructuring inside path expressions as an invalid path expression; jqx tracks the destructured path as required by the vendored fixture and upstream fix 9cf96d593e76384fc9a25b52ca10290807186cb9 (#3602)",
+    "compat_removal_condition": "latest jq release tracks destructuring in path expressions and matches this fixture, incorporating upstream fix 9cf96d593e76384fc9a25b52ca10290807186cb9",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "[[], []]"
+    ]
   },
   {
     "name": "upstream-jq-test-l1213",
@@ -2333,7 +2357,16 @@
     "source_file": "jq.test",
     "source_line": 1213,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-destructuring-path-expressions",
+    "compat_reason": "jq 1.8.2 rejects destructuring inside path expressions as an invalid path expression; jqx tracks the destructured path as required by the vendored fixture and upstream fix 9cf96d593e76384fc9a25b52ca10290807186cb9 (#3602)",
+    "compat_removal_condition": "latest jq release tracks destructuring in path expressions and matches this fixture, incorporating upstream fix 9cf96d593e76384fc9a25b52ca10290807186cb9",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "[\"a\"]"
+    ]
   },
   {
     "name": "upstream-jq-test-l1217",
@@ -2342,7 +2375,16 @@
     "source_file": "jq.test",
     "source_line": 1217,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-destructuring-path-expressions",
+    "compat_reason": "jq 1.8.2 rejects destructuring inside path expressions as an invalid path expression; jqx tracks the destructured path as required by the vendored fixture and upstream fix 9cf96d593e76384fc9a25b52ca10290807186cb9 (#3602)",
+    "compat_removal_condition": "latest jq release tracks destructuring in path expressions and matches this fixture, incorporating upstream fix 9cf96d593e76384fc9a25b52ca10290807186cb9",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "[[\"a\"], [\"a\"]]"
+    ]
   },
   {
     "name": "upstream-jq-test-l1221",
@@ -4156,7 +4198,16 @@
     "source_file": "jq.test",
     "source_line": 2067,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-mktime-field-carry",
+    "compat_reason": "jq 1.8.2 clamps broken-down time fields to int instead of carrying them into larger fields; jqx carries seconds, minutes, hours, days, and months as required by the vendored fixture and upstream fix d8b9f14c437d9bb8271e5f60fdacf00344d35e81 (#3733)",
+    "compat_removal_condition": "latest jq release carries broken-down time fields and matches this fixture, incorporating upstream fix d8b9f14c437d9bb8271e5f60fdacf00344d35e81",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "[4420070400,1102444800,\"mktime requires parsed datetime inputs\",1420156800]"
+    ]
   },
   {
     "name": "upstream-jq-test-l2071",
@@ -4165,7 +4216,16 @@
     "source_file": "jq.test",
     "source_line": 2071,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-mktime-field-carry",
+    "compat_reason": "jq 1.8.2 clamps broken-down time fields to int instead of carrying them into larger fields; jqx carries seconds, minutes, hours, days, and months as required by the vendored fixture and upstream fix d8b9f14c437d9bb8271e5f60fdacf00344d35e81 (#3733)",
+    "compat_removal_condition": "latest jq release carries broken-down time fields and matches this fixture, incorporating upstream fix d8b9f14c437d9bb8271e5f60fdacf00344d35e81",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "\"2110-01-25T05:20:00Z\""
+    ]
   },
   {
     "name": "upstream-jq-test-l2076",
@@ -4174,7 +4234,16 @@
     "source_file": "jq.test",
     "source_line": 2076,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-mktime-field-carry",
+    "compat_reason": "jq 1.8.2 clamps broken-down time fields to int instead of carrying them into larger fields; jqx carries seconds, minutes, hours, days, and months as required by the vendored fixture and upstream fix d8b9f14c437d9bb8271e5f60fdacf00344d35e81 (#3733)",
+    "compat_removal_condition": "latest jq release carries broken-down time fields and matches this fixture, incorporating upstream fix d8b9f14c437d9bb8271e5f60fdacf00344d35e81",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "1420070400"
+    ]
   },
   {
     "name": "upstream-jq-test-l2081",
@@ -6541,7 +6610,16 @@
     "source_file": "onig.test",
     "source_line": 10,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-lookaround-captures",
+    "compat_reason": "jq 1.8.2 reports captures inside zero-width lookaround matches as empty; jqx reports the captured text as required by the vendored fixture and upstream commit bd646517b5e330ae81c80e07777cf3d451733972",
+    "compat_removal_condition": "latest jq release reports lookaround captures and matches this fixture, incorporating upstream commit bd646517b5e330ae81c80e07777cf3d451733972",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "[{\"offset\":1,\"length\":0,\"string\":\"\",\"captures\":[{\"offset\":1,\"length\":1,\"string\":\"b\",\"name\":null}]}]"
+    ]
   },
   {
     "name": "upstream-onig-test-l14",
@@ -6550,7 +6628,16 @@
     "source_file": "onig.test",
     "source_line": 14,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-lookaround-captures",
+    "compat_reason": "jq 1.8.2 reports captures inside zero-width lookaround matches as empty; jqx reports the captured text as required by the vendored fixture and upstream commit bd646517b5e330ae81c80e07777cf3d451733972",
+    "compat_removal_condition": "latest jq release reports lookaround captures and matches this fixture, incorporating upstream commit bd646517b5e330ae81c80e07777cf3d451733972",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "[2,1,1,\"é\",2,2,\"🚀x\"]"
+    ]
   },
   {
     "name": "upstream-onig-test-l18",
@@ -6559,7 +6646,16 @@
     "source_file": "onig.test",
     "source_line": 18,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-lookaround-captures",
+    "compat_reason": "jq 1.8.2 reports captures inside zero-width lookaround matches as empty; jqx reports the captured text as required by the vendored fixture and upstream commit bd646517b5e330ae81c80e07777cf3d451733972",
+    "compat_removal_condition": "latest jq release reports lookaround captures and matches this fixture, incorporating upstream commit bd646517b5e330ae81c80e07777cf3d451733972",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "[[\"b\"]]"
+    ]
   },
   {
     "name": "upstream-onig-test-l22",
