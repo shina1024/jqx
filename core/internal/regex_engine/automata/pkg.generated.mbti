@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "shina1024/jqx/core/internal/regex_engine/automata"
 
 import {
@@ -69,9 +69,7 @@ pub fn Slot::is_assigned(Self) -> Bool
 pub fn Slot::not_equal(Self, Self) -> Bool
 pub fn Slot::unassigned() -> Self
 
-pub struct State {
-  // private fields
-}
+type State
 pub fn State::equal(Self, Self) -> Bool
 pub fn State::hash(Self) -> Int32
 pub fn State::hash_combine(Self, Hasher) -> Unit

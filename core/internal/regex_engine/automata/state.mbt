@@ -40,11 +40,11 @@
 ///
 /// Hash is computed eagerly and cached because states are frequently used as
 /// hash map keys during automaton construction and execution.
-pub struct State {
-  priv slot : Slot
-  priv cat : @shared_types.Category
-  priv desc : ThreadSet
-  priv hash : Int32
+struct State {
+  slot : Slot
+  cat : @shared_types.Category
+  desc : ThreadSet
+  hash : Int32
 }
 
 ///|

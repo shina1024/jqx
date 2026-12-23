@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "shina1024/jqx"
 
 import {
@@ -97,9 +97,7 @@ pub fn RuntimeError::to_string(Self) -> String
 pub impl Show for RuntimeError
 
 // Types and methods
-pub struct CompiledFilter {
-  // private fields
-}
+type CompiledFilter
 pub fn CompiledFilter::run(Self, @json.Json) -> Array[@json.Json] raise RuntimeError
 pub fn CompiledFilter::run_json_text(Self, StringView, max_nesting_depth? : Int32) -> Array[String] raise CompiledJsonTextRunError
 
