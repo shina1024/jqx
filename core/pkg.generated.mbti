@@ -23,7 +23,7 @@ pub fn execute_for_cli(Filter, Value) -> (Array[Value], String?)
 
 pub fn execute_json(Filter, @json.Json) -> Array[@json.Json] raise EvalError
 
-pub fn execute_with_input(Filter, Value, () -> Result[Value?, String]) -> Array[Value] raise EvalError
+pub fn execute_with_input(Filter, Value, () -> Result[Value?, String], input_origin? : () -> (Value, Int32)) -> Array[Value] raise EvalError
 
 pub fn parse(StringView, max_nesting_depth? : Int32) -> Value raise ParseError
 

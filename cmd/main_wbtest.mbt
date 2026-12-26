@@ -569,6 +569,63 @@ test "run cli input reports eof and catchable parse errors" {
 }
 
 ///|
+test "run cli input_filename and input_line_number track the shared feed" {
+  let before = run_cli(
+    ["jqx", "-c", "-n", "[input_filename, input_line_number]"],
+    "",
+  )
+  @debug.assert_eq(before.stdout_lines, ["[null,0]"])
+  @debug.assert_eq(before.stderr_lines, [])
+  let lines = run_cli(
+    ["jqx", "-c", "[input_filename, input_line_number]"],
+    "1\n2\n",
+  )
+  @debug.assert_eq(lines.stdout_lines, ["[\"<stdin>\",1]", "[\"<stdin>\",2]"])
+  @debug.assert_eq(lines.stderr_lines, [])
+  let pulled = run_cli(
+    ["jqx", "-c", "-n", "input, [input_filename, input_line_number]"],
+    "1\n",
+  )
+  @debug.assert_eq(pulled.stdout_lines, ["1", "[\"<stdin>\",1]"])
+  @debug.assert_eq(pulled.stderr_lines, [])
+  let multiline = run_cli(["jqx", "-c", "input_line_number"], "{\n\"a\":1\n}\n")
+  @debug.assert_eq(multiline.stdout_lines, ["3"])
+  let no_trailing_newline = run_cli(
+    ["jqx", "-c", "input_line_number"],
+    "{\n\"a\":1\n}",
+  )
+  @debug.assert_eq(no_trailing_newline.stdout_lines, ["2"])
+}
+
+///|
+test "run cli input_line_number tracks raw, slurp, seq, and stream modes" {
+  let raw = run_cli(["jqx", "-R", "-c", "input_line_number"], "a\nb\n")
+  @debug.assert_eq(raw.stdout_lines, ["1", "2"])
+  let raw_no_newline = run_cli(["jqx", "-R", "-c", "input_line_number"], "a\nb")
+  @debug.assert_eq(raw_no_newline.stdout_lines, ["1", "1"])
+  let slurped = run_cli(
+    ["jqx", "-s", "-c", "[input_line_number, input_filename]"],
+    "1\n2\n",
+  )
+  @debug.assert_eq(slurped.stdout_lines, ["[2,\"<stdin>\"]"])
+  let empty_slurp = run_cli(
+    ["jqx", "-s", "-c", "[input_line_number, input_filename]"],
+    "",
+  )
+  @debug.assert_eq(empty_slurp.stdout_lines, ["[0,\"<stdin>\"]"])
+  let seq = run_cli(
+    ["jqx", "-c", "--seq", "input_line_number"],
+    "\u{001E}1\n\u{001E}2\n",
+  )
+  @debug.assert_eq(seq.stdout_lines, ["\u{001E}1", "\u{001E}2"])
+  let stream = run_cli(
+    ["jqx", "-c", "--stream", "input_line_number"],
+    "[\n[1],\n2\n]\n",
+  )
+  @debug.assert_eq(stream.stdout_lines, ["2", "2", "4", "4"])
+}
+
+///|
 test "run cli --stream feeds events through the shared input cursor" {
   let direct = run_cli(["jqx", "-c", "--stream", "."], "{\"a\":[1,2]}")
   @debug.assert_eq(direct.stdout_lines, [
@@ -587,6 +644,11 @@ test "run cli --stream feeds events through the shared input cursor" {
   let raw = run_cli(["jqx", "-R", "-c", "--stream", "."], "a\nb\n")
   @debug.assert_eq(raw.stdout_lines, ["\"a\"", "\"b\""])
   @debug.assert_eq(raw.stderr_lines, [])
+  let duplicate = run_cli(["jqx", "-c", "--stream", "."], "{\"a\":1,\"a\":2}")
+  @debug.assert_eq(duplicate.stdout_lines, [
+    "[[\"a\"],1]", "[[\"a\"],2]", "[[\"a\"]]",
+  ])
+  @debug.assert_eq(duplicate.stderr_lines, [])
 }
 
 ///|

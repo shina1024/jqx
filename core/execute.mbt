@@ -238,6 +238,7 @@ priv struct RuntimeContext {
   mut next_filter_closure_id : Int32
   mut call_depth : Int32
   mut input_next : (() -> Value? raise EvalError)?
+  mut input_origin : (() -> (Value, Int32))?
   regex_compile_cache : Map[String, CompiledRegexPattern]
 }
 
@@ -254,6 +255,7 @@ fn RuntimeContext::make() -> RuntimeContext {
     next_filter_closure_id: 0,
     call_depth: 0,
     input_next: None,
+    input_origin: None,
     regex_compile_cache: Map([]),
   }
 }
@@ -261,9 +263,11 @@ fn RuntimeContext::make() -> RuntimeContext {
 ///|
 fn RuntimeContext::with_input_next(
   next_input : () -> Value? raise EvalError,
+  input_origin : (() -> (Value, Int32))?,
 ) -> RuntimeContext {
   let runtime = RuntimeContext::make()
   runtime.input_next = Some(next_input)
+  runtime.input_origin = input_origin
   runtime
 }
 
@@ -565,12 +569,18 @@ pub fn execute(filter : Filter, input : Value) -> Array[Value] raise EvalError {
 }
 
 ///|
+fn default_input_origin() -> (Value, Int32) {
+  (Value::null(), 0)
+}
+
+///|
 /// Executes a filter with a pull-based input source shared by `input` and
 /// `inputs`. The callback returns the next input value, or `None` at EOF.
 pub fn execute_with_input(
   filter : Filter,
   input : Value,
   next_input : () -> Result[Value?, String],
+  input_origin~ : () -> (Value, Int32) = default_input_origin,
 ) -> Array[Value] raise EvalError {
   let read_next = fn() raise EvalError {
     match next_input() {
@@ -580,7 +590,7 @@ pub fn execute_with_input(
   }
   let env = Map([])
   execute_with_runtime(
-    RuntimeContext::with_input_next(read_next),
+    RuntimeContext::with_input_next(read_next, Some(input_origin)),
     filter,
     input,
     env,

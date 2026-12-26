@@ -52,6 +52,20 @@ fn dispatch_nullary_stream_builtin(
         }
         None => []
       }
+    "input_filename" => {
+      let filename = match runtime.input_origin {
+        Some(origin) => origin().0
+        None => Value::null()
+      }
+      [filename]
+    }
+    "input_line_number" => {
+      let line = match runtime.input_origin {
+        Some(origin) => origin().1
+        None => 0
+      }
+      [Value::number(line.to_double())]
+    }
     "type" => [Value::string(json_type_name(input))]
     "values" =>
       match input {

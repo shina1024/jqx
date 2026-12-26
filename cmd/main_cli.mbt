@@ -191,6 +191,7 @@ fn execute_cli(
   let halted : Array[(Int32, String?)?] = [None]
   let stopped = [false]
   let feed = CliInputFeed::make(cfg, stdin_text)
+  let input_origin = fn() { feed.input_origin() }
   fn run_one(input : @lib.Value) {
     let next_input = fn() -> Result[@lib.Value?, String] {
       let next_result : Result[@lib.Value?, @lib.ParseError] = try
@@ -206,7 +207,7 @@ fn execute_cli(
       }
     }
     let (values, failure) = try
-      @lib.execute_with_input(compiled, input, next_input)
+      @lib.execute_with_input(compiled, input, next_input, input_origin~)
     catch {
       err => (@lib.eval_error_outputs(err), Some(err))
     } noraise {

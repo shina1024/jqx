@@ -9,7 +9,19 @@ priv struct CliInputFeed {
   mut done : Bool
   mut slurp_loaded : Bool
   mut pending : Array[@lib.Value]
+  mut pending_lines : Array[Int32]
   mut pending_index : Int32
+  mut counted_through : Int32
+  mut newline_count : Int32
+  mut last_line : Int32
+  mut last_filename : String?
+}
+
+///|
+priv struct JsonValueSpan {
+  value : @lib.Value
+  start : Int32
+  end : Int32
 }
 
 ///|
@@ -26,7 +38,58 @@ fn CliInputFeed::make(cfg : CliArgs, stdin_text : String) -> CliInputFeed {
     done: false,
     slurp_loaded: false,
     pending: [],
+    pending_lines: [],
     pending_index: 0,
+    counted_through: 0,
+    newline_count: 0,
+    last_line: 0,
+    last_filename: None,
+  }
+}
+
+///|
+fn CliInputFeed::line_for_position(self : CliInputFeed, pos : Int32) -> Int32 {
+  let len = self.text.length()
+  let target = if pos > len { len } else { pos }
+  if target < self.counted_through {
+    return self.newline_count
+  }
+  if target > self.counted_through {
+    let mut i = self.counted_through
+    while i < target {
+      if self.text.unsafe_get(i) == '\n' {
+        self.newline_count += 1
+      }
+      i += 1
+    }
+    self.counted_through = target
+  }
+  if self.counted_through < len {
+    let mut i = self.counted_through
+    while i < len && self.text.unsafe_get(i) != '\n' {
+      i += 1
+    }
+    if i < len {
+      self.newline_count += 1
+      self.counted_through = i + 1
+    } else {
+      self.counted_through = len
+    }
+  }
+  self.newline_count
+}
+
+///|
+fn CliInputFeed::mark_value(self : CliInputFeed, line : Int32) -> Unit {
+  self.last_filename = Some("<stdin>")
+  self.last_line = line
+}
+
+///|
+fn CliInputFeed::input_origin(self : CliInputFeed) -> (@lib.Value, Int32) {
+  match self.last_filename {
+    Some(name) => (@lib.Value::string(name), self.last_line)
+    None => (@lib.Value::null(), 0)
   }
 }
 
@@ -38,11 +101,14 @@ fn CliInputFeed::next_value(
   while true {
     if self.pending_index < self.pending.length() {
       let value = self.pending[self.pending_index]
+      let line = self.pending_lines[self.pending_index]
       self.pending_index += 1
       if self.pending_index >= self.pending.length() {
         self.pending = []
+        self.pending_lines = []
         self.pending_index = 0
       }
+      self.mark_value(line)
       return Some(value)
     }
     if self.done {
@@ -51,22 +117,33 @@ fn CliInputFeed::next_value(
     if self.cfg.slurp && !self.slurp_loaded {
       self.slurp_loaded = true
       self.done = true
+      let line = self.line_for_position(self.text.length())
+      self.mark_value(line)
       if self.cfg.raw_input {
         return Some(@lib.Value::string(self.text))
       }
-      let docs = if self.cfg.seq {
-        parse_seq_values(self.text)
+      let spans = if self.cfg.seq {
+        parse_seq_value_spans(self.text)
       } else {
-        parse_json_stream_values(self.text)
+        parse_json_stream_value_spans(self.text)
       }
       if self.cfg.stream {
         let events = []
-        for doc in docs {
-          for event in @lib.tostream(doc) {
-            events.push(event)
+        for span in spans {
+          for
+            entry in stream_events_with_positions(
+              self.text,
+              span.start,
+              span.end,
+            ) {
+            events.push(entry.0)
           }
         }
         return Some(@lib.Value::array(events))
+      }
+      let docs = []
+      for span in spans {
+        docs.push(span.value)
       }
       return Some(@lib.Value::array(docs))
     }
@@ -80,7 +157,8 @@ fn CliInputFeed::next_value(
       while end_ < len && self.text.unsafe_get(end_) != '\n' {
         end_ += 1
       }
-      let line = if end_ < len {
+      let line_number = self.line_for_position(end_)
+      let line_text = if end_ < len {
         let value = self.text.exact_view(start=self.start, end=end_).to_owned()
         self.start = end_ + 1
         value
@@ -90,7 +168,8 @@ fn CliInputFeed::next_value(
         self.done = true
         value
       }
-      return Some(@lib.Value::string(trim_single_trailing_cr(line)))
+      self.mark_value(line_number)
+      return Some(@lib.Value::string(trim_single_trailing_cr(line_text)))
     }
     if self.cfg.seq {
       let len = self.text.length()
@@ -105,8 +184,8 @@ fn CliInputFeed::next_value(
       let record = self.text
         .exact_view(start=record_start, end=record_end)
         .to_owned()
-      let parsed : Result[Array[@lib.Value], @lib.ParseError] = try
-        parse_json_stream_values(record)
+      let parsed : Result[Array[JsonValueSpan], @lib.ParseError] = try
+        parse_json_stream_value_spans(record)
       catch {
         err => Err(err)
       } noraise {
@@ -119,14 +198,31 @@ fn CliInputFeed::next_value(
           }
           if self.cfg.stream {
             let events = []
-            for value in values {
-              for event in @lib.tostream(value) {
-                events.push(event)
+            let lines = []
+            for span in values {
+              let abs_start = record_start + span.start
+              let abs_end = record_start + span.end
+              for
+                entry in stream_events_with_positions(
+                  self.text,
+                  abs_start,
+                  abs_end,
+                ) {
+                events.push(entry.0)
+                lines.push(self.line_for_position(entry.1))
               }
             }
             self.pending = events
+            self.pending_lines = lines
           } else {
-            self.pending = values
+            let out = []
+            let lines = []
+            for span in values {
+              out.push(span.value)
+              lines.push(self.line_for_position(record_start + span.end))
+            }
+            self.pending = out
+            self.pending_lines = lines
           }
           self.pending_index = 0
           continue
@@ -139,14 +235,24 @@ fn CliInputFeed::next_value(
       self.done = true
       return None
     }
-    let end_ = parse_json_value_end(self.text, self.start)
-    let value = parse_json_piece(self.text, self.start, end_)
+    let value_start = self.start
+    let end_ = parse_json_value_end(self.text, value_start)
+    let value = parse_json_piece(self.text, value_start, end_)
     self.start = end_
     if self.cfg.stream {
-      self.pending = @lib.tostream(value)
+      let events = []
+      let lines = []
+      for entry in stream_events_with_positions(self.text, value_start, end_) {
+        events.push(entry.0)
+        lines.push(self.line_for_position(entry.1))
+      }
+      self.pending = events
+      self.pending_lines = lines
       self.pending_index = 0
       continue
     }
+    let line = self.line_for_position(end_)
+    self.mark_value(line)
     return Some(value)
   }
   None
@@ -163,7 +269,7 @@ fn next_record_separator(text : String, start : Int32) -> Int32 {
 }
 
 ///|
-fn parse_seq_values(text : String) -> Array[@lib.Value] {
+fn parse_seq_value_spans(text : String) -> Array[JsonValueSpan] {
   let out = []
   let len = text.length()
   let mut at = 0
@@ -176,13 +282,17 @@ fn parse_seq_values(text : String) -> Array[@lib.Value] {
     let record_end = next_record_separator(text, record_start)
     let record = text.exact_view(start=record_start, end=record_end).to_owned()
     at = record_end
-    let values = try parse_json_stream_values(record) catch {
+    let spans = try parse_json_stream_value_spans(record) catch {
       _ => []
     } noraise {
-      values => values
+      spans => spans
     }
-    for value in values {
-      out.push(value)
+    for span in spans {
+      out.push({
+        value: span.value,
+        start: record_start + span.start,
+        end: record_start + span.end,
+      })
     }
   }
   out
@@ -198,9 +308,9 @@ fn leading_bom_end(text : String) -> Int32 {
 }
 
 ///|
-fn parse_json_stream_values(
+fn parse_json_stream_value_spans(
   text : String,
-) -> Array[@lib.Value] raise @lib.ParseError {
+) -> Array[JsonValueSpan] raise @lib.ParseError {
   let values = []
   let len = text.length()
   let mut start = leading_bom_end(text)
@@ -210,7 +320,11 @@ fn parse_json_stream_values(
       return values
     }
     let end_ = parse_json_value_end(text, start)
-    values.push(parse_json_piece(text, start, end_))
+    values.push({
+      value: parse_json_piece(text, start, end_),
+      start,
+      end: end_,
+    })
     start = end_
   }
   values

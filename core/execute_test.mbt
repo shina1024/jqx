@@ -1084,6 +1084,26 @@ test "execute_with_input turns source errors into catchable runtime errors" {
 }
 
 ///|
+test "input_filename and input_line_number use input origin" {
+  let origin = fn() { (Value::string("<stdin>"), 3) }
+  let out = execute_with_input(
+    compile("[input_filename, input_line_number]"),
+    Value::null(),
+    fn() { Ok(None) },
+    input_origin=origin,
+  ) catch {
+    err => fail("execute_with_input failed: " + err.to_string())
+  }
+  @debug.assert_eq(out, [
+    Value::array([Value::string("<stdin>"), Value::number(3.0)]),
+  ])
+  @debug.assert_eq(
+    must_execute(compile("[input_filename, input_line_number]"), Value::null()),
+    [Value::array([Value::null(), Value::number(0.0)])],
+  )
+}
+
+///|
 test "execute_with_input preserves inputs prefix before source errors" {
   let values = [Value::number(1.0), Value::number(2.0)]
   let caught_index = [0]
