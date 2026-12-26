@@ -66,8 +66,8 @@ pub fn RuntimeHost::default() -> RuntimeHost {
     initial_vars: Map([]),
     now_millis: fn() { @env.now() },
     local_datetime: None,
-    max_call_depth: 64,
-    max_value_depth: 10000,
+    max_call_depth: DEFAULT_MAX_CALL_DEPTH,
+    max_value_depth: MAX_VALUE_DEPTH,
   }
 }
 

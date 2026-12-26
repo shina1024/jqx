@@ -1,0 +1,82 @@
+///|
+// Source under test: core/json_reader.mbt
+
+///|
+fn read_all(
+  mode : JsonReadMode,
+  input : String,
+  seq~ : Bool = false,
+) -> (Array[Value], Array[String]) {
+  let reader = JsonReader::new(mode~, seq~)
+  reader.feed(input)
+  reader.finish()
+  let values = []
+  let warnings = []
+  while true {
+    match reader.next() {
+      Some(Value(value)) => values.push(value)
+      Some(Warning(message)) => warnings.push(message)
+      Some(Fatal(message)) => values.push(Value::string("FATAL:" + message))
+      None => break
+    }
+  }
+  (values, warnings)
+}
+
+///|
+test "json reader reads multiple values" {
+  let (values, warnings) = read_all(JsonReadMode::Values, "1\n2\n{\"a\":3}\n")
+  @debug.assert_eq(values, [
+    Value::number(1.0),
+    Value::number(2.0),
+    Value::object({ "a": Value::number(3.0) }),
+  ])
+  @debug.assert_eq(warnings, [])
+}
+
+///|
+test "json reader emits jq stream events and preserves duplicate keys" {
+  let (values, warnings) = read_all(
+    JsonReadMode::Events,
+    "{\"a\":1,\"a\":2,\"b\":[]}",
+  )
+  @debug.assert_eq(values, [
+    Value::array([Value::array([Value::string("a")]), Value::number(1.0)]),
+    Value::array([Value::array([Value::string("a")]), Value::number(2.0)]),
+    Value::array([Value::array([Value::string("b")]), Value::array([])]),
+    Value::array([Value::array([Value::string("b")])]),
+  ])
+  @debug.assert_eq(warnings, [])
+}
+
+///|
+test "json reader reports stream errors and resyncs on the next line" {
+  let (values, warnings) = read_all(
+    JsonReadMode::Errors,
+    "{\"a\":1, bad}\n{\"b\":2}\n",
+  )
+  @debug.assert_eq(values, [
+    Value::array([Value::array([Value::string("a")]), Value::number(1.0)]),
+    Value::array([
+      Value::string("Invalid numeric literal at line 1, column 12"),
+      Value::array([Value::null()]),
+    ]),
+    Value::array([Value::array([Value::string("b")]), Value::number(2.0)]),
+    Value::array([Value::array([Value::string("b")])]),
+  ])
+  @debug.assert_eq(warnings, [])
+}
+
+///|
+test "json reader seq warns and resyncs after parse errors" {
+  let (values, warnings) = read_all(
+    JsonReadMode::Values,
+    "\u{001E}{\"a\":1}\n\u{001E}[1,2\n\u{001E}{\"b\":2}\n",
+    seq=true,
+  )
+  @debug.assert_eq(values, [
+    Value::object({ "a": Value::number(1.0) }),
+    Value::object({ "b": Value::number(2.0) }),
+  ])
+  @debug.assert_eq(warnings.length(), 1)
+}

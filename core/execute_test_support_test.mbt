@@ -8,6 +8,8 @@ using @core {
   type LocalDateTime,
   type RuntimeHost,
   type Filter,
+  type JsonReadMode,
+  type JsonReader,
   type Value,
   clear_module_sources,
   compile,

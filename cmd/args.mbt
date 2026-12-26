@@ -8,6 +8,7 @@ struct CliArgs {
   exit_status : Bool
   slurp : Bool
   stream : Bool
+  stream_errors : Bool
   seq : Bool
   module_search_paths : Array[String]
   filter : String
@@ -29,6 +30,7 @@ fn parse_cli_args(args : Array[String]) -> Result[CliArgs, String] {
   let mut exit_status = false
   let mut slurp = false
   let mut stream = false
+  let mut stream_errors = false
   let mut seq = false
   let module_search_paths = []
   let mut idx = 1
@@ -66,6 +68,12 @@ fn parse_cli_args(args : Array[String]) -> Result[CliArgs, String] {
     }
     if a == "--stream" {
       stream = true
+      idx += 1
+      continue
+    }
+    if a == "--stream-errors" {
+      stream = true
+      stream_errors = true
       idx += 1
       continue
     }
@@ -108,6 +116,7 @@ fn parse_cli_args(args : Array[String]) -> Result[CliArgs, String] {
       exit_status,
       slurp,
       stream,
+      stream_errors,
       seq,
       module_search_paths,
       filter: ".",
@@ -130,6 +139,7 @@ fn parse_cli_args(args : Array[String]) -> Result[CliArgs, String] {
     exit_status,
     slurp,
     stream,
+    stream_errors,
     seq,
     module_search_paths,
     filter,

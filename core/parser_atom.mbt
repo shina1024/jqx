@@ -729,7 +729,7 @@ fn FilterCursor::parse_identifier_or_call(
 
 ///|
 fn filter_max_nesting_depth() -> Int32 {
-  10000
+  MAX_FILTER_DEPTH
 }
 
 ///|

@@ -1016,7 +1016,11 @@ fn execute_with_runtime(
         let b = r[j]
         for i in 0..<l.length() {
           let a = l[i]
-          out.push(Value::boolean(json_equal_checked(a, b)))
+          out.push(
+            Value::boolean(
+              json_equal_checked(a, b, max_depth=runtime.host.max_value_depth),
+            ),
+          )
         }
       }
       out
@@ -1029,7 +1033,11 @@ fn execute_with_runtime(
         let b = r[j]
         for i in 0..<l.length() {
           let a = l[i]
-          out.push(Value::boolean(!json_equal_checked(a, b)))
+          out.push(
+            Value::boolean(
+              !json_equal_checked(a, b, max_depth=runtime.host.max_value_depth),
+            ),
+          )
         }
       }
       out

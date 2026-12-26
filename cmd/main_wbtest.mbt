@@ -5,7 +5,7 @@
 fn parse_cli_inputs(
   cfg : CliArgs,
   stdin_text : String,
-) -> Array[@lib.Value] raise @lib.ParseError {
+) -> Array[@lib.Value] raise CliInputError {
   if cfg.no_input {
     return [@lib.Value::null()]
   }
@@ -40,6 +40,7 @@ test "parse cli inputs json basic" {
     exit_status: false,
     slurp: false,
     stream: false,
+    stream_errors: false,
     seq: false,
     module_search_paths: [],
     filter: ".",
@@ -62,6 +63,7 @@ test "parse cli inputs direct input overrides stdin" {
     exit_status: false,
     slurp: false,
     stream: false,
+    stream_errors: false,
     seq: false,
     module_search_paths: [],
     filter: ".",
@@ -84,6 +86,7 @@ test "parse cli inputs json stream accepts leading bom" {
     exit_status: false,
     slurp: false,
     stream: false,
+    stream_errors: false,
     seq: false,
     module_search_paths: [],
     filter: ".",
@@ -104,6 +107,7 @@ test "parse cli inputs json stream ndjson" {
     exit_status: false,
     slurp: false,
     stream: false,
+    stream_errors: false,
     seq: false,
     module_search_paths: [],
     filter: ".",
@@ -128,6 +132,7 @@ test "parse cli inputs json stream whitespace separated" {
     exit_status: false,
     slurp: false,
     stream: false,
+    stream_errors: false,
     seq: false,
     module_search_paths: [],
     filter: ".",
@@ -148,6 +153,7 @@ test "parse cli inputs json stream adjacent structured values" {
     exit_status: false,
     slurp: false,
     stream: false,
+    stream_errors: false,
     seq: false,
     module_search_paths: [],
     filter: ".",
@@ -172,6 +178,7 @@ test "parse cli inputs json stream invalid scalar adjacency" {
     exit_status: false,
     slurp: false,
     stream: false,
+    stream_errors: false,
     seq: false,
     module_search_paths: [],
     filter: ".",
@@ -197,6 +204,7 @@ test "parse cli inputs json empty stdin" {
     exit_status: false,
     slurp: false,
     stream: false,
+    stream_errors: false,
     seq: false,
     module_search_paths: [],
     filter: ".",
@@ -217,6 +225,7 @@ test "parse cli inputs json slurp single" {
     exit_status: false,
     slurp: true,
     stream: false,
+    stream_errors: false,
     seq: false,
     module_search_paths: [],
     filter: ".",
@@ -239,6 +248,7 @@ test "parse cli inputs json slurp ndjson" {
     exit_status: false,
     slurp: true,
     stream: false,
+    stream_errors: false,
     seq: false,
     module_search_paths: [],
     filter: ".",
@@ -265,6 +275,7 @@ test "parse cli inputs json slurp whitespace separated" {
     exit_status: false,
     slurp: true,
     stream: false,
+    stream_errors: false,
     seq: false,
     module_search_paths: [],
     filter: ".",
@@ -287,6 +298,7 @@ test "parse cli inputs json slurp empty" {
     exit_status: false,
     slurp: true,
     stream: false,
+    stream_errors: false,
     seq: false,
     module_search_paths: [],
     filter: ".",
@@ -307,6 +319,7 @@ test "parse cli inputs no-input with slurp" {
     exit_status: false,
     slurp: true,
     stream: false,
+    stream_errors: false,
     seq: false,
     module_search_paths: [],
     filter: ".",
@@ -327,6 +340,7 @@ test "parse cli inputs raw lines" {
     exit_status: false,
     slurp: false,
     stream: false,
+    stream_errors: false,
     seq: false,
     module_search_paths: [],
     filter: ".",
@@ -347,6 +361,7 @@ test "parse cli inputs raw lines keep empty records" {
     exit_status: false,
     slurp: false,
     stream: false,
+    stream_errors: false,
     seq: false,
     module_search_paths: [],
     filter: ".",
@@ -371,6 +386,7 @@ test "parse cli inputs raw lines trim crlf" {
     exit_status: false,
     slurp: false,
     stream: false,
+    stream_errors: false,
     seq: false,
     module_search_paths: [],
     filter: ".",
@@ -391,6 +407,7 @@ test "parse cli inputs raw slurp" {
     exit_status: false,
     slurp: true,
     stream: false,
+    stream_errors: false,
     seq: false,
     module_search_paths: [],
     filter: ".",
@@ -411,6 +428,7 @@ test "parse cli inputs raw direct input slurp" {
     exit_status: false,
     slurp: true,
     stream: false,
+    stream_errors: false,
     seq: false,
     module_search_paths: [],
     filter: ".",
@@ -431,6 +449,7 @@ test "parse cli inputs raw no-input takes precedence" {
     exit_status: false,
     slurp: true,
     stream: false,
+    stream_errors: false,
     seq: false,
     module_search_paths: [],
     filter: ".",
@@ -545,15 +564,14 @@ test "run cli input reports eof and catchable parse errors" {
   @debug.assert_eq(empty.stderr_lines, [])
   let bad = run_cli(["jqx", "-n", "try input catch ."], "{bad}")
   @debug.assert_eq(bad.stderr_lines, [])
-  guard bad.stdout_lines.length() == 1 &&
-    bad.stdout_lines[0].contains("Invalid character") else {
-    fail("expected caught parse error message")
-  }
+  @debug.assert_eq(bad.stdout_lines, [
+    "\"Invalid numeric literal at line 1, column 5\"",
+  ])
   let partial = run_cli(["jqx", "-n", "inputs"], "1\n{bad}\n")
   @debug.assert_eq(partial.stdout_lines, ["1"])
   @debug.assert_eq(partial.exit_code, Some(5))
   guard partial.stderr_lines.length() == 1 &&
-    partial.stderr_lines[0].contains("Invalid character") else {
+    partial.stderr_lines[0].contains("Invalid numeric literal") else {
     fail("expected partial inputs output before parse error")
   }
   let caught_inputs = run_cli(
@@ -563,9 +581,10 @@ test "run cli input reports eof and catchable parse errors" {
   @debug.assert_eq(caught_inputs.stderr_lines, [])
   @debug.assert_eq(caught_inputs.stdout_lines.length(), 2)
   @debug.assert_eq(caught_inputs.stdout_lines[0], "1")
-  guard caught_inputs.stdout_lines[1].contains("Invalid character") else {
-    fail("expected caught inputs parse error after prefix output")
-  }
+  @debug.assert_eq(
+    caught_inputs.stdout_lines[1],
+    "\"Invalid numeric literal at line 2, column 5\"",
+  )
 }
 
 ///|
@@ -662,6 +681,7 @@ test "parse cli inputs seq records and skip invalid records" {
     exit_status: false,
     slurp: false,
     stream: false,
+    stream_errors: false,
     seq: true,
     module_search_paths: [],
     filter: ".",
@@ -838,7 +858,7 @@ test "run cli accepts leading BOM and rejects mid-stream BOM" {
   @debug.assert_eq(mid.stdout_lines, ["1"])
   @debug.assert_eq(mid.exit_code, Some(5))
   guard mid.stderr_lines.length() == 1 &&
-    mid.stderr_lines[0].contains("Invalid character") else {
+    mid.stderr_lines[0].contains("Invalid numeric literal at EOF") else {
     fail("expected mid-stream BOM parse error")
   }
 }
@@ -847,7 +867,9 @@ test "run cli accepts leading BOM and rejects mid-stream BOM" {
 test "run cli emits earlier inputs before a later parse error" {
   let result = run_cli(["jqx", "."], "1\n{")
   @debug.assert_eq(result.stdout_lines, ["1"])
-  @debug.assert_eq(result.stderr_lines, ["jqx: error: Unexpected end of file"])
+  @debug.assert_eq(result.stderr_lines, [
+    "jqx: error (at <stdin>:2:1): Unfinished JSON term at EOF",
+  ])
   @debug.assert_eq(result.exit_code, Some(5))
 }
 
@@ -859,7 +881,7 @@ test "run cli keeps earlier runtime errors when a later input fails to parse" {
   )
   @debug.assert_eq(result.stdout_lines, [])
   @debug.assert_eq(result.stderr_lines, [
-    "jqx: error: e", "jqx: error: Unexpected end of file",
+    "jqx: error: e", "jqx: error (at <stdin>:2:1): Unfinished JSON term at EOF",
   ])
   @debug.assert_eq(result.exit_code, Some(5))
 }
@@ -873,39 +895,6 @@ test "run cli halt stops before parsing later input" {
 }
 
 ///|
-test "parse json value end reports structured and string eof errors" {
-  guard (try parse_json_value_end("{\"a\":1", 0) catch {
-    _ => true
-  } noraise {
-    _ => false
-  }) else {
-    fail("expected parse error for unclosed object")
-  }
-  guard (try parse_json_value_end("{]", 0) catch {
-    _ => true
-  } noraise {
-    _ => false
-  }) else {
-    fail("expected parse error for mismatched braces")
-  }
-  guard (try parse_json_value_end("\"abc", 0) catch {
-    _ => true
-  } noraise {
-    _ => false
-  }) else {
-    fail("expected parse error for unclosed string")
-  }
-}
-
-///|
-test "parse json value end handles escaped quotes" {
-  let structured = "{\"a\":\"b\\\"c\"}"
-  let string_value = "\"a\\\"b\""
-  @debug.assert_eq(parse_json_value_end(structured, 0), structured.length())
-  @debug.assert_eq(parse_json_value_end(string_value, 0), string_value.length())
-}
-
-///|
 test "parse raw lines handles empty and no-trailing-newline" {
   let cfg = {
     raw: false,
@@ -916,6 +905,7 @@ test "parse raw lines handles empty and no-trailing-newline" {
     exit_status: false,
     slurp: false,
     stream: false,
+    stream_errors: false,
     seq: false,
     module_search_paths: [],
     filter: ".",
@@ -971,6 +961,7 @@ test "configure module search paths accepts explicit paths" {
     exit_status: false,
     slurp: false,
     stream: false,
+    stream_errors: false,
     seq: false,
     module_search_paths: ["third_party/jq-tests/tests/modules"],
     filter: ".",

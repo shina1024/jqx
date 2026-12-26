@@ -28,7 +28,15 @@ fn dispatch_collection_builtin(
         let needles = execute_with_runtime(runtime, target, input, env)
         let out = []
         for needle in needles {
-          out.push(Value::boolean(contains_checked(input, needle)))
+          out.push(
+            Value::boolean(
+              contains_checked(
+                input,
+                needle,
+                max_depth=runtime.host.max_value_depth,
+              ),
+            ),
+          )
         }
         Some(out)
       }
@@ -40,7 +48,15 @@ fn dispatch_collection_builtin(
         let haystacks = execute_with_runtime(runtime, target, input, env)
         let out = []
         for haystack in haystacks {
-          out.push(Value::boolean(contains_checked(haystack, input)))
+          out.push(
+            Value::boolean(
+              contains_checked(
+                haystack,
+                input,
+                max_depth=runtime.host.max_value_depth,
+              ),
+            ),
+          )
         }
         Some(out)
       }
@@ -75,7 +91,11 @@ fn dispatch_collection_builtin(
         let candidates = execute_with_runtime(runtime, args[0], input, env)
         let mut found = false
         for candidate in candidates {
-          if json_equal_checked(candidate, input) {
+          if json_equal_checked(
+              candidate,
+              input,
+              max_depth=runtime.host.max_value_depth,
+            ) {
             found = true
             break
           }
@@ -87,7 +107,11 @@ fn dispatch_collection_builtin(
         let mut found = false
         for needle in needles {
           for candidate in haystack {
-            if json_equal_checked(candidate, needle) {
+            if json_equal_checked(
+                candidate,
+                needle,
+                max_depth=runtime.host.max_value_depth,
+              ) {
               found = true
               break
             }
@@ -197,7 +221,13 @@ fn dispatch_collection_builtin(
             let mut current_key = Value::null()
             let mut has_current = false
             for kv in sorted {
-              if !has_current || compare_json(current_key, kv.0) != 0 {
+              if !has_current ||
+                compare_json(
+                  current_key,
+                  kv.0,
+                  max_depth=runtime.host.max_value_depth,
+                ) !=
+                0 {
                 if has_current {
                   groups.push(Value::array(current))
                 }
@@ -266,7 +296,13 @@ fn dispatch_collection_builtin(
             let mut prev_key = Value::null()
             let mut has_prev = false
             for kv in sorted {
-              if !has_prev || compare_json(prev_key, kv.0) != 0 {
+              if !has_prev ||
+                compare_json(
+                  prev_key,
+                  kv.0,
+                  max_depth=runtime.host.max_value_depth,
+                ) !=
+                0 {
                 out.push(kv.1)
                 prev_key = kv.0
                 has_prev = true

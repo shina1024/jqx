@@ -4,6 +4,7 @@ package "shina1024/jqx/cmd"
 // Values
 
 // Errors
+type CliInputError
 
 // Types and methods
 type CliArgs

@@ -248,7 +248,11 @@ priv enum JsonCompareTask {
 }
 
 ///|
-fn compare_json(a : Value, b : Value) -> Int32 raise EvalError {
+fn compare_json(
+  a : Value,
+  b : Value,
+  max_depth~ : Int32 = MAX_VALUE_DEPTH,
+) -> Int32 raise EvalError {
   let pending : Array[JsonCompareTask] = [CompareValues(a, b, 0)]
   while pending.length() > 0 {
     match pending.pop().unwrap() {
@@ -261,7 +265,7 @@ fn compare_json(a : Value, b : Value) -> Int32 raise EvalError {
         }
       }
       CompareValues(left, right, depth) => {
-        if depth > 10000 {
+        if depth > max_depth {
           raise TypeError("Comparison too deep")
         }
         let left_rank = json_sort_rank(left)
@@ -305,7 +309,7 @@ fn compare_json(a : Value, b : Value) -> Int32 raise EvalError {
             }
           }
           (Object(x), Object(y)) => {
-            if depth + 1 > 10000 {
+            if depth + 1 > max_depth {
               raise TypeError("Comparison too deep")
             }
             let left_keys = object_keys_lex_sorted(x)
@@ -316,7 +320,7 @@ fn compare_json(a : Value, b : Value) -> Int32 raise EvalError {
               right_keys.length()
             }
             for i in 0..<key_count {
-              if depth + 2 > 10000 {
+              if depth + 2 > max_depth {
                 raise TypeError("Comparison too deep")
               }
               let key_cmp = left_keys[i].compare(right_keys[i])

@@ -59,7 +59,7 @@ fn normalize_setpath_arg(path : Value) -> Array[Value] raise EvalError {
 
 ///|
 fn jq_path_max_depth() -> Int32 {
-  10000
+  MAX_PATH_DEPTH
 }
 
 ///|

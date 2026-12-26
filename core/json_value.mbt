@@ -124,7 +124,7 @@ fn json_equal(a : Value, b : Value) -> Bool {
     if physical_equal(left, right) {
       continue
     }
-    if depth > 10000 {
+    if depth > MAX_VALUE_DEPTH {
       return false
     }
     match (left, right) {
@@ -172,7 +172,11 @@ fn json_equal(a : Value, b : Value) -> Bool {
 }
 
 ///|
-fn json_equal_checked(a : Value, b : Value) -> Bool raise EvalError {
+fn json_equal_checked(
+  a : Value,
+  b : Value,
+  max_depth~ : Int32 = MAX_VALUE_DEPTH,
+) -> Bool raise EvalError {
   let pending = [(a, b, 0)]
   while pending.length() > 0 {
     let current = pending.pop().unwrap()
@@ -182,7 +186,7 @@ fn json_equal_checked(a : Value, b : Value) -> Bool raise EvalError {
     if physical_equal(left, right) {
       continue
     }
-    if depth > 10000 {
+    if depth > max_depth {
       raise TypeError("Equality check too deep")
     }
     match (left, right) {

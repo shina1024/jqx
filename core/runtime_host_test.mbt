@@ -85,3 +85,20 @@ test "runtime host limits call depth" {
     fail("expected configured call depth error")
   }
 }
+
+///|
+test "runtime host limits value depth" {
+  let host = RuntimeHost::default().with_limits(
+    max_call_depth=64,
+    max_value_depth=0,
+  )
+  guard (try
+    execute_with_host(compile("[[1]] == [[1]]"), Value::null(), host)
+  catch {
+    err => err.to_string() == "Equality check too deep"
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected configured value depth error")
+  }
+}

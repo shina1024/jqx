@@ -243,12 +243,12 @@ fn execute_cli(
   }
   fn run_one(input : @lib.Value) {
     let next_input = fn() -> Result[@lib.Value?, String] {
-      let next_result : Result[@lib.Value?, @lib.ParseError] = try
-        feed.next_value(explicit=true)
+      let next_result : Result[@lib.Value?, String] = try
+        Ok(feed.next_value(explicit=true))
       catch {
-        err => Err(err)
+        ParseMessage(message) => Err(message)
       } noraise {
-        value => Ok(value)
+        value => value
       }
       flush_warnings()
       match next_result {
@@ -317,12 +317,12 @@ fn execute_cli(
     finish_open_error()
   } else {
     while !stopped[0] {
-      let next_result : Result[@lib.Value?, @lib.ParseError] = try
-        feed.next_value()
+      let next_result : Result[@lib.Value?, String] = try
+        Ok(feed.next_value())
       catch {
-        err => Err(err)
+        ParseMessage(message) => Err(message)
       } noraise {
-        value => Ok(value)
+        value => value
       }
       flush_warnings()
       match next_result {

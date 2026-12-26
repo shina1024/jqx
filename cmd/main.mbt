@@ -9,6 +9,11 @@ priv enum CliInputSpec {
 }
 
 ///|
+suberror CliInputError {
+  ParseMessage(String)
+}
+
+///|
 priv struct CliInputFeed {
   cfg : CliArgs
   stdin_text : String
@@ -18,9 +23,7 @@ priv struct CliInputFeed {
   mut start : Int32
   mut done : Bool
   mut slurp_loaded : Bool
-  mut pending : Array[@lib.Value]
-  mut pending_lines : Array[Int32]
-  mut pending_index : Int32
+  mut reader : @lib.JsonReader?
   mut counted_through : Int32
   mut newline_count : Int32
   mut last_line : Int32
@@ -28,13 +31,6 @@ priv struct CliInputFeed {
   mut active_filename : String
   mut open_error : String?
   mut warnings : Array[String]
-}
-
-///|
-priv struct JsonValueSpan {
-  value : @lib.Value
-  start : Int32
-  end : Int32
 }
 
 ///|
@@ -64,9 +60,7 @@ fn CliInputFeed::make(cfg : CliArgs, stdin_text : String) -> CliInputFeed {
     start: 0,
     done: true,
     slurp_loaded: false,
-    pending: [],
-    pending_lines: [],
-    pending_index: 0,
+    reader: None,
     counted_through: 0,
     newline_count: 0,
     last_line: 0,
@@ -140,11 +134,26 @@ fn CliInputFeed::load_next_source(self : CliInputFeed) -> Bool {
   }
   self.text = text
   self.active_filename = filename
-  self.start = if self.cfg.raw_input { 0 } else { leading_bom_end(text) }
+  self.start = 0
   self.done = false
-  self.pending = []
-  self.pending_lines = []
-  self.pending_index = 0
+  self.reader = None
+  if !self.cfg.raw_input {
+    let mode = if self.cfg.stream_errors {
+      @lib.JsonReadMode::Errors
+    } else if self.cfg.stream {
+      @lib.JsonReadMode::Events
+    } else {
+      @lib.JsonReadMode::Values
+    }
+    let reader = @lib.JsonReader::new(
+      mode~,
+      seq=self.cfg.seq,
+      max_depth=@lib.MAX_PARSE_DEPTH,
+    )
+    reader.feed(text)
+    reader.finish()
+    self.reader = Some(reader)
+  }
   self.counted_through = 0
   self.newline_count = 0
   true
@@ -185,19 +194,8 @@ fn CliInputFeed::take_warnings(self : CliInputFeed) -> Array[String] {
 fn CliInputFeed::next_current_value(
   self : CliInputFeed,
   explicit~ : Bool = false,
-) -> (@lib.Value, Int32)? raise @lib.ParseError {
+) -> (@lib.Value, Int32)? raise CliInputError {
   while true {
-    if self.pending_index < self.pending.length() {
-      let value = self.pending[self.pending_index]
-      let line = self.pending_lines[self.pending_index]
-      self.pending_index += 1
-      if self.pending_index >= self.pending.length() {
-        self.pending = []
-        self.pending_lines = []
-        self.pending_index = 0
-      }
-      return Some((value, line))
-    }
     if self.done {
       return None
     }
@@ -226,94 +224,29 @@ fn CliInputFeed::next_current_value(
         (@lib.Value::string(trim_single_trailing_cr(line_text)), line_number),
       )
     }
-    if self.cfg.seq {
-      let len = self.text.length()
-      let rs = next_record_separator(self.text, self.start)
-      if rs >= len {
+    let reader = match self.reader {
+      Some(reader) => reader
+      None => {
         self.done = true
         return None
       }
-      let record_start = rs + 1
-      let record_end = next_record_separator(self.text, record_start)
-      self.start = record_end
-      let record = self.text
-        .exact_view(start=record_start, end=record_end)
-        .to_owned()
-      let parsed : Result[Array[JsonValueSpan], @lib.ParseError] = try
-        parse_json_stream_value_spans(record)
-      catch {
-        err => Err(err)
-      } noraise {
-        values => Ok(values)
-      }
-      match parsed {
-        Ok(values) => {
-          if values.length() == 0 {
-            continue
-          }
-          if self.cfg.stream {
-            let events = []
-            let lines = []
-            for span in values {
-              let abs_start = record_start + span.start
-              let abs_end = record_start + span.end
-              for
-                entry in stream_events_with_positions(
-                  self.text,
-                  abs_start,
-                  abs_end,
-                ) {
-                events.push(entry.0)
-                lines.push(self.line_for_position(entry.1))
-              }
-            }
-            self.pending = events
-            self.pending_lines = lines
-          } else {
-            let out = []
-            let lines = []
-            for span in values {
-              out.push(span.value)
-              lines.push(self.line_for_position(record_start + span.end))
-            }
-            self.pending = out
-            self.pending_lines = lines
-          }
-          self.pending_index = 0
+    }
+    match reader.next() {
+      Some(@lib.JsonReadItem::Value(value)) =>
+        return Some((value, reader.last_line()))
+      Some(@lib.JsonReadItem::Warning(message)) =>
+        if explicit {
+          raise ParseMessage(message)
+        } else {
+          self.warnings.push(message)
           continue
         }
-        Err(err) =>
-          if explicit {
-            raise err
-          } else {
-            self.warnings.push(err.to_string())
-            continue
-          }
+      Some(@lib.JsonReadItem::Fatal(message)) => raise ParseMessage(message)
+      None => {
+        self.done = true
+        return None
       }
     }
-    self.start = skip_ascii_ws_offset(self.text, self.start)
-    if self.start >= len {
-      self.done = true
-      return None
-    }
-    let value_start = self.start
-    let end_ = parse_json_value_end(self.text, value_start)
-    let value = parse_json_piece(self.text, value_start, end_)
-    self.start = end_
-    if self.cfg.stream {
-      let events = []
-      let lines = []
-      for entry in stream_events_with_positions(self.text, value_start, end_) {
-        events.push(entry.0)
-        lines.push(self.line_for_position(entry.1))
-      }
-      self.pending = events
-      self.pending_lines = lines
-      self.pending_index = 0
-      continue
-    }
-    let line = self.line_for_position(end_)
-    return Some((value, line))
   }
   None
 }
@@ -321,7 +254,7 @@ fn CliInputFeed::next_current_value(
 ///|
 fn CliInputFeed::load_slurp(
   self : CliInputFeed,
-) -> @lib.Value? raise @lib.ParseError {
+) -> @lib.Value? raise CliInputError {
   let values = []
   let raw = StringBuilder()
   while self.load_next_source() {
@@ -349,7 +282,7 @@ fn CliInputFeed::load_slurp(
 fn CliInputFeed::next_value(
   self : CliInputFeed,
   explicit~ : Bool = false,
-) -> @lib.Value? raise @lib.ParseError {
+) -> @lib.Value? raise CliInputError {
   if self.open_error is Some(_) {
     return None
   }
@@ -378,173 +311,6 @@ fn CliInputFeed::next_value(
 }
 
 ///|
-fn next_record_separator(text : String, start : Int32) -> Int32 {
-  let len = text.length()
-  let mut i = start
-  while i < len && text.unsafe_get(i) != '\u{001E}' {
-    i += 1
-  }
-  i
-}
-
-///|
-fn leading_bom_end(text : String) -> Int32 {
-  if text.length() > 0 && text.unsafe_get(0) == '\u{FEFF}' {
-    1
-  } else {
-    0
-  }
-}
-
-///|
-fn parse_json_stream_value_spans(
-  text : String,
-) -> Array[JsonValueSpan] raise @lib.ParseError {
-  let values = []
-  let len = text.length()
-  let mut start = leading_bom_end(text)
-  while start < len {
-    start = skip_ascii_ws_offset(text, start)
-    if start >= len {
-      return values
-    }
-    let end_ = parse_json_value_end(text, start)
-    values.push({
-      value: parse_json_piece(text, start, end_),
-      start,
-      end: end_,
-    })
-    start = end_
-  }
-  values
-}
-
-///|
-fn skip_ascii_ws_offset(text : String, start : Int32) -> Int32 {
-  let mut i = start
-  while i < text.length() {
-    let ch = text.unsafe_get(i).to_int().unsafe_to_char()
-    if is_ascii_ws(ch) {
-      i += 1
-    } else {
-      return i
-    }
-  }
-  i
-}
-
-///|
-fn is_scalar_boundary(ch : Char) -> Bool {
-  is_ascii_ws(ch) || ch == '{' || ch == '[' || ch == '"'
-}
-
-///|
-fn parse_json_value_end(
-  text : String,
-  start : Int32,
-) -> Int32 raise @lib.ParseError {
-  let first = text.unsafe_get(start).to_int().unsafe_to_char()
-  match first {
-    '{' | '[' => parse_structured_value_end(text, start)
-    '"' => parse_string_value_end(text, start)
-    _ => parse_scalar_value_end(text, start)
-  }
-}
-
-///|
-fn parse_structured_value_end(
-  text : String,
-  start : Int32,
-) -> Int32 raise @lib.ParseError {
-  let stack = []
-  let mut i = start
-  let mut in_string = false
-  let mut escaped = false
-  while i < text.length() {
-    let ch = text.unsafe_get(i).to_int().unsafe_to_char()
-    if in_string {
-      if escaped {
-        escaped = false
-      } else if ch == '\\' {
-        escaped = true
-      } else if ch == '"' {
-        in_string = false
-      }
-      i += 1
-      continue
-    }
-    if ch == '"' {
-      in_string = true
-    } else if ch == '{' {
-      stack.push('}')
-    } else if ch == '[' {
-      stack.push(']')
-    } else if ch == '}' || ch == ']' {
-      if stack.length() == 0 || stack[stack.length() - 1] != ch {
-        return raise_parse_error_end_from_offset(text, start)
-      }
-      ignore(stack.pop())
-      if stack.length() == 0 {
-        return i + 1
-      }
-    }
-    i += 1
-  }
-  raise_parse_error_end_from_offset(text, start)
-}
-
-///|
-fn parse_string_value_end(
-  text : String,
-  start : Int32,
-) -> Int32 raise @lib.ParseError {
-  let mut i = start + 1
-  let mut escaped = false
-  while i < text.length() {
-    let ch = text.unsafe_get(i).to_int().unsafe_to_char()
-    if escaped {
-      escaped = false
-    } else if ch == '\\' {
-      escaped = true
-    } else if ch == '"' {
-      return i + 1
-    }
-    i += 1
-  }
-  raise_parse_error_end_from_offset(text, start)
-}
-
-///|
-fn parse_scalar_value_end(text : String, start : Int32) -> Int32 {
-  let mut i = start
-  while i < text.length() {
-    let ch = text.unsafe_get(i).to_int().unsafe_to_char()
-    if i > start && is_scalar_boundary(ch) {
-      return i
-    }
-    i += 1
-  }
-  i
-}
-
-///|
-fn parse_json_piece(
-  text : String,
-  start_offset : Int32,
-  end_ : Int32,
-) -> @lib.Value raise @lib.ParseError {
-  @lib.parse(text.exact_view(start=start_offset, end=end_).to_owned())
-}
-
-///|
-fn raise_parse_error_end_from_offset(
-  text : String,
-  start : Int32,
-) -> Int32 raise @lib.ParseError {
-  let piece = text.exact_view(start~).to_owned()
-  ignore(@lib.parse(piece))
-  return start
-}
 
 ///|
 fn trim_single_trailing_cr(s : String) -> String {
@@ -553,9 +319,4 @@ fn trim_single_trailing_cr(s : String) -> String {
   } else {
     s
   }
-}
-
-///|
-fn is_ascii_ws(ch : Char) -> Bool {
-  ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n'
 }

@@ -51,7 +51,7 @@ pub fn Value::write_json_chunks(
 ) -> Unit {
   // jq 1.8.2 uses MAX_PRINT_DEPTH=10000 in src/jv_print.c and emits
   // "<skipped: too deep>" once printing recurses past that depth.
-  let max_depth = 10000
+  let max_depth = MAX_PRINT_DEPTH
   fn write_indent(depth : Int32) {
     write("\n")
     let spaces = "                                                                "

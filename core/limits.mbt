@@ -1,0 +1,25 @@
+///|
+/// Shared execution budgets. jq 1.8.2 uses a 10,000-slot parse stack and a
+/// 10,000-level print limit; the remaining limits keep the CLI, MoonBit, and
+/// JS/TS surfaces on the same bounds.
+
+///|
+pub const DEFAULT_MAX_CALL_DEPTH : Int32 = 64
+
+///|
+pub const MAX_PARSE_DEPTH : Int32 = 10000
+
+///|
+pub const MAX_VALUE_DEPTH : Int32 = 10000
+
+///|
+pub const MAX_PATH_DEPTH : Int32 = 10000
+
+///|
+pub const MAX_PRINT_DEPTH : Int32 = 10000
+
+///|
+pub const MAX_FILTER_DEPTH : Int32 = 10000
+
+///|
+pub const MAX_STREAM_PATH_DEPTH : Int32 = 65536

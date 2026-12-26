@@ -1,0 +1,727 @@
+///|
+/// Incremental JSON reader shared by CLI `--stream` / `--stream-errors` /
+/// `--seq` and the public pull-input APIs.
+
+///|
+pub(all) enum JsonReadMode {
+  Values
+  Events
+  Errors
+}
+
+///|
+pub(all) enum JsonReadItem {
+  Value(Value)
+  Warning(String)
+  Fatal(String)
+}
+
+///|
+priv enum JsonReadLexState {
+  LexNormal
+  LexBare
+  LexString
+  LexEscaped
+  LexSeekRecord
+  LexSkipLine
+}
+
+///|
+priv enum JsonReadSlot {
+  Index(Int32)
+  Key
+  Field(String)
+  ValueSlot(String)
+}
+
+///|
+priv struct JsonReadLevel {
+  path : Array[Value]
+  is_array : Bool
+  mut slot : JsonReadSlot
+  mut phase : Int32 // 0 empty, 1 after comma/key, 2 value complete
+  mut last_child_path : Array[Value]
+  keys : Array[String]
+  values : Array[Value]
+}
+
+///|
+struct JsonReader {
+  mode : JsonReadMode
+  seq : Bool
+  max_depth : Int32
+  mut text : String
+  mut offset : Int32
+  mut line : Int32
+  mut col : Int32
+  mut eof : Bool
+  mut done : Bool
+  mut fatal : String?
+  mut lex_state : JsonReadLexState
+  mut token : StringBuilder
+  mut levels : Array[JsonReadLevel]
+  mut pending : Array[(JsonReadItem, Int32)]
+  mut pending_index : Int32
+  mut last_line : Int32
+  mut counted_through : Int32
+  mut newline_count : Int32
+  mut token_end : Int32
+}
+
+///|
+pub fn JsonReader::new(
+  mode~ : JsonReadMode,
+  seq~ : Bool = false,
+  max_depth~ : Int32 = MAX_PARSE_DEPTH,
+) -> JsonReader {
+  {
+    mode,
+    seq,
+    max_depth,
+    text: "",
+    offset: 0,
+    line: 1,
+    col: 0,
+    eof: false,
+    done: false,
+    fatal: None,
+    lex_state: if seq {
+      LexSeekRecord
+    } else {
+      LexNormal
+    },
+    token: StringBuilder(),
+    levels: [],
+    pending: [],
+    pending_index: 0,
+    last_line: 0,
+    counted_through: 0,
+    newline_count: 0,
+    token_end: 0,
+  }
+}
+
+///|
+pub fn JsonReader::feed(self : JsonReader, chunk : StringView) -> Unit {
+  self.text = self.text + chunk.to_owned()
+}
+
+///|
+pub fn JsonReader::finish(self : JsonReader) -> Unit {
+  self.eof = true
+}
+
+///|
+pub fn JsonReader::last_line(self : JsonReader) -> Int32 {
+  self.last_line
+}
+
+///|
+fn JsonReader::line_for_position(self : JsonReader, pos : Int32) -> Int32 {
+  let len = self.text.length()
+  let target = if pos > len { len } else { pos }
+  if target < self.counted_through {
+    return self.newline_count
+  }
+  if target > self.counted_through {
+    let mut i = self.counted_through
+    while i < target {
+      if self.text.unsafe_get(i) == '\n' {
+        self.newline_count += 1
+      }
+      i += 1
+    }
+    self.counted_through = target
+  }
+  if self.counted_through < len {
+    let mut i = self.counted_through
+    while i < len && self.text.unsafe_get(i) != '\n' {
+      i += 1
+    }
+    if i < len {
+      self.newline_count += 1
+      self.counted_through = i + 1
+    } else {
+      self.counted_through = len
+    }
+  }
+  self.newline_count
+}
+
+///|
+fn skip_ascii_ws_offset(text : String, start : Int32) -> Int32 {
+  let mut i = start
+  while i < text.length() {
+    let ch = text.unsafe_get(i).to_int().unsafe_to_char()
+    if is_ascii_ws(ch) {
+      i += 1
+    } else {
+      return i
+    }
+  }
+  i
+}
+
+///|
+fn JsonReader::clear_state(self : JsonReader) -> Unit {
+  self.token = StringBuilder()
+  self.levels = []
+}
+
+///|
+fn JsonReader::reset_record(self : JsonReader) -> Unit {
+  self.clear_state()
+  self.lex_state = LexNormal
+}
+
+///|
+fn JsonReader::reset_after_error(self : JsonReader) -> Unit {
+  self.clear_state()
+  if self.seq {
+    self.lex_state = LexSeekRecord
+  } else {
+    self.lex_state = LexSkipLine
+  }
+}
+
+///|
+fn JsonReader::current_path(self : JsonReader) -> Array[Value] {
+  if self.levels.length() == 0 {
+    return []
+  }
+  let top = self.levels[self.levels.length() - 1]
+  let path = top.path.copy()
+  match top.slot {
+    Index(i) => path.push(Value::number(i.to_double()))
+    Key => path.push(Value::null())
+    Field(name) | ValueSlot(name) => path.push(Value::string(name))
+  }
+  path
+}
+
+///|
+fn JsonReader::error_at(
+  self : JsonReader,
+  message : String,
+  path : Array[Value],
+) -> Unit {
+  let full = message +
+    " at line " +
+    self.line.to_string() +
+    ", column " +
+    self.col.to_string()
+  match self.mode {
+    Errors => {
+      self.pending.push(
+        (
+          Value(Value::array([Value::string(full), Value::array(path)])),
+          self.line,
+        ),
+      )
+      self.reset_after_error()
+    }
+    Values | Events =>
+      if self.seq {
+        self.pending.push((Warning(full), self.line))
+        self.reset_after_error()
+      } else {
+        self.fatal = Some(full)
+        self.done = true
+      }
+  }
+}
+
+///|
+fn parse_error_message_for_token(token : String, err : ParseError) -> String {
+  if token.length() > 0 {
+    let first = token.unsafe_get(0).to_int().unsafe_to_char()
+    if first == '"' {
+      return "Invalid string literal; expected \", but got '"
+    }
+    if first == 't' ||
+      first == 'f' ||
+      (
+        token.length() > 1 &&
+        first == 'n' &&
+        token.unsafe_get(1).to_int().unsafe_to_char() == 'u'
+      ) {
+      return "Invalid literal"
+    }
+    if first != '{' && first != '[' {
+      return "Invalid numeric literal"
+    }
+  }
+  match err {
+    InvalidNumericLiteral(_) | InvalidNumericLiteralAtEof(_) =>
+      if token.length() > 0 &&
+        (
+          token.unsafe_get(0).to_int().unsafe_to_char() == 't' ||
+          token.unsafe_get(0).to_int().unsafe_to_char() == 'f' ||
+          (
+            token.length() > 1 &&
+            token.unsafe_get(0).to_int().unsafe_to_char() == 'n' &&
+            token.unsafe_get(1).to_int().unsafe_to_char() == 'u'
+          )
+        ) {
+        "Invalid literal"
+      } else {
+        "Invalid numeric literal"
+      }
+    InvalidStringLiteral(_) | InvalidStringLiteralAtEof(_) =>
+      "Invalid string literal; expected \", but got '"
+    InvalidChar(_, c) => "Invalid character " + Repr(c).to_string()
+    InvalidEof => "Unexpected end of file"
+    DepthLimitExceeded => "Exceeds depth limit for parsing"
+  }
+}
+
+///|
+fn JsonReader::emit_value(
+  self : JsonReader,
+  value : Value,
+  path : Array[Value],
+  top_level~ : Bool,
+  line~ : Int32,
+) -> Unit {
+  if top_level {
+    if self.mode is Values {
+      self.pending.push((Value(value), line))
+    } else {
+      self.pending.push(
+        (Value(Value::array([Value::array(path), value])), line),
+      )
+    }
+  } else {
+    self.pending.push((Value(Value::array([Value::array(path), value])), line))
+  }
+}
+
+///|
+fn JsonReader::attach_value(
+  self : JsonReader,
+  value : Value,
+  value_path : Array[Value],
+  line~ : Int32 = 0,
+) -> Unit {
+  if self.levels.length() == 0 {
+    self.emit_value(value, [], top_level=true, line~)
+    return
+  }
+  let top = self.levels[self.levels.length() - 1]
+  match top.slot {
+    Index(_) => if self.mode is Values { top.values.push(value) }
+    ValueSlot(name) =>
+      if self.mode is Values {
+        top.keys.push(name)
+        top.values.push(value)
+      }
+    Key | Field(_) => {
+      self.error_at("Expected string key before ':'", self.current_path())
+      return
+    }
+  }
+  top.last_child_path = value_path
+  top.phase = 2
+  if !(self.mode is Values) {
+    self.emit_value(value, value_path, top_level=false, line~)
+  }
+}
+
+///|
+fn JsonReader::finish_scalar(self : JsonReader, value : Value) -> Unit {
+  if self.levels.length() == 0 {
+    let line = self.line_for_position(self.token_end)
+    self.emit_value(value, [], top_level=true, line~)
+    return
+  }
+  let top = self.levels[self.levels.length() - 1]
+  if !top.is_array && top.slot is Key {
+    match value {
+      String(name) => {
+        top.slot = Field(name)
+        top.phase = 1
+      }
+      _ => self.error_at("Object keys must be strings", self.current_path())
+    }
+    return
+  }
+  if top.phase == 2 {
+    self.error_at("Expected separator between values", self.current_path())
+    return
+  }
+  match top.slot {
+    Field(_) => {
+      self.error_at("':' not as part of an object", self.current_path())
+      return
+    }
+    _ => ()
+  }
+  let path = self.current_path()
+  let line = self.line_for_position(
+    skip_ascii_ws_offset(self.text, self.token_end),
+  )
+  self.attach_value(value, path, line~)
+}
+
+///|
+fn JsonReader::finish_atom(self : JsonReader, eof : Bool) -> Unit {
+  self.token_end = if eof { self.offset } else { self.offset - 1 }
+  let raw = self.token.to_string()
+  self.token = StringBuilder()
+  self.lex_state = LexNormal
+  self.finish_scalar(parse(raw)) catch {
+    err => {
+      let message = parse_error_message_for_token(raw, err)
+      let message = if eof { message + " at EOF" } else { message }
+      self.error_at(message, self.current_path())
+    }
+  }
+}
+
+///|
+fn JsonReader::handle_colon(self : JsonReader) -> Unit {
+  if self.levels.length() == 0 {
+    self.error_at("':' not as part of an object", [])
+    return
+  }
+  let top = self.levels[self.levels.length() - 1]
+  if top.is_array {
+    self.error_at("':' not as part of an object", self.current_path())
+    return
+  }
+  match top.slot {
+    Key => self.error_at("Expected string key before ':'", self.current_path())
+    Field(name) => {
+      top.slot = ValueSlot(name)
+      top.phase = 1
+    }
+    ValueSlot(_) =>
+      self.error_at("':' not as part of an object", self.current_path())
+    Index(_) => abort("unreachable")
+  }
+}
+
+///|
+fn JsonReader::handle_comma(self : JsonReader) -> Unit {
+  if self.levels.length() == 0 {
+    self.error_at("Expected value before ','", [])
+    return
+  }
+  let top = self.levels[self.levels.length() - 1]
+  if top.phase != 2 {
+    if top.is_array {
+      self.error_at("Expected another array element", self.current_path())
+    } else {
+      self.error_at("Expected another key-value pair", self.current_path())
+    }
+    return
+  }
+  top.slot = match top.slot {
+    Index(i) => Index(i + 1)
+    ValueSlot(_) | Field(_) | Key => Key
+  }
+  top.phase = 1
+}
+
+///|
+fn JsonReader::open_container(self : JsonReader, array : Bool) -> Unit {
+  if self.levels.length() >= self.max_depth {
+    self.error_at("Exceeds depth limit for parsing", self.current_path())
+    return
+  }
+  if self.levels.length() > 0 {
+    let top = self.levels[self.levels.length() - 1]
+    if top.phase == 2 {
+      self.error_at("Expected separator between values", self.current_path())
+      return
+    }
+    if !top.is_array {
+      match top.slot {
+        Key => {
+          self.error_at("Expected string key before ':'", self.current_path())
+          return
+        }
+        Field(_) => {
+          self.error_at("':' not as part of an object", self.current_path())
+          return
+        }
+        _ => ()
+      }
+    }
+  }
+  let path = self.current_path()
+  self.levels.push({
+    path,
+    is_array: array,
+    slot: if array {
+      Index(0)
+    } else {
+      Key
+    },
+    phase: 0,
+    last_child_path: path,
+    keys: [],
+    values: [],
+  })
+}
+
+///|
+fn JsonReader::pop_level(self : JsonReader) -> JsonReadLevel {
+  let level = self.levels.pop().unwrap()
+  if self.levels.length() > 0 {
+    let parent = self.levels[self.levels.length() - 1]
+    parent.last_child_path = level.path
+    parent.phase = 2
+  }
+  level
+}
+
+///|
+fn materialized_level(level : JsonReadLevel) -> Value {
+  if level.is_array {
+    Value::array(level.values)
+  } else {
+    let entries = []
+    for i in 0..<level.keys.length() {
+      entries.push((level.keys[i], level.values[i]))
+    }
+    Value::object_from_entries(entries)
+  }
+}
+
+///|
+fn JsonReader::close_container(self : JsonReader, array : Bool) -> Unit {
+  if self.levels.length() == 0 {
+    let message = if array { "Unmatched ']'" } else { "Unmatched '}'" }
+    self.error_at(message, [])
+    return
+  }
+  let top = self.levels[self.levels.length() - 1]
+  if top.is_array != array {
+    let message = if array {
+      "Unmatched ']' in the middle of an object"
+    } else {
+      "Unmatched '}' in the middle of an array"
+    }
+    self.error_at(message, self.current_path())
+    return
+  }
+  if top.phase == 1 {
+    if array {
+      self.error_at("Expected another array element", self.current_path())
+    } else {
+      self.error_at("Expected another key-value pair", self.current_path())
+    }
+    return
+  }
+  let empty = top.phase == 0
+  if empty {
+    let empty_value = if array {
+      Value::array([])
+    } else {
+      Value::object(Map([]))
+    }
+    if !(self.mode is Values) {
+      let line = self.line_for_position(self.offset - 1)
+      self.pending.push(
+        (Value(Value::array([Value::array(top.path), empty_value])), line),
+      )
+    }
+    let level = self.pop_level()
+    if self.mode is Values {
+      if self.levels.length() == 0 {
+        let line = self.line_for_position(self.offset)
+        self.emit_value(empty_value, [], top_level=true, line~)
+      } else {
+        self.attach_value(empty_value, level.path)
+      }
+    }
+    return
+  }
+  if !(self.mode is Values) {
+    let line = self.line_for_position(self.offset - 1)
+    self.pending.push(
+      (Value(Value::array([Value::array(top.last_child_path)])), line),
+    )
+    ignore(self.pop_level())
+    return
+  }
+  let value = materialized_level(top)
+  let level = self.pop_level()
+  if self.levels.length() == 0 {
+    let line = self.line_for_position(self.offset)
+    self.emit_value(value, [], top_level=true, line~)
+  } else {
+    self.attach_value(value, level.path)
+  }
+}
+
+///|
+fn JsonReader::process_normal_char(self : JsonReader, ch : Char) -> Unit {
+  if is_ascii_ws(ch) {
+    return
+  }
+  match ch {
+    '{' => self.open_container(false)
+    '[' => self.open_container(true)
+    '}' => self.close_container(false)
+    ']' => self.close_container(true)
+    ':' => self.handle_colon()
+    ',' => self.handle_comma()
+    '"' => {
+      self.lex_state = LexString
+      self.token = StringBuilder()
+      self.token.write_char('"')
+    }
+    _ => {
+      self.lex_state = LexBare
+      self.token = StringBuilder()
+      self.token.write_char(ch)
+    }
+  }
+}
+
+///|
+fn JsonReader::finish_input(self : JsonReader) -> Unit {
+  if self.lex_state is LexBare {
+    self.finish_atom(true)
+  } else if (match self.lex_state {
+      LexString | LexEscaped => true
+      _ => false
+    }) {
+    self.error_at("Unfinished string at EOF", self.current_path())
+  } else if self.levels.length() > 0 {
+    self.error_at("Unfinished JSON term at EOF", self.current_path())
+  }
+  if self.fatal is None {
+    self.done = true
+  }
+}
+
+///|
+pub fn JsonReader::next(self : JsonReader) -> JsonReadItem? {
+  if self.fatal is Some(message) {
+    self.fatal = None
+    return Some(Fatal(message))
+  }
+  if self.offset == 0 &&
+    self.text.length() > 0 &&
+    self.text.unsafe_get(0) == '\u{FEFF}' {
+    self.offset = 1
+  }
+  while self.pending_index >= self.pending.length() {
+    if self.pending.length() > 0 {
+      self.pending = []
+      self.pending_index = 0
+    }
+    if self.done {
+      if self.fatal is Some(message) {
+        self.fatal = None
+        return Some(Fatal(message))
+      }
+      return None
+    }
+    if self.offset >= self.text.length() {
+      if self.eof {
+        self.finish_input()
+        if self.pending.length() == 0 {
+          if self.fatal is Some(message) {
+            self.fatal = None
+            return Some(Fatal(message))
+          }
+          return None
+        }
+      } else {
+        return None
+      }
+    }
+    if self.offset >= self.text.length() {
+      continue
+    }
+    let ch = self.text.unsafe_get(self.offset).to_int().unsafe_to_char()
+    self.offset += 1
+    if ch == '\n' {
+      self.line += 1
+      self.col = 0
+    } else {
+      self.col += 1
+    }
+    if self.seq && ch == '\u{001E}' {
+      if self.levels.length() > 0 ||
+        (match self.lex_state {
+          LexBare | LexString | LexEscaped => true
+          _ => false
+        }) {
+        self.error_at("Truncated value", self.current_path())
+      }
+      self.reset_record()
+      continue
+    }
+    match self.lex_state {
+      LexSeekRecord => continue
+      LexSkipLine => {
+        if ch == '\n' {
+          self.lex_state = LexNormal
+        }
+        continue
+      }
+      LexString => {
+        self.token.write_char(ch)
+        if ch == '\\' {
+          self.lex_state = LexEscaped
+        } else if ch == '"' {
+          self.token_end = self.offset
+          let raw = self.token.to_string()
+          self.token = StringBuilder()
+          self.lex_state = LexNormal
+          self.finish_scalar(parse(raw)) catch {
+            err =>
+              self.error_at(
+                parse_error_message_for_token(raw, err),
+                self.current_path(),
+              )
+          }
+        }
+        continue
+      }
+      LexEscaped => {
+        self.token.write_char(ch)
+        self.lex_state = LexString
+        continue
+      }
+      LexBare =>
+        if is_reader_delimiter(ch) {
+          self.finish_atom(false)
+          if self.lex_state is LexNormal && self.fatal is None && !self.done {
+            self.process_normal_char(ch)
+          }
+        } else {
+          self.token.write_char(ch)
+        }
+      LexNormal => self.process_normal_char(ch)
+    }
+  }
+  if self.pending_index < self.pending.length() {
+    let item = self.pending[self.pending_index]
+    self.pending_index += 1
+    if self.pending_index >= self.pending.length() {
+      self.pending = []
+      self.pending_index = 0
+    }
+    self.last_line = item.1
+    return Some(item.0)
+  }
+  None
+}
+
+///|
+fn is_reader_delimiter(ch : Char) -> Bool {
+  is_ascii_ws(ch) ||
+  ch == '{' ||
+  ch == '}' ||
+  ch == '[' ||
+  ch == ']' ||
+  ch == ':' ||
+  ch == ',' ||
+  ch == '"'
+}

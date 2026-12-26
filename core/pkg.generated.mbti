@@ -7,6 +7,20 @@ import {
 }
 
 // Values
+pub const DEFAULT_MAX_CALL_DEPTH : Int32 = 64
+
+pub const MAX_FILTER_DEPTH : Int32 = 10000
+
+pub const MAX_PARSE_DEPTH : Int32 = 10000
+
+pub const MAX_PATH_DEPTH : Int32 = 10000
+
+pub const MAX_PRINT_DEPTH : Int32 = 10000
+
+pub const MAX_STREAM_PATH_DEPTH : Int32 = 65536
+
+pub const MAX_VALUE_DEPTH : Int32 = 10000
+
 pub fn clear_module_search_paths() -> Unit
 
 pub fn clear_module_sources() -> Unit
@@ -220,6 +234,25 @@ pub impl Show for Filter
 type JsonObject
 pub fn JsonObject::iter(Self) -> Array[(String, Value)]
 pub fn JsonObject::to_repr(Self) -> @debug.Repr
+
+pub(all) enum JsonReadItem {
+  Value(Value)
+  Warning(String)
+  Fatal(String)
+}
+
+pub(all) enum JsonReadMode {
+  Values
+  Events
+  Errors
+}
+
+type JsonReader
+pub fn JsonReader::feed(Self, StringView) -> Unit
+pub fn JsonReader::finish(Self) -> Unit
+pub fn JsonReader::last_line(Self) -> Int32
+pub fn JsonReader::new(mode~ : JsonReadMode, seq? : Bool, max_depth? : Int32) -> Self
+pub fn JsonReader::next(Self) -> JsonReadItem?
 
 #derive(@debug.Debug)
 pub struct LocalDateTime {

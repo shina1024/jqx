@@ -100,13 +100,17 @@ priv enum ContainsTask {
 }
 
 ///|
-fn contains_match(haystack : Value, needle : Value) -> Bool raise EvalError {
+fn contains_match(
+  haystack : Value,
+  needle : Value,
+  max_depth~ : Int32 = MAX_VALUE_DEPTH,
+) -> Bool raise EvalError {
   let pending : Array[ContainsTask] = [CheckContains(haystack, needle, 0)]
   let mut last_result = false
   while pending.length() > 0 {
     match pending.pop().unwrap() {
       CheckContains(haystack, needle, depth) => {
-        if depth > 10000 {
+        if depth > max_depth {
           raise TypeError("Containment check too deep")
         }
         match (haystack, needle) {
@@ -205,7 +209,11 @@ fn contains_match(haystack : Value, needle : Value) -> Bool raise EvalError {
 }
 
 ///|
-fn contains_checked(haystack : Value, needle : Value) -> Bool raise EvalError {
+fn contains_checked(
+  haystack : Value,
+  needle : Value,
+  max_depth~ : Int32 = MAX_VALUE_DEPTH,
+) -> Bool raise EvalError {
   match (haystack, needle) {
     (JTrue, JFalse) | (JFalse, JTrue) => contains_type_error(haystack, needle)
     (JNull, JNull)
@@ -214,7 +222,7 @@ fn contains_checked(haystack : Value, needle : Value) -> Bool raise EvalError {
     | (Number(_, _), Number(_, _))
     | (String(_), String(_))
     | (Array(_), Array(_))
-    | (Object(_), Object(_)) => contains_match(haystack, needle)
+    | (Object(_), Object(_)) => contains_match(haystack, needle, max_depth~)
     _ => contains_type_error(haystack, needle)
   }
 }
@@ -371,7 +379,15 @@ fn execute_compare(
           }
           out.push(Value::boolean(ok))
         }
-        _ => out.push(Value::boolean(compare_ok(op, compare_json(a, b))))
+        _ =>
+          out.push(
+            Value::boolean(
+              compare_ok(
+                op,
+                compare_json(a, b, max_depth=runtime.host.max_value_depth),
+              ),
+            ),
+          )
       }
     }
   }
@@ -490,7 +506,11 @@ fn execute_arith(
             for xv in x {
               let mut removed = false
               for yv in y {
-                if json_equal_checked(xv, yv) {
+                if json_equal_checked(
+                    xv,
+                    yv,
+                    max_depth=runtime.host.max_value_depth,
+                  ) {
                   removed = true
                   break
                 }
@@ -565,7 +585,7 @@ fn merge_objects_recursive(
   while pending.length() > 0 {
     match pending.pop().unwrap() {
       StartObjectMerge(left, right, depth) => {
-        if depth > 10000 {
+        if depth > MAX_VALUE_DEPTH {
           raise TypeError("Object merge too deep")
         }
         pending.push(

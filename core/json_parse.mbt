@@ -61,7 +61,7 @@ pub fn valid(input : StringView) -> Bool {
 ///|
 pub fn parse_json(
   input : StringView,
-  max_nesting_depth~ : Int32 = 10000,
+  max_nesting_depth~ : Int32 = MAX_PARSE_DEPTH,
 ) -> Json raise ParseError {
   Value::to_json(parse(strip_leading_bom(input), max_nesting_depth~))
 }
@@ -69,7 +69,7 @@ pub fn parse_json(
 ///|
 pub fn parse(
   input : StringView,
-  max_nesting_depth~ : Int32 = 10000,
+  max_nesting_depth~ : Int32 = MAX_PARSE_DEPTH,
 ) -> Value raise ParseError {
   let ctx = ParseContext::make(input, max_nesting_depth)
   let val = ctx.parse_value()
