@@ -725,6 +725,27 @@ test "run cli --seq combines with slurp, stream, and explicit input" {
 }
 
 ///|
+test "run cli --seq warns and resyncs after parse errors" {
+  let input = "\u{001E}1\n\u{001E}{bad}\n\u{001E}2\n"
+  let normal = run_cli(["jqx", "-c", "--seq", "."], input)
+  @debug.assert_eq(normal.stdout_lines, ["\u{001E}1", "\u{001E}2"])
+  @debug.assert_eq(normal.stderr_lines.length(), 1)
+  guard normal.stderr_lines[0].has_prefix("jqx: ignoring parse error: ") &&
+    normal.stderr_lines[0].contains("(need RS to resync)") else {
+    fail("expected seq parse warning")
+  }
+  @debug.assert_eq(normal.exit_code, None)
+  let slurped = run_cli(["jqx", "-c", "--seq", "-s", "."], input)
+  @debug.assert_eq(slurped.stdout_lines, ["\u{001E}[1,2]"])
+  @debug.assert_eq(slurped.stderr_lines.length(), 1)
+  @debug.assert_eq(slurped.exit_code, None)
+  let streamed = run_cli(["jqx", "-c", "--seq", "--stream", "."], input)
+  @debug.assert_eq(streamed.stdout_lines, ["\u{001E}[[],1]", "\u{001E}[[],2]"])
+  @debug.assert_eq(streamed.stderr_lines.length(), 1)
+  @debug.assert_eq(streamed.exit_code, None)
+}
+
+///|
 test "run cli direct input raw string parity case" {
   @debug.assert_eq(format_output(true, false, @lib.Value::string("bar")), "bar")
   let result = run_cli(["jqx", "-r", ".foo", "{\"foo\":\"bar\"}"], "")

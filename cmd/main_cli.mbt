@@ -214,8 +214,16 @@ fn execute_cli(
   let input_exit_code : Array[Int32?] = [None]
   let fatal_open_error : Array[String?] = [None]
   let fatal_open_error_reported = [false]
+  let had_error = [false]
   let feed = CliInputFeed::make(cfg, stdin_text)
   let input_origin = fn() { feed.input_origin() }
+  fn flush_warnings() {
+    for warning in feed.take_warnings() {
+      stderr_lines.push(
+        "jqx: ignoring parse error: " + warning + " (need RS to resync)",
+      )
+    }
+  }
   fn report_open_error(message : String) {
     stderr_lines.push(format_error_message(message))
     input_exit_code[0] = Some(2)
@@ -242,6 +250,7 @@ fn execute_cli(
       } noraise {
         value => Ok(value)
       }
+      flush_warnings()
       match next_result {
         Ok(value) =>
           match feed.open_error_message() {
@@ -270,6 +279,7 @@ fn execute_cli(
           ),
         )
         invalid_output = true
+        had_error[0] = true
         break
       }
       last_output[0] = Some(value)
@@ -289,6 +299,7 @@ fn execute_cli(
         stopped[0] = true
       }
       Some(err) => {
+        had_error[0] = true
         let message = @lib.eval_error_message(err)
         if fatal_open_error[0] is Some(open_message) && message == open_message {
           fatal_open_error_reported[0] = true
@@ -313,6 +324,7 @@ fn execute_cli(
       } noraise {
         value => Ok(value)
       }
+      flush_warnings()
       match next_result {
         Ok(None) =>
           match feed.open_error_message() {
@@ -330,6 +342,7 @@ fn execute_cli(
           }
         }
         Err(err) => {
+          had_error[0] = true
           for
             line in render_error_lines(
               err.to_string(),
@@ -349,7 +362,7 @@ fn execute_cli(
       let exit_code = match input_exit_code[0] {
         Some(code) => Some(code)
         None =>
-          if stderr_lines.length() > 0 {
+          if had_error[0] {
             Some(5)
           } else if cfg.exit_status {
             Some(compute_exit_status(last_output[0]))

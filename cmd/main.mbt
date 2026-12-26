@@ -27,6 +27,7 @@ priv struct CliInputFeed {
   mut last_filename : String?
   mut active_filename : String
   mut open_error : String?
+  mut warnings : Array[String]
 }
 
 ///|
@@ -72,6 +73,7 @@ fn CliInputFeed::make(cfg : CliArgs, stdin_text : String) -> CliInputFeed {
     last_filename: None,
     active_filename: "<stdin>",
     open_error: None,
+    warnings: [],
   }
 }
 
@@ -170,6 +172,13 @@ fn CliInputFeed::current_filename(self : CliInputFeed) -> String {
 ///|
 fn CliInputFeed::open_error_message(self : CliInputFeed) -> String? {
   self.open_error
+}
+
+///|
+fn CliInputFeed::take_warnings(self : CliInputFeed) -> Array[String] {
+  let out = self.warnings.copy()
+  self.warnings = []
+  out
 }
 
 ///|
@@ -273,7 +282,13 @@ fn CliInputFeed::next_current_value(
           self.pending_index = 0
           continue
         }
-        Err(err) => if explicit { raise err } else { continue }
+        Err(err) =>
+          if explicit {
+            raise err
+          } else {
+            self.warnings.push(err.to_string())
+            continue
+          }
       }
     }
     self.start = skip_ascii_ws_offset(self.text, self.start)
