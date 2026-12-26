@@ -308,8 +308,8 @@ fn compare_json(a : Value, b : Value) -> Int32 raise EvalError {
             if depth + 1 > 10000 {
               raise TypeError("Comparison too deep")
             }
-            let left_keys = x.lex_key_order
-            let right_keys = y.lex_key_order
+            let left_keys = object_keys_lex_sorted(x)
+            let right_keys = object_keys_lex_sorted(y)
             let key_count = if left_keys.length() < right_keys.length() {
               left_keys.length()
             } else {

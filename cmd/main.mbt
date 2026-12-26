@@ -1,42 +1,54 @@
 ///|
-fn parse_cli_inputs(
+fn for_each_cli_input(
   cfg : CliArgs,
   stdin_text : String,
-) -> Array[@lib.Value] raise @lib.ParseError {
+  on_value : (@lib.Value) -> Bool raise @lib.ParseError,
+) -> Unit raise @lib.ParseError {
   if cfg.no_input {
-    [@lib.Value::null()]
-  } else {
-    let text = match cfg.input {
-      Some(v) => v
-      None => stdin_text
-    }
-    if cfg.raw_input {
-      if cfg.slurp {
-        [@lib.Value::string(text)]
-      } else {
-        parse_raw_lines(text)
-      }
+    ignore(on_value(@lib.Value::null()))
+    return
+  }
+  let text = match cfg.input {
+    Some(v) => v
+    None => stdin_text
+  }
+  if cfg.raw_input {
+    if cfg.slurp {
+      ignore(on_value(@lib.Value::string(text)))
     } else {
-      parse_json_inputs(text, cfg.slurp)
+      for value in parse_raw_lines(text) {
+        if on_value(value) {
+          return
+        }
+      }
+    }
+  } else if cfg.slurp {
+    ignore(on_value(@lib.Value::array(parse_json_stream_values(text))))
+  } else {
+    let len = text.length()
+    let mut start = leading_bom_end(text)
+    while start < len {
+      start = skip_ascii_ws_offset(text, start)
+      if start >= len {
+        break
+      }
+      let end_ = parse_json_value_end(text, start)
+      let value = parse_json_piece(text, start, end_)
+      if on_value(value) {
+        return
+      }
+      start = end_
     }
   }
 }
 
 ///|
-fn parse_json_inputs(
-  text : String,
-  slurp : Bool,
-) -> Array[@lib.Value] raise @lib.ParseError {
-  if slurp {
-    [@lib.Value::array(parse_slurp_values(text))]
+fn leading_bom_end(text : String) -> Int32 {
+  if text.length() > 0 && text.unsafe_get(0) == '\u{FEFF}' {
+    1
   } else {
-    parse_json_stream_values(text)
+    0
   }
-}
-
-///|
-fn parse_slurp_values(text : String) -> Array[@lib.Value] raise @lib.ParseError {
-  parse_json_stream_values(text)
 }
 
 ///|
@@ -44,8 +56,8 @@ fn parse_json_stream_values(
   text : String,
 ) -> Array[@lib.Value] raise @lib.ParseError {
   let values = []
-  let mut start = 0
   let len = text.length()
+  let mut start = leading_bom_end(text)
   while start < len {
     start = skip_ascii_ws_offset(text, start)
     if start >= len {
@@ -63,7 +75,7 @@ fn skip_ascii_ws_offset(text : String, start : Int32) -> Int32 {
   let mut i = start
   while i < text.length() {
     let ch = text.unsafe_get(i).to_int().unsafe_to_char()
-    if is_ascii_ws(ch) || ch.to_int() == 0xFEFF {
+    if is_ascii_ws(ch) {
       i += 1
     } else {
       return i

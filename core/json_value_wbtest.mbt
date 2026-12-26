@@ -11,6 +11,20 @@ test "object_keys_in_order normalizes duplicates and missing keys" {
 }
 
 ///|
+test "JsonObject set preserves key order and lex sorting stays on demand" {
+  let obj = JsonObject::with_order(
+    { "b": Value::number(1.0), "a": Value::number(2.0) },
+    ["b", "a"],
+  )
+  let updated = obj.set("c", Value::number(3.0))
+  @debug.assert_eq(updated.keys(), ["b", "a", "c"])
+  @debug.assert_eq(object_keys_lex_sorted(updated), ["a", "b", "c"])
+  let replaced = updated.set("b", Value::number(9.0))
+  @debug.assert_eq(replaced.keys(), ["b", "a", "c"])
+  @debug.assert_eq(object_keys_lex_sorted(replaced), ["a", "b", "c"])
+}
+
+///|
 test "json_equal covers false branches" {
   guard !json_equal(
     Value::array([Value::number(1.0)]),

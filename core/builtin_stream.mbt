@@ -128,6 +128,62 @@ fn apply_fromstream_token(root : Value, token : Value) -> Value raise EvalError 
 }
 
 ///|
+priv enum ToStreamWork {
+  Visit(Value, Array[Value])
+  Close(Array[Value])
+}
+
+///|
+fn tostream_values(input : Value) -> Array[Value] {
+  let out = []
+  let stack : Array[ToStreamWork] = [ToStreamWork::Visit(input, [])]
+  while stack.length() > 0 {
+    match stack.pop().unwrap() {
+      ToStreamWork::Close(path) => out.push(Value::array([Value::array(path)]))
+      ToStreamWork::Visit(value, path) =>
+        match value {
+          Array(items) =>
+            if items.length() == 0 {
+              out.push(Value::array([Value::array(path), Value::array([])]))
+            } else {
+              let close_path = path.copy()
+              close_path.push(Value::number((items.length() - 1).to_double()))
+              stack.push(ToStreamWork::Close(close_path))
+              for i = items.length() - 1; i >= 0; i = i - 1 {
+                let child_path = path.copy()
+                child_path.push(Value::number(i.to_double()))
+                stack.push(ToStreamWork::Visit(items[i], child_path))
+              }
+            }
+          Object(obj) => {
+            let keys = obj.keys()
+            if keys.length() == 0 {
+              out.push(
+                Value::array([Value::array(path), Value::object(Map([]))]),
+              )
+            } else {
+              let close_path = path.copy()
+              close_path.push(Value::string(keys[keys.length() - 1]))
+              stack.push(ToStreamWork::Close(close_path))
+              for i = keys.length() - 1; i >= 0; i = i - 1 {
+                let child_path = path.copy()
+                child_path.push(Value::string(keys[i]))
+                match obj.get(keys[i]) {
+                  Some(child) =>
+                    stack.push(ToStreamWork::Visit(child, child_path))
+                  None => ()
+                }
+              }
+            }
+          }
+          _ => out.push(Value::array([Value::array(path), value]))
+        }
+    }
+  }
+  out
+}
+
+///|
 fn[T] raise_error_value(value : Value) -> T raise EvalError {
   raise Thrown(value)
 }
@@ -140,25 +196,7 @@ fn any_with_short_circuit(
   input : Value,
   env : Map[String, Value],
 ) -> Bool raise EvalError {
-  match source {
-    Comma(left, right) =>
-      if any_with_short_circuit(runtime, left, cond, input, env) {
-        true
-      } else {
-        any_with_short_circuit(runtime, right, cond, input, env)
-      }
-    _ => {
-      let values = execute_with_runtime(runtime, source, input, env)
-      for v in values {
-        for cond_out in execute_with_runtime(runtime, cond, v, env) {
-          if is_truthy(cond_out) {
-            return true
-          }
-        }
-      }
-      false
-    }
-  }
+  any_stream_bool(runtime, source, cond, input, env)
 }
 
 ///|
@@ -169,25 +207,7 @@ fn all_with_short_circuit(
   input : Value,
   env : Map[String, Value],
 ) -> Bool raise EvalError {
-  match source {
-    Comma(left, right) =>
-      if !all_with_short_circuit(runtime, left, cond, input, env) {
-        false
-      } else {
-        all_with_short_circuit(runtime, right, cond, input, env)
-      }
-    _ => {
-      let values = execute_with_runtime(runtime, source, input, env)
-      for v in values {
-        for cond_out in execute_with_runtime(runtime, cond, v, env) {
-          if !is_truthy(cond_out) {
-            return false
-          }
-        }
-      }
-      true
-    }
-  }
+  !all_stream_bool(runtime, source, cond, input, env)
 }
 
 ///|
@@ -197,12 +217,18 @@ fn filter_has_truthy_output(
   input : Value,
   env : Map[String, Value],
 ) -> Bool raise EvalError {
-  for value in execute_with_runtime(runtime, filter, input, env) {
-    if is_truthy(value) {
-      return true
-    }
-  }
-  false
+  let found = [false]
+  ignore(
+    eval_prefix_filter(runtime, filter, input, env, fn(value) {
+      if is_truthy(value) {
+        found[0] = true
+        true
+      } else {
+        false
+      }
+    }),
+  )
+  found[0]
 }
 
 ///|
@@ -543,26 +569,13 @@ fn dispatch_stream_builtin(
         }
         Some(out)
       } else if args.length() == 2 {
-        let indexes = execute_with_runtime(runtime, args[0], input, env)
-        let stream = args[1]
         let out = []
-        for index in indexes {
-          match call_parse_nth_index(index) {
-            Some(i) => {
-              let values = execute_prefix_with_runtime(
-                runtime,
-                stream,
-                input,
-                env,
-                i + 1,
-              )
-              if i < values.length() {
-                out.push(values[i])
-              }
-            }
-            None => ()
-          }
-        }
+        ignore(
+          eval_prefix_nth(runtime, args, input, env, fn(value) {
+            out.push(value)
+            false
+          }),
+        )
         Some(out)
       } else {
         raise UnknownFunction("nth")
@@ -628,23 +641,23 @@ fn dispatch_stream_builtin(
         raise UnknownFunction("repeat")
       } else {
         let out = []
-        let mut frontier = [input]
-        while frontier.length() > 0 {
-          let next = []
-          for value in frontier {
-            let produced = try
-              execute_with_runtime(runtime, args[0], value, env)
-            catch {
-              err => raise_with_prefix(out, err)
-            } noraise {
-              values => values
-            }
+        let mut keep_going = true
+        while keep_going {
+          let produced = try
+            execute_with_runtime(runtime, args[0], input, env)
+          catch {
+            err => raise_with_prefix(out, err)
+          } noraise {
+            values => values
+          }
+          if produced.length() == 0 {
+            // jq's repeat(empty) never terminates; stop instead of hanging.
+            keep_going = false
+          } else {
             for v in produced {
               out.push(v)
-              next.push(v)
             }
           }
-          frontier = next
         }
         Some(out)
       }

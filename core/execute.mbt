@@ -199,9 +199,10 @@ fn fromjson_fallback_token(s : String) -> Value? {
 
 ///|
 fn parse_fromjson_string(s : String) -> Value raise EvalError {
-  try parse(s) catch {
+  let cleaned = strip_leading_bom(s).to_owned()
+  try parse(cleaned) catch {
     err =>
-      match fromjson_fallback_token(s) {
+      match fromjson_fallback_token(cleaned) {
         Some(v) => v
         None =>
           raise TypeError(Show::to_string(err) + " (while parsing '" + s + "')")
@@ -885,8 +886,18 @@ fn execute_with_runtime(
           let base_order = partial.1
           for i in 0..<vals.length() {
             let v = vals[i]
-            let m = base_map.copy()
-            let order = base_order.copy()
+            // The last branch can reuse the consumed partial's map/order;
+            // earlier branches copy before the reuse mutates them.
+            let m = if i + 1 == vals.length() {
+              base_map
+            } else {
+              base_map.copy()
+            }
+            let order = if i + 1 == vals.length() {
+              base_order
+            } else {
+              base_order.copy()
+            }
             if !m.contains(key) {
               order.push(key)
             }
@@ -1027,53 +1038,4 @@ fn execute_with_runtime(
     }
     Empty => []
   }
-}
-
-///|
-fn execute_prefix_with_runtime(
-  runtime : RuntimeContext,
-  filter : Filter,
-  input : Value,
-  env : Map[String, Value],
-  max_count : Int32,
-) -> Array[Value] raise EvalError {
-  if max_count <= 0 {
-    return []
-  }
-
-  let out = []
-  fn collect(current : Filter, value : Value) -> Unit raise EvalError {
-    if out.length() >= max_count {
-      return
-    }
-    match current {
-      Comma(left, right) => {
-        collect(left, value)
-        if out.length() < max_count {
-          collect(right, value)
-        }
-      }
-      Pipe(left, right) => {
-        let left_values = execute_with_runtime(runtime, left, value, env)
-        for next in left_values {
-          if out.length() >= max_count {
-            break
-          }
-          collect(right, next)
-        }
-      }
-      _ => {
-        let values = execute_with_runtime(runtime, current, value, env)
-        for v in values {
-          if out.length() >= max_count {
-            break
-          }
-          out.push(v)
-        }
-      }
-    }
-  }
-
-  collect(filter, input)
-  out
 }

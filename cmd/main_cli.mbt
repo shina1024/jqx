@@ -78,11 +78,11 @@ fn execute_cli(
       exit_code: Some(3),
     }
   }
+  let last_output : Array[@lib.Value?] = [None]
+  let stderr_lines = []
+  let halted : Array[(Int32, String?)?] = [None]
   try {
-    let inputs = parse_cli_inputs(cfg, cli_stdin)
-    let mut last_output : @lib.Value? = None
-    let stderr_lines = []
-    for input in inputs {
+    for_each_cli_input(cfg, cli_stdin, fn(input) {
       let (values, failure) = try @lib.execute(compiled, input) catch {
         err => (@lib.eval_error_outputs(err), Some(err))
       } noraise {
@@ -99,11 +99,11 @@ fn execute_cli(
           invalid_output = true
           break
         }
-        last_output = Some(value)
+        last_output[0] = Some(value)
         emit(cfg, value)
       }
       if invalid_output {
-        continue
+        return false
       }
       match failure {
         Some(HaltSignal(code, message, _)) => {
@@ -112,30 +112,39 @@ fn execute_cli(
             String(s) => Some(s)
             _ => Some(message.to_json_string() + "\n")
           }
-          return { stderr_lines, halt_message, exit_code: Some(code), }
+          halted[0] = Some((code, halt_message))
+          true
         }
-        Some(err) =>
+        Some(err) => {
           for line in render_error_lines(@lib.eval_error_message(err)) {
             stderr_lines.push(line)
           }
-        None => ()
+          false
+        }
+        None => false
+      }
+    })
+    match halted[0] {
+      Some((code, halt_message)) =>
+        { stderr_lines, halt_message, exit_code: Some(code), }
+      None => {
+        let exit_code = if stderr_lines.length() > 0 {
+          Some(5)
+        } else if cfg.exit_status {
+          Some(compute_exit_status(last_output[0]))
+        } else {
+          None
+        }
+        { stderr_lines, halt_message: None, exit_code, }
       }
     }
-    let exit_code = if stderr_lines.length() > 0 {
-      Some(5)
-    } else if cfg.exit_status {
-      Some(compute_exit_status(last_output))
-    } else {
-      None
-    }
-    { stderr_lines, halt_message: None, exit_code, }
   } catch {
-    err =>
-      {
-        stderr_lines: render_error_lines(err.to_string()),
-        halt_message: None,
-        exit_code: Some(5),
+    err => {
+      for line in render_error_lines(err.to_string()) {
+        stderr_lines.push(line)
       }
+      { stderr_lines, halt_message: None, exit_code: Some(5), }
+    }
   }
 }
 

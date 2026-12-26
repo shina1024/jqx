@@ -40,9 +40,18 @@ priv enum ParseFrame {
 }
 
 ///|
+fn strip_leading_bom(input : StringView) -> StringView {
+  if input.length() > 0 && input.unsafe_get(0) == '\u{FEFF}' {
+    input.exact_view(start=1)
+  } else {
+    input
+  }
+}
+
+///|
 pub fn valid(input : StringView) -> Bool {
   try {
-    parse(input) |> ignore
+    parse(strip_leading_bom(input)) |> ignore
     true
   } catch {
     _ => return false
@@ -54,7 +63,7 @@ pub fn parse_json(
   input : StringView,
   max_nesting_depth~ : Int32 = 10000,
 ) -> Json raise ParseError {
-  Value::to_json(parse(input, max_nesting_depth~))
+  Value::to_json(parse(strip_leading_bom(input), max_nesting_depth~))
 }
 
 ///|

@@ -15,7 +15,6 @@ pub enum Value {
 struct JsonObject {
   map : Map[String, Value]
   key_order : Array[String]
-  lex_key_order : Array[String]
 }
 
 ///|
@@ -48,11 +47,7 @@ fn json_object_make(
   key_order : Array[String],
 ) -> JsonObject {
   let normalized_key_order = object_keys_in_order(map, key_order)
-  {
-    map,
-    key_order: normalized_key_order,
-    lex_key_order: sort_strings_lex(normalized_key_order),
-  }
+  { map, key_order: normalized_key_order, }
 }
 
 ///|
@@ -110,7 +105,7 @@ fn JsonObject::set(
     next_order.push(key)
   }
   next_map[key] = value
-  json_object_make(next_map, next_order)
+  { map: next_map, key_order: next_order, }
 }
 
 ///|
@@ -581,7 +576,7 @@ fn sort_strings_lex(input : Array[String]) -> Array[String] {
 
 ///|
 fn object_keys_lex_sorted(o : JsonObject) -> Array[String] {
-  o.lex_key_order.copy()
+  sort_strings_lex(o.key_order)
 }
 
 ///|

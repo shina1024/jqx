@@ -10,12 +10,15 @@ using @core {
   clear_module_sources,
   compile,
   execute,
+  execute_for_cli,
   parse,
+  parse_json,
   register_module_source,
   run_compiled_json_text,
   run_compiled_values,
   run_json_text,
   run_values,
+  valid,
 }
 
 ///|

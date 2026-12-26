@@ -12,7 +12,7 @@ pub fn run_compiled_values(
   input : StringView,
   max_nesting_depth~ : Int32 = 10000,
 ) -> Array[Value] raise RunError {
-  let parsed = parse(input, max_nesting_depth~) catch {
+  let parsed = parse(strip_leading_bom(input), max_nesting_depth~) catch {
     err => raise Parse(err)
   }
   execute(filter, parsed) catch {

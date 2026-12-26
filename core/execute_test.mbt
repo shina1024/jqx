@@ -4268,3 +4268,15 @@ test "execute shared run lanes preserve ordering and repr-sensitive outputs" {
   @debug.assert_eq(values[1].to_json_string(), "9007199254740993")
   @debug.assert_eq(values[2].to_json_string(), "1E+309")
 }
+
+///|
+test "execute fromjson accepts leading BOM" {
+  @debug.assert_eq(
+    must_execute(compile("fromjson"), Value::string("\u{FEFF}1")),
+    [Value::number(1.0)],
+  )
+  @debug.assert_eq(
+    must_execute(compile("fromjson"), Value::string("\u{FEFF}{\"a\":1}")),
+    [Value::object({ "a": Value::number(1.0) })],
+  )
+}

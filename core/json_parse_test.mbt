@@ -9,6 +9,23 @@ test "parse primitives" {
 }
 
 ///|
+test "leading BOM is accepted by valid and parse_json" {
+  guard (try parse("\u{FEFF}1") catch {
+    _ => true
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected strict parse to reject a leading BOM")
+  }
+  @debug.assert_eq(valid("\u{FEFF}1"), true)
+  let parsed = parse_json("\u{FEFF}1") catch {
+    err => fail("parse_json failed: " + err.to_string())
+  }
+  @debug.assert_eq(parsed.stringify(), "1")
+  @debug.assert_eq(valid("\u{FEFF}"), false)
+}
+
+///|
 test "parse numbers and arrays" {
   let json = parse("[1, -2, 3.5, 1e2]") catch {
     err => fail("parse failed: " + err.to_string())

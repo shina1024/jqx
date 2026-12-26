@@ -2,6 +2,19 @@
 // Source under test: cmd/main.mbt, cmd/main_cli.mbt
 
 ///|
+fn parse_cli_inputs(
+  cfg : CliArgs,
+  stdin_text : String,
+) -> Array[@lib.Value] raise @lib.ParseError {
+  let out = []
+  for_each_cli_input(cfg, stdin_text, fn(value) {
+    out.push(value)
+    false
+  })
+  out
+}
+
+///|
 test "compute exit status" {
   @debug.assert_eq(compute_exit_status(None), 4)
   @debug.assert_eq(compute_exit_status(Some(@lib.Value::null())), 1)
@@ -528,6 +541,50 @@ test "run cli runtime error parity corpus case" {
     result.stderr_lines[0].contains("cannot be parsed as a number") else {
     fail("expected partial output on stdout and runtime error on stderr")
   }
+}
+
+///|
+test "run cli accepts leading BOM and rejects mid-stream BOM" {
+  let leading = run_cli(["jqx", "."], "\u{FEFF}1")
+  @debug.assert_eq(leading.stdout_lines, ["1"])
+  @debug.assert_eq(leading.stderr_lines, [])
+  @debug.assert_eq(leading.exit_code, None)
+  let mid = run_cli(["jqx", "."], "1\n\u{FEFF}2")
+  @debug.assert_eq(mid.stdout_lines, ["1"])
+  @debug.assert_eq(mid.exit_code, Some(5))
+  guard mid.stderr_lines.length() == 1 &&
+    mid.stderr_lines[0].contains("Invalid character") else {
+    fail("expected mid-stream BOM parse error")
+  }
+}
+
+///|
+test "run cli emits earlier inputs before a later parse error" {
+  let result = run_cli(["jqx", "."], "1\n{")
+  @debug.assert_eq(result.stdout_lines, ["1"])
+  @debug.assert_eq(result.stderr_lines, ["jqx: error: Unexpected end of file"])
+  @debug.assert_eq(result.exit_code, Some(5))
+}
+
+///|
+test "run cli keeps earlier runtime errors when a later input fails to parse" {
+  let result = run_cli(
+    ["jqx", "if . == 0 then error(\"e\") else . end"],
+    "0\n{",
+  )
+  @debug.assert_eq(result.stdout_lines, [])
+  @debug.assert_eq(result.stderr_lines, [
+    "jqx: error: e", "jqx: error: Unexpected end of file",
+  ])
+  @debug.assert_eq(result.exit_code, Some(5))
+}
+
+///|
+test "run cli halt stops before parsing later input" {
+  let result = run_cli(["jqx", "halt"], "1\n{")
+  @debug.assert_eq(result.stdout_lines, [])
+  @debug.assert_eq(result.stderr_lines, [])
+  @debug.assert_eq(result.exit_code, Some(0))
 }
 
 ///|

@@ -36,6 +36,18 @@ test "core run helpers centralize value and text lanes" {
 }
 
 ///|
+test "core run helpers accept leading BOM" {
+  @debug.assert_eq(must_run_json_text(".", "\u{FEFF}{\"a\":1}"), ["{\"a\":1}"])
+  let compiled = compile(".") catch {
+    err => fail("compile failed: " + err.to_string())
+  }
+  let values = run_compiled_values(compiled, "\u{FEFF}2") catch {
+    err => fail("run_compiled_values failed: " + err.to_string())
+  }
+  @debug.assert_eq(values, [Value::number(2.0)])
+}
+
+///|
 test "run_json_text follows jq 1.8.2 print depth beyond old limit" {
   let beyond_old_limit = nested_json_array_text(257, "0")
   let within_limit = run_json_text(".", beyond_old_limit) catch {

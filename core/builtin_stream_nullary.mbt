@@ -71,7 +71,7 @@ fn dispatch_nullary_stream_builtin(
         _ => [input]
       }
     "paths" => collect_paths(runtime, input, [], None, Map([]))
-    "tostream" => [Value::array([Value::array([]), input])]
+    "tostream" => tostream_values(input)
     "recurse" => {
       let out = []
       append_recurse_values(input, out)
