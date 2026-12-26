@@ -6,11 +6,17 @@ fn parse_cli_inputs(
   cfg : CliArgs,
   stdin_text : String,
 ) -> Array[@lib.Value] raise @lib.ParseError {
+  if cfg.no_input {
+    return [@lib.Value::null()]
+  }
   let out = []
-  for_each_cli_input(cfg, stdin_text, fn(value) {
-    out.push(value)
-    false
-  })
+  let feed = CliInputFeed::make(cfg, stdin_text)
+  while true {
+    match feed.next_value() {
+      Some(value) => out.push(value)
+      None => break
+    }
+  }
   out
 }
 
@@ -33,6 +39,8 @@ test "parse cli inputs json basic" {
     no_input: false,
     exit_status: false,
     slurp: false,
+    stream: false,
+    seq: false,
     module_search_paths: [],
     filter: ".",
     input: Some("{\"a\":1}"),
@@ -53,6 +61,8 @@ test "parse cli inputs direct input overrides stdin" {
     no_input: false,
     exit_status: false,
     slurp: false,
+    stream: false,
+    seq: false,
     module_search_paths: [],
     filter: ".",
     input: Some("{\"a\":2}"),
@@ -73,6 +83,8 @@ test "parse cli inputs json stream accepts leading bom" {
     no_input: false,
     exit_status: false,
     slurp: false,
+    stream: false,
+    seq: false,
     module_search_paths: [],
     filter: ".",
     input: None,
@@ -91,6 +103,8 @@ test "parse cli inputs json stream ndjson" {
     no_input: false,
     exit_status: false,
     slurp: false,
+    stream: false,
+    seq: false,
     module_search_paths: [],
     filter: ".",
     input: None,
@@ -113,6 +127,8 @@ test "parse cli inputs json stream whitespace separated" {
     no_input: false,
     exit_status: false,
     slurp: false,
+    stream: false,
+    seq: false,
     module_search_paths: [],
     filter: ".",
     input: None,
@@ -131,6 +147,8 @@ test "parse cli inputs json stream adjacent structured values" {
     no_input: false,
     exit_status: false,
     slurp: false,
+    stream: false,
+    seq: false,
     module_search_paths: [],
     filter: ".",
     input: None,
@@ -153,6 +171,8 @@ test "parse cli inputs json stream invalid scalar adjacency" {
     no_input: false,
     exit_status: false,
     slurp: false,
+    stream: false,
+    seq: false,
     module_search_paths: [],
     filter: ".",
     input: None,
@@ -176,6 +196,8 @@ test "parse cli inputs json empty stdin" {
     no_input: false,
     exit_status: false,
     slurp: false,
+    stream: false,
+    seq: false,
     module_search_paths: [],
     filter: ".",
     input: None,
@@ -194,6 +216,8 @@ test "parse cli inputs json slurp single" {
     no_input: false,
     exit_status: false,
     slurp: true,
+    stream: false,
+    seq: false,
     module_search_paths: [],
     filter: ".",
     input: Some("{\"a\":1}"),
@@ -214,6 +238,8 @@ test "parse cli inputs json slurp ndjson" {
     no_input: false,
     exit_status: false,
     slurp: true,
+    stream: false,
+    seq: false,
     module_search_paths: [],
     filter: ".",
     input: None,
@@ -238,6 +264,8 @@ test "parse cli inputs json slurp whitespace separated" {
     no_input: false,
     exit_status: false,
     slurp: true,
+    stream: false,
+    seq: false,
     module_search_paths: [],
     filter: ".",
     input: None,
@@ -258,6 +286,8 @@ test "parse cli inputs json slurp empty" {
     no_input: false,
     exit_status: false,
     slurp: true,
+    stream: false,
+    seq: false,
     module_search_paths: [],
     filter: ".",
     input: None,
@@ -276,6 +306,8 @@ test "parse cli inputs no-input with slurp" {
     no_input: true,
     exit_status: false,
     slurp: true,
+    stream: false,
+    seq: false,
     module_search_paths: [],
     filter: ".",
     input: None,
@@ -294,6 +326,8 @@ test "parse cli inputs raw lines" {
     no_input: false,
     exit_status: false,
     slurp: false,
+    stream: false,
+    seq: false,
     module_search_paths: [],
     filter: ".",
     input: None,
@@ -312,6 +346,8 @@ test "parse cli inputs raw lines keep empty records" {
     no_input: false,
     exit_status: false,
     slurp: false,
+    stream: false,
+    seq: false,
     module_search_paths: [],
     filter: ".",
     input: None,
@@ -334,6 +370,8 @@ test "parse cli inputs raw lines trim crlf" {
     no_input: false,
     exit_status: false,
     slurp: false,
+    stream: false,
+    seq: false,
     module_search_paths: [],
     filter: ".",
     input: None,
@@ -352,6 +390,8 @@ test "parse cli inputs raw slurp" {
     no_input: false,
     exit_status: false,
     slurp: true,
+    stream: false,
+    seq: false,
     module_search_paths: [],
     filter: ".",
     input: None,
@@ -370,6 +410,8 @@ test "parse cli inputs raw direct input slurp" {
     no_input: false,
     exit_status: false,
     slurp: true,
+    stream: false,
+    seq: false,
     module_search_paths: [],
     filter: ".",
     input: Some("a\nb\n"),
@@ -388,6 +430,8 @@ test "parse cli inputs raw no-input takes precedence" {
     no_input: true,
     exit_status: false,
     slurp: true,
+    stream: false,
+    seq: false,
     module_search_paths: [],
     filter: ".",
     input: None,
@@ -458,6 +502,164 @@ test "run cli executes stdin input" {
   @debug.assert_eq(result.stdout_lines, ["1"])
   @debug.assert_eq(result.stderr_lines, [])
   @debug.assert_eq(exit_code_matches(result.exit_code, None), true)
+}
+
+///|
+test "run cli supports input and inputs through one pull cursor" {
+  let single = run_cli(["jqx", "-n", "input"], "1\n2\n")
+  @debug.assert_eq(single.stdout_lines, ["1"])
+  @debug.assert_eq(single.stderr_lines, [])
+  @debug.assert_eq(exit_code_matches(single.exit_code, None), true)
+  let all = run_cli(["jqx", "-n", "inputs"], "1\n2\n3\n")
+  @debug.assert_eq(all.stdout_lines, ["1", "2", "3"])
+  @debug.assert_eq(all.stderr_lines, [])
+  let bounded = run_cli(
+    ["jqx", "-c", "-n", "limit(2; inputs), input"],
+    "1\n2\n3\n",
+  )
+  @debug.assert_eq(bounded.stdout_lines, ["1", "2", "3"])
+  @debug.assert_eq(bounded.stderr_lines, [])
+  let shared = run_cli(["jqx", "-c", ". as $x | input"], "1\n2\n3\n")
+  @debug.assert_eq(shared.stdout_lines, ["2"])
+  @debug.assert_eq(shared.stderr_lines, ["jqx: error: break"])
+  @debug.assert_eq(shared.exit_code, Some(5))
+}
+
+///|
+test "run cli input follows raw input and slurp modes" {
+  let raw = run_cli(["jqx", "-R", "-c", "-n", "inputs"], "a\nb\n")
+  @debug.assert_eq(raw.stdout_lines, ["\"a\"", "\"b\""])
+  @debug.assert_eq(raw.stderr_lines, [])
+  let slurped = run_cli(["jqx", "-c", "-s", "-n", "input"], "1\n2\n")
+  @debug.assert_eq(slurped.stdout_lines, ["[1,2]"])
+  @debug.assert_eq(slurped.stderr_lines, [])
+}
+
+///|
+test "run cli input reports eof and catchable parse errors" {
+  let eof = run_cli(["jqx", "-n", "try input catch ."], "")
+  @debug.assert_eq(eof.stdout_lines, ["\"break\""])
+  @debug.assert_eq(eof.stderr_lines, [])
+  let empty = run_cli(["jqx", "-n", "inputs"], "")
+  @debug.assert_eq(empty.stdout_lines, [])
+  @debug.assert_eq(empty.stderr_lines, [])
+  let bad = run_cli(["jqx", "-n", "try input catch ."], "{bad}")
+  @debug.assert_eq(bad.stderr_lines, [])
+  guard bad.stdout_lines.length() == 1 &&
+    bad.stdout_lines[0].contains("Invalid character") else {
+    fail("expected caught parse error message")
+  }
+  let partial = run_cli(["jqx", "-n", "inputs"], "1\n{bad}\n")
+  @debug.assert_eq(partial.stdout_lines, ["1"])
+  @debug.assert_eq(partial.exit_code, Some(5))
+  guard partial.stderr_lines.length() == 1 &&
+    partial.stderr_lines[0].contains("Invalid character") else {
+    fail("expected partial inputs output before parse error")
+  }
+  let caught_inputs = run_cli(
+    ["jqx", "-c", "-n", "try inputs catch ."],
+    "1\n{bad}\n",
+  )
+  @debug.assert_eq(caught_inputs.stderr_lines, [])
+  @debug.assert_eq(caught_inputs.stdout_lines.length(), 2)
+  @debug.assert_eq(caught_inputs.stdout_lines[0], "1")
+  guard caught_inputs.stdout_lines[1].contains("Invalid character") else {
+    fail("expected caught inputs parse error after prefix output")
+  }
+}
+
+///|
+test "run cli --stream feeds events through the shared input cursor" {
+  let direct = run_cli(["jqx", "-c", "--stream", "."], "{\"a\":[1,2]}")
+  @debug.assert_eq(direct.stdout_lines, [
+    "[[\"a\",0],1]", "[[\"a\",1],2]", "[[\"a\",1]]", "[[\"a\"]]",
+  ])
+  @debug.assert_eq(direct.stderr_lines, [])
+  let pulled = run_cli(
+    ["jqx", "-c", "-n", "--stream", "inputs"],
+    "{\"a\":[1,2]}",
+  )
+  @debug.assert_eq(pulled.stdout_lines, direct.stdout_lines)
+  @debug.assert_eq(pulled.stderr_lines, [])
+  let slurped = run_cli(["jqx", "-c", "-s", "--stream", "."], "{\"a\":1}")
+  @debug.assert_eq(slurped.stdout_lines, ["[[[\"a\"],1],[[\"a\"]]]"])
+  @debug.assert_eq(slurped.stderr_lines, [])
+  let raw = run_cli(["jqx", "-R", "-c", "--stream", "."], "a\nb\n")
+  @debug.assert_eq(raw.stdout_lines, ["\"a\"", "\"b\""])
+  @debug.assert_eq(raw.stderr_lines, [])
+}
+
+///|
+test "parse cli inputs seq records and skip invalid records" {
+  let cfg = {
+    raw: false,
+    raw_zero: false,
+    compact: false,
+    raw_input: false,
+    no_input: false,
+    exit_status: false,
+    slurp: false,
+    stream: false,
+    seq: true,
+    module_search_paths: [],
+    filter: ".",
+    input: None,
+  }
+  let parsed = parse_cli_inputs(
+    cfg, "\u{001E}1\n\u{001E}{\"a\":2}\n\u{001E}{bad}\n\u{001E}3\n",
+  )
+  @debug.assert_eq(parsed, [
+    @lib.Value::number(1.0),
+    @lib.Value::object({ "a": @lib.Value::number(2.0) }),
+    @lib.Value::number(3.0),
+  ])
+}
+
+///|
+test "run cli --seq frames JSON output and leaves raw strings unframed" {
+  let json = run_cli(["jqx", "-c", "--seq", "."], "\u{001E}1\n\u{001E}\"a\"\n")
+  @debug.assert_eq(json.stdout_lines, ["\u{001E}1", "\u{001E}\"a\""])
+  @debug.assert_eq(json.stderr_lines, [])
+  let raw = run_cli(
+    ["jqx", "-c", "--seq", "-r", "."],
+    "\u{001E}\"a\"\n\u{001E}1\n",
+  )
+  @debug.assert_eq(raw.stdout_lines, ["a", "\u{001E}1"])
+  @debug.assert_eq(raw.stderr_lines, [])
+}
+
+///|
+test "run cli --seq combines with slurp, stream, and explicit input" {
+  let slurped = run_cli(
+    ["jqx", "-c", "--seq", "-s", "."],
+    "\u{001E}1\n\u{001E}2\n",
+  )
+  @debug.assert_eq(slurped.stdout_lines, ["\u{001E}[1,2]"])
+  @debug.assert_eq(slurped.stderr_lines, [])
+  let streamed = run_cli(
+    ["jqx", "-c", "--seq", "--stream", "."],
+    "\u{001E}{\"a\":1}\n",
+  )
+  @debug.assert_eq(streamed.stdout_lines, [
+    "\u{001E}[[\"a\"],1]", "\u{001E}[[\"a\"]]",
+  ])
+  @debug.assert_eq(streamed.stderr_lines, [])
+  let pulled = run_cli(
+    ["jqx", "-c", "--seq", "-n", "inputs"],
+    "\u{001E}1\n\u{001E}2\n",
+  )
+  @debug.assert_eq(pulled.stdout_lines, ["\u{001E}1", "\u{001E}2"])
+  @debug.assert_eq(pulled.stderr_lines, [])
+  let caught = run_cli(
+    ["jqx", "-c", "--seq", "-n", "try input catch ."],
+    "\u{001E}{bad}\n",
+  )
+  @debug.assert_eq(caught.stderr_lines, [])
+  guard caught.stdout_lines.length() == 1 &&
+    caught.stdout_lines[0].has_prefix("\u{001E}") &&
+    caught.stdout_lines[0].contains("Invalid") else {
+    fail("expected framed caught parse error")
+  }
 }
 
 ///|
@@ -622,8 +824,22 @@ test "parse json value end handles escaped quotes" {
 
 ///|
 test "parse raw lines handles empty and no-trailing-newline" {
-  @debug.assert_eq(parse_raw_lines(""), [])
-  @debug.assert_eq(parse_raw_lines("last"), [@lib.Value::string("last")])
+  let cfg = {
+    raw: false,
+    raw_zero: false,
+    compact: false,
+    raw_input: true,
+    no_input: false,
+    exit_status: false,
+    slurp: false,
+    stream: false,
+    seq: false,
+    module_search_paths: [],
+    filter: ".",
+    input: None,
+  }
+  @debug.assert_eq(parse_cli_inputs(cfg, ""), [])
+  @debug.assert_eq(parse_cli_inputs(cfg, "last"), [@lib.Value::string("last")])
 }
 
 ///|
@@ -636,11 +852,18 @@ test "render error lines skips empties and falls back on blank input" {
 
 ///|
 test "cli reads stdin only for parsed stdin input" {
-  @debug.assert_eq(cli_reads_stdin(["jqx"]), true)
-  @debug.assert_eq(cli_reads_stdin(["jqx", "."]), true)
-  @debug.assert_eq(cli_reads_stdin(["jqx", ".", "1"]), false)
-  @debug.assert_eq(cli_reads_stdin(["jqx", "-n", "."]), false)
-  @debug.assert_eq(cli_reads_stdin(["jqx", "-L"]), false)
+  @debug.assert_eq(cli_needs_stdin(["jqx"]), true)
+  @debug.assert_eq(cli_needs_stdin(["jqx", "."]), true)
+  @debug.assert_eq(cli_needs_stdin(["jqx", ".", "1"]), false)
+  @debug.assert_eq(cli_needs_stdin(["jqx", "-n", "."]), false)
+  @debug.assert_eq(cli_needs_stdin(["jqx", "-n", "inputs"]), true)
+  @debug.assert_eq(cli_needs_stdin(["jqx", "-n", "def input: 1; input"]), false)
+  @debug.assert_eq(
+    cli_needs_stdin(["jqx", "-n", "def f(input): first(input); f(3)"]),
+    false,
+  )
+  @debug.assert_eq(cli_needs_stdin(["jqx", "-n", "def f: input; f"]), true)
+  @debug.assert_eq(cli_needs_stdin(["jqx", "-L"]), false)
 }
 
 ///|
@@ -653,6 +876,8 @@ test "configure module search paths accepts explicit paths" {
     no_input: false,
     exit_status: false,
     slurp: false,
+    stream: false,
+    seq: false,
     module_search_paths: ["third_party/jq-tests/tests/modules"],
     filter: ".",
     input: None,

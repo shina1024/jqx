@@ -23,6 +23,8 @@ pub fn execute_for_cli(Filter, Value) -> (Array[Value], String?)
 
 pub fn execute_json(Filter, @json.Json) -> Array[@json.Json] raise EvalError
 
+pub fn execute_with_input(Filter, Value, () -> Result[Value?, String]) -> Array[Value] raise EvalError
+
 pub fn parse(StringView, max_nesting_depth? : Int32) -> Value raise ParseError
 
 pub fn parse_json(StringView, max_nesting_depth? : Int32) -> @json.Json raise ParseError
@@ -40,6 +42,8 @@ pub fn run_json_text(StringView, StringView, max_nesting_depth? : Int32) -> Arra
 pub fn run_values(StringView, StringView, max_nesting_depth? : Int32) -> Array[Value] raise RunError
 
 pub fn set_module_search_paths(Array[String]) -> Unit
+
+pub fn tostream(Value) -> Array[Value]
 
 pub fn valid(StringView) -> Bool
 

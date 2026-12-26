@@ -3,11 +3,22 @@
 
 ///|
 test "object_keys_in_order normalizes duplicates and missing keys" {
-  let single = { "a": Value::number(1.0) }
-  @debug.assert_eq(object_keys_in_order(single, []), ["a"])
+  let single : Map[String, Value] = { "a": Value::number(1.0) }
+  @debug.assert_eq(
+    object_keys_in_order(@immut_hashmap.HashMap::from_iter(single.iter()), []),
+    ["a"],
+  )
 
-  let pair = { "a": Value::number(1.0), "b": Value::number(2.0) }
-  @debug.assert_eq(object_keys_in_order(pair, ["b", "missing", "b"]), ["b", "a"])
+  let pair : Map[String, Value] = {
+    "a": Value::number(1.0),
+    "b": Value::number(2.0),
+  }
+  @debug.assert_eq(
+    object_keys_in_order(@immut_hashmap.HashMap::from_iter(pair.iter()), [
+      "b", "missing", "b",
+    ]),
+    ["b", "a"],
+  )
 }
 
 ///|

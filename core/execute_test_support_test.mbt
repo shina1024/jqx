@@ -11,6 +11,7 @@ using @core {
   compile,
   execute,
   execute_for_cli,
+  execute_with_input,
   parse,
   parse_json,
   register_module_source,

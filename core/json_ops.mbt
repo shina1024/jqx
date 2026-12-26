@@ -570,7 +570,7 @@ fn merge_objects_recursive(
         }
         pending.push(
           ProcessObjectMerge({
-            merged: left.to_map().copy(),
+            merged: left.to_map(),
             merged_order: left.keys(),
             entries: right.iter(),
             index: 0,
@@ -655,7 +655,7 @@ fn json_add_pair(a : Value, b : Value) -> Value raise EvalError {
       Value::array(merged)
     }
     (Object(x), Object(y)) => {
-      let merged = x.to_map().copy()
+      let merged = x.to_map()
       let merged_order = x.keys()
       for kv in y.iter() {
         if !merged.contains(kv.0) {

@@ -13,13 +13,13 @@ pub enum Value {
 ///|
 #derive(Debug)
 struct JsonObject {
-  map : Map[String, Value]
+  map : @immut_hashmap.HashMap[String, Value]
   key_order : Array[String]
 }
 
 ///|
 fn object_keys_in_order(
-  map : Map[String, Value],
+  map : @immut_hashmap.HashMap[String, Value],
   key_order : Array[String],
 ) -> Array[String] {
   let out = []
@@ -43,7 +43,7 @@ fn object_keys_in_order(
 
 ///|
 fn json_object_make(
-  map : Map[String, Value],
+  map : @immut_hashmap.HashMap[String, Value],
   key_order : Array[String],
 ) -> JsonObject {
   let normalized_key_order = object_keys_in_order(map, key_order)
@@ -52,7 +52,10 @@ fn json_object_make(
 
 ///|
 fn JsonObject::from_map(map : Map[String, Value]) -> JsonObject {
-  json_object_make(map, Array::from_iter(map.keys()))
+  json_object_make(
+    @immut_hashmap.HashMap::from_iter(map.iter()),
+    Array::from_iter(map.keys()),
+  )
 }
 
 ///|
@@ -60,7 +63,7 @@ fn JsonObject::with_order(
   map : Map[String, Value],
   key_order : Array[String],
 ) -> JsonObject {
-  json_object_make(map, key_order)
+  json_object_make(@immut_hashmap.HashMap::from_iter(map.iter()), key_order)
 }
 
 ///|
@@ -90,7 +93,7 @@ pub fn JsonObject::iter(self : JsonObject) -> Array[(String, Value)] {
 
 ///|
 fn JsonObject::to_map(self : JsonObject) -> Map[String, Value] {
-  self.map
+  Map::from_iter(self.map.iter())
 }
 
 ///|
@@ -99,13 +102,15 @@ fn JsonObject::set(
   key : String,
   value : Value,
 ) -> JsonObject {
-  let next_map = self.map.copy()
-  let next_order = self.key_order.copy()
-  if !next_map.contains(key) {
+  let existed = self.map.contains(key)
+  let next_map = self.map.insert(key, value)
+  if existed {
+    { map: next_map, key_order: self.key_order, }
+  } else {
+    let next_order = self.key_order.copy()
     next_order.push(key)
+    { map: next_map, key_order: next_order, }
   }
-  next_map[key] = value
-  { map: next_map, key_order: next_order, }
 }
 
 ///|

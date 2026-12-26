@@ -128,6 +128,29 @@ fn eval_prefix_filter(
 }
 
 ///|
+fn prefix_builtin_is_overridden(
+  runtime : RuntimeContext,
+  name : String,
+) -> Bool {
+  find_runtime_filter_closure(runtime.current_filter_closures, name) is Some(_) ||
+  find_runtime_definition(runtime.current_definitions, name, 0) is Some(_)
+}
+
+///|
+fn prefix_call_is_overridden(
+  runtime : RuntimeContext,
+  name : String,
+  arity : Int32,
+) -> Bool {
+  (
+    arity == 0 &&
+    find_runtime_filter_closure(runtime.current_filter_closures, name)
+    is Some(_)
+  ) ||
+  find_runtime_definition(runtime.current_definitions, name, arity) is Some(_)
+}
+
+///|
 fn eval_prefix_stages(
   runtime : RuntimeContext,
   stages : Array[Filter],
@@ -465,71 +488,119 @@ fn eval_prefix_stages(
       eval_prefix_filter(runtime, body, input, env, next)
     }
     Builtin(name) =>
-      if name == "recurse" {
+      if prefix_builtin_is_overridden(runtime, name) {
+        prefix_continue_executed(runtime, stage, input, env, stages, at, emit)
+      } else if name == "recurse" {
         eval_prefix_recurse(runtime, Filter::iter_opt(), None, input, env, next)
+      } else if name == "input" {
+        eval_prefix_input(runtime, next)
+      } else if name == "inputs" {
+        eval_prefix_inputs(runtime, next)
       } else {
         prefix_continue_executed(runtime, stage, input, env, stages, at, emit)
       }
     Call(name, args) =>
-      match name {
-        "range" if args.length() >= 1 && args.length() <= 3 =>
-          eval_prefix_range(runtime, args, input, env, next)
-        "repeat" if args.length() == 1 =>
-          eval_prefix_repeat(runtime, args[0], input, env, next)
-        "while" if args.length() == 2 =>
-          eval_prefix_while(runtime, args[0], args[1], input, env, next)
-        "until" if args.length() == 2 =>
-          eval_prefix_until(runtime, args[0], args[1], input, env, next)
-        "recurse" if args.length() <= 2 => {
-          let next_filter = if args.length() >= 1 {
-            args[0]
-          } else {
-            Filter::iter_opt()
+      if prefix_call_is_overridden(runtime, name, args.length()) {
+        prefix_continue_executed(runtime, stage, input, env, stages, at, emit)
+      } else {
+        match name {
+          "input" if args.length() == 0 => eval_prefix_input(runtime, next)
+          "inputs" if args.length() == 0 => eval_prefix_inputs(runtime, next)
+          "range" if args.length() >= 1 && args.length() <= 3 =>
+            eval_prefix_range(runtime, args, input, env, next)
+          "repeat" if args.length() == 1 =>
+            eval_prefix_repeat(runtime, args[0], input, env, next)
+          "while" if args.length() == 2 =>
+            eval_prefix_while(runtime, args[0], args[1], input, env, next)
+          "until" if args.length() == 2 =>
+            eval_prefix_until(runtime, args[0], args[1], input, env, next)
+          "recurse" if args.length() <= 2 => {
+            let next_filter = if args.length() >= 1 {
+              args[0]
+            } else {
+              Filter::iter_opt()
+            }
+            let cond_filter = if args.length() == 2 {
+              Some(args[1])
+            } else {
+              None
+            }
+            eval_prefix_recurse(
+              runtime, next_filter, cond_filter, input, env, next,
+            )
           }
-          let cond_filter = if args.length() == 2 {
-            Some(args[1])
-          } else {
-            None
+          "first" if args.length() == 1 =>
+            eval_prefix_bounded_stream(
+              runtime,
+              args[0],
+              input,
+              env,
+              Some(1),
+              next,
+            )
+          "limit" if args.length() == 2 =>
+            eval_prefix_limit(runtime, args, input, env, next)
+          "nth" if args.length() == 2 =>
+            eval_prefix_nth(runtime, args, input, env, next)
+          "isempty" if args.length() == 1 => {
+            let seen = [false]
+            ignore(
+              eval_prefix_filter(runtime, args[0], input, env, fn(_) {
+                seen[0] = true
+                true
+              }),
+            )
+            next(Value::boolean(!seen[0]))
           }
-          eval_prefix_recurse(
-            runtime, next_filter, cond_filter, input, env, next,
-          )
+          "any" if args.length() == 2 => {
+            let found = any_stream_bool(runtime, args[0], args[1], input, env)
+            next(Value::boolean(found))
+          }
+          "all" if args.length() == 2 => {
+            let failed = all_stream_bool(runtime, args[0], args[1], input, env)
+            next(Value::boolean(!failed))
+          }
+          _ =>
+            prefix_continue_executed(
+              runtime, stage, input, env, stages, at, emit,
+            )
         }
-        "first" if args.length() == 1 =>
-          eval_prefix_bounded_stream(
-            runtime,
-            args[0],
-            input,
-            env,
-            Some(1),
-            next,
-          )
-        "limit" if args.length() == 2 =>
-          eval_prefix_limit(runtime, args, input, env, next)
-        "nth" if args.length() == 2 =>
-          eval_prefix_nth(runtime, args, input, env, next)
-        "isempty" if args.length() == 1 => {
-          let seen = [false]
-          ignore(
-            eval_prefix_filter(runtime, args[0], input, env, fn(_) {
-              seen[0] = true
-              true
-            }),
-          )
-          next(Value::boolean(!seen[0]))
-        }
-        "any" if args.length() == 2 => {
-          let found = any_stream_bool(runtime, args[0], args[1], input, env)
-          next(Value::boolean(found))
-        }
-        "all" if args.length() == 2 => {
-          let failed = all_stream_bool(runtime, args[0], args[1], input, env)
-          next(Value::boolean(!failed))
-        }
-        _ =>
-          prefix_continue_executed(runtime, stage, input, env, stages, at, emit)
       }
     _ => prefix_continue_executed(runtime, stage, input, env, stages, at, emit)
+  }
+}
+
+///|
+fn eval_prefix_input(
+  runtime : RuntimeContext,
+  next : (Value) -> Bool raise EvalError,
+) -> Bool raise EvalError {
+  match runtime.input_next {
+    Some(read) =>
+      match read() {
+        Some(value) => next(value)
+        None => raise TypeError("break")
+      }
+    None => raise TypeError("break")
+  }
+}
+
+///|
+fn eval_prefix_inputs(
+  runtime : RuntimeContext,
+  next : (Value) -> Bool raise EvalError,
+) -> Bool raise EvalError {
+  match runtime.input_next {
+    Some(read) => {
+      while true {
+        match read() {
+          Some(value) => if next(value) { return true }
+          None => return false
+        }
+      }
+      false
+    }
+    None => false
   }
 }
 

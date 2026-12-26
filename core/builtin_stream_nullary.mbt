@@ -23,7 +23,35 @@ fn dispatch_nullary_stream_builtin(
     "halt" => raise HaltSignal(0, Value::null(), [])
     "halt_error" => raise HaltSignal(5, input, [])
     "debug" => [input, Value::array([Value::string("DEBUG:"), input])]
-    "input" => raise TypeError("break")
+    "input" =>
+      match runtime.input_next {
+        Some(next) =>
+          match next() {
+            Some(value) => [value]
+            None => raise TypeError("break")
+          }
+        None => raise TypeError("break")
+      }
+    "inputs" =>
+      match runtime.input_next {
+        Some(next) => {
+          let out = []
+          while true {
+            let next_result : Result[Value?, EvalError] = try next() catch {
+              err => Err(err)
+            } noraise {
+              value => Ok(value)
+            }
+            match next_result {
+              Ok(Some(value)) => out.push(value)
+              Ok(None) => break
+              Err(err) => raise_with_prefix(out, err)
+            }
+          }
+          out
+        }
+        None => []
+      }
     "type" => [Value::string(json_type_name(input))]
     "values" =>
       match input {
@@ -71,7 +99,7 @@ fn dispatch_nullary_stream_builtin(
         _ => [input]
       }
     "paths" => collect_paths(runtime, input, [], None, Map([]))
-    "tostream" => tostream_values(input)
+    "tostream" => tostream(input)
     "recurse" => {
       let out = []
       append_recurse_values(input, out)

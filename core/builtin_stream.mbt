@@ -134,7 +134,7 @@ priv enum ToStreamWork {
 }
 
 ///|
-fn tostream_values(input : Value) -> Array[Value] {
+pub fn tostream(input : Value) -> Array[Value] {
   let out = []
   let stack : Array[ToStreamWork] = [ToStreamWork::Visit(input, [])]
   while stack.length() > 0 {
@@ -255,27 +255,14 @@ fn append_while_outputs(
   env : Map[String, Value],
   out : Array[Value],
 ) -> Unit raise EvalError {
-  let stack : Array[LoopWork] = [WhileEvaluate(value)]
-  while stack.length() > 0 {
-    match stack.pop() {
-      None => ()
-      Some(WhileEvaluate(current)) => {
-        let cond_outputs = execute_with_runtime(runtime, cond, current, env)
-        for i = cond_outputs.length() - 1; i >= 0; i = i - 1 {
-          if is_truthy(cond_outputs[i]) {
-            stack.push(WhileEmit(current))
-          }
-        }
-      }
-      Some(WhileEmit(current)) => {
-        out.push(current)
-        let next_values = execute_with_runtime(runtime, update, current, env)
-        for i = next_values.length() - 1; i >= 0; i = i - 1 {
-          stack.push(WhileEvaluate(next_values[i]))
-        }
-      }
-      Some(UntilEvaluate(_)) | Some(UntilOutcome(_, _)) => ()
-    }
+  let emit : (Value) -> Bool raise EvalError = fn(value) {
+    out.push(value)
+    false
+  }
+  try ignore(eval_prefix_while(runtime, cond, update, value, env, emit)) catch {
+    err => raise_with_prefix(out, err)
+  } noraise {
+    _ => ()
   }
 }
 
@@ -288,25 +275,14 @@ fn append_until_outputs(
   env : Map[String, Value],
   out : Array[Value],
 ) -> Unit raise EvalError {
-  let stack : Array[LoopWork] = [UntilEvaluate(value)]
-  while stack.length() > 0 {
-    match stack.pop() {
-      None => ()
-      Some(UntilEvaluate(current)) => {
-        let cond_outputs = execute_with_runtime(runtime, cond, current, env)
-        for i = cond_outputs.length() - 1; i >= 0; i = i - 1 {
-          stack.push(UntilOutcome(current, is_truthy(cond_outputs[i])))
-        }
-      }
-      Some(UntilOutcome(current, true)) => out.push(current)
-      Some(UntilOutcome(current, false)) => {
-        let next_values = execute_with_runtime(runtime, update, current, env)
-        for i = next_values.length() - 1; i >= 0; i = i - 1 {
-          stack.push(UntilEvaluate(next_values[i]))
-        }
-      }
-      Some(WhileEvaluate(_)) | Some(WhileEmit(_)) => ()
-    }
+  let emit : (Value) -> Bool raise EvalError = fn(value) {
+    out.push(value)
+    false
+  }
+  try ignore(eval_prefix_until(runtime, cond, update, value, env, emit)) catch {
+    err => raise_with_prefix(out, err)
+  } noraise {
+    _ => ()
   }
 }
 
@@ -319,15 +295,18 @@ fn append_recurse_outputs(
   env : Map[String, Value],
   out : Array[Value],
 ) -> Unit raise EvalError {
-  out.push(value)
-  for next in execute_with_runtime(runtime, next_filter, value, env) {
-    let should_descend = match cond_filter {
-      None => true
-      Some(cond) => filter_has_truthy_output(runtime, cond, next, env)
-    }
-    if should_descend {
-      append_recurse_outputs(runtime, next, next_filter, cond_filter, env, out)
-    }
+  let emit : (Value) -> Bool raise EvalError = fn(value) {
+    out.push(value)
+    false
+  }
+  try
+    ignore(
+      eval_prefix_recurse(runtime, next_filter, cond_filter, value, env, emit),
+    )
+  catch {
+    err => raise_with_prefix(out, err)
+  } noraise {
+    _ => ()
   }
 }
 

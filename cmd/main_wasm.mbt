@@ -1,12 +1,16 @@
 ///|
 fn main {
   let args = read_cli_args()
-  let stdin_text = if cli_reads_stdin(args) { read_stdin_all() } else { "" }
+  let stdin_text = if cli_needs_stdin(args) { read_stdin_all() } else { "" }
   let result = execute_cli(args, stdin_text, fn(cfg, value) {
     let buf = StringBuilder()
-    write_output(cfg.raw, cfg.compact, value, fn(chunk) {
-      buf.write_string(chunk)
-    })
+    write_output(
+      cfg.raw,
+      cfg.compact,
+      value,
+      fn(chunk) { buf.write_string(chunk) },
+      seq=cfg.seq,
+    )
     println(buf.to_string())
   })
   for line in result.stderr_lines {

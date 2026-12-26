@@ -77,6 +77,26 @@ test "parse args -s" {
 }
 
 ///|
+test "parse args --stream" {
+  let args = ["jqx", "--stream", "-c", "."]
+  let parsed = parse_cli_args(args)
+  guard parsed is Ok(cfg) else { fail("expected Ok") }
+  @debug.assert_eq(cfg.stream, true)
+  @debug.assert_eq(cfg.compact, true)
+  @debug.assert_eq(cfg.filter, ".")
+}
+
+///|
+test "parse args --seq" {
+  let args = ["jqx", "--seq", "-c", "."]
+  let parsed = parse_cli_args(args)
+  guard parsed is Ok(cfg) else { fail("expected Ok") }
+  @debug.assert_eq(cfg.seq, true)
+  @debug.assert_eq(cfg.compact, true)
+  @debug.assert_eq(cfg.filter, ".")
+}
+
+///|
 test "parse args -s with -n" {
   let args = ["jqx", "-s", "-n", "."]
   let parsed = parse_cli_args(args)

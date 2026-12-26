@@ -78,6 +78,30 @@ test "prefix consumers preserve partial output before errors" {
 }
 
 ///|
+test "full stream builtins preserve partial output before errors" {
+  let (while_values, while_message) = execute_for_cli(
+    compile("while(. < 3; . + 1 | if . == 2 then error(\"e\") else . end)"),
+    Value::number(0.0),
+  )
+  @debug.assert_eq(while_values, [Value::number(0.0), Value::number(1.0)])
+  @debug.assert_eq(while_message, Some("e"))
+  let (until_values, until_message) = execute_for_cli(
+    compile("until(. >= 3; . + 1 | if . == 2 then error(\"e\") else . end)"),
+    Value::number(0.0),
+  )
+  @debug.assert_eq(until_values, [])
+  @debug.assert_eq(until_message, Some("e"))
+  let (recurse_values, recurse_message) = execute_for_cli(
+    compile(
+      "recurse(if . < 3 then . + 1 | if . == 2 then error(\"e\") else . end else empty end)",
+    ),
+    Value::number(0.0),
+  )
+  @debug.assert_eq(recurse_values, [Value::number(0.0), Value::number(1.0)])
+  @debug.assert_eq(recurse_message, Some("e"))
+}
+
+///|
 test "prefix try and catch do not catch downstream errors" {
   guard (try
     execute(
@@ -203,5 +227,26 @@ test "prefix label breaks and stops stream" {
       Value::null(),
     ),
     [Value::number(2.0)],
+  )
+}
+
+///|
+test "prefix builtin dispatch respects user definitions and parameters" {
+  let null_json = Value::null()
+  @debug.assert_eq(
+    must_execute(compile("def input: 1; first(input)"), null_json),
+    [Value::number(1.0)],
+  )
+  @debug.assert_eq(
+    must_execute(compile("def inputs: 2; first(inputs)"), null_json),
+    [Value::number(2.0)],
+  )
+  @debug.assert_eq(
+    must_execute(compile("def range($x): 99; first(range(1))"), null_json),
+    [Value::number(99.0)],
+  )
+  @debug.assert_eq(
+    must_execute(compile("def f(input): first(input); f(3)"), null_json),
+    [Value::number(3.0)],
   )
 }

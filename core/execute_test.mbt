@@ -1022,6 +1022,92 @@ test "execute io-control minimal compatibility" {
   }) else {
     fail("expected input EOF break error")
   }
+  @debug.assert_eq(must_execute(compile("inputs"), must_parse("null")), [])
+}
+
+///|
+test "execute_with_input supports input and inputs" {
+  let values = [Value::number(1.0), Value::number(2.0), Value::number(3.0)]
+  let index = [0]
+  let next = fn() -> Result[Value?, String] {
+    if index[0] >= values.length() {
+      Ok(None)
+    } else {
+      let value = values[index[0]]
+      index[0] += 1
+      Ok(Some(value))
+    }
+  }
+  let out = execute_with_input(compile("inputs"), Value::null(), next) catch {
+    err => fail("execute_with_input failed: " + err.to_string())
+  }
+  @debug.assert_eq(out, values)
+}
+
+///|
+test "execute_with_input shares cursor with outer iteration" {
+  let values = [Value::number(1.0), Value::number(2.0), Value::number(3.0)]
+  let index = [0]
+  let next = fn() -> Result[Value?, String] {
+    if index[0] >= values.length() {
+      Ok(None)
+    } else {
+      let value = values[index[0]]
+      index[0] += 1
+      Ok(Some(value))
+    }
+  }
+  let out = execute_with_input(
+    compile("limit(2; inputs), input"),
+    Value::null(),
+    next,
+  ) catch {
+    err => fail("execute_with_input failed: " + err.to_string())
+  }
+  @debug.assert_eq(out, values)
+}
+
+///|
+test "execute_with_input turns source errors into catchable runtime errors" {
+  let out = execute_with_input(compile("try input catch ."), Value::null(), fn() {
+    Err("bad input")
+  }) catch {
+    err => fail("execute_with_input failed: " + err.to_string())
+  }
+  @debug.assert_eq(out, [Value::string("bad input")])
+  let eof = execute_with_input(compile("try input catch ."), Value::null(), fn() {
+    Ok(None)
+  }) catch {
+    err => fail("execute_with_input failed: " + err.to_string())
+  }
+  @debug.assert_eq(eof, [Value::string("break")])
+}
+
+///|
+test "execute_with_input preserves inputs prefix before source errors" {
+  let values = [Value::number(1.0), Value::number(2.0)]
+  let caught_index = [0]
+  let caught_next = fn() -> Result[Value?, String] {
+    if caught_index[0] >= values.length() {
+      Err("bad input")
+    } else {
+      let value = values[caught_index[0]]
+      caught_index[0] += 1
+      Ok(Some(value))
+    }
+  }
+  let caught = execute_with_input(
+    compile("try inputs catch ."),
+    Value::null(),
+    caught_next,
+  ) catch {
+    err => fail("execute_with_input failed: " + err.to_string())
+  }
+  @debug.assert_eq(caught, [
+    Value::number(1.0),
+    Value::number(2.0),
+    Value::string("bad input"),
+  ])
 }
 
 ///|

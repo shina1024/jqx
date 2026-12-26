@@ -29,9 +29,122 @@ fn render_error_lines(msg : String) -> Array[String] {
 }
 
 ///|
-fn cli_reads_stdin(args : Array[String]) -> Bool {
+fn filter_reads_input(filter : @lib.Filter) -> Bool {
+  let stack : Array[(@lib.Filter, Map[String, Bool])] = [(filter, Map([]))]
+  while stack.length() > 0 {
+    let (current, shadowed) = stack.pop().unwrap()
+    match current {
+      Builtin(name) =>
+        if (name == "input" || name == "inputs") && !shadowed.contains(name) {
+          return true
+        }
+      Call(name, args) => {
+        if (name == "input" || name == "inputs") &&
+          args.length() == 0 &&
+          !shadowed.contains(name) {
+          return true
+        }
+        for arg in args {
+          stack.push((arg, shadowed))
+        }
+      }
+      Scope(defs, body) => {
+        let local_shadowed = shadowed.copy()
+        for def_ in defs {
+          if def_.1.length() == 0 {
+            local_shadowed[def_.0] = true
+          }
+        }
+        for def_ in defs {
+          let def_shadowed = local_shadowed.copy()
+          for param in def_.1 {
+            def_shadowed[param] = true
+          }
+          stack.push((def_.2, def_shadowed))
+        }
+        stack.push((body, local_shadowed))
+      }
+      Pipe(left, right)
+      | Comma(left, right)
+      | Eq(left, right)
+      | Neq(left, right)
+      | Lt(left, right)
+      | Lte(left, right)
+      | Gt(left, right)
+      | Gte(left, right)
+      | And(left, right)
+      | Or(left, right)
+      | Add(left, right)
+      | Sub(left, right)
+      | Mul(left, right)
+      | Div(left, right)
+      | Mod(left, right)
+      | Fallback(left, right) => {
+        stack.push((left, shadowed))
+        stack.push((right, shadowed))
+      }
+      As(value, _, body) => {
+        stack.push((value, shadowed))
+        stack.push((body, shadowed))
+      }
+      Label(_, body) | Not(body) | Try(body) => stack.push((body, shadowed))
+      TryCatch(inner, handler) => {
+        stack.push((inner, shadowed))
+        stack.push((handler, shadowed))
+      }
+      Reduce(source, _, init, update) => {
+        stack.push((source, shadowed))
+        stack.push((init, shadowed))
+        stack.push((update, shadowed))
+      }
+      Foreach(source, _, init, update, extract) => {
+        stack.push((source, shadowed))
+        stack.push((init, shadowed))
+        stack.push((update, shadowed))
+        stack.push((extract, shadowed))
+      }
+      IfElse(cond, then_branch, else_branch) => {
+        stack.push((cond, shadowed))
+        stack.push((then_branch, shadowed))
+        stack.push((else_branch, shadowed))
+      }
+      Array(items) =>
+        for item in items {
+          stack.push((item, shadowed))
+        }
+      Object(items) =>
+        for kv in items {
+          stack.push((kv.1, shadowed))
+        }
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
+fn filter_text_reads_input(filter : String) -> Bool {
+  try {
+    let compiled = @lib.compile(filter)
+    filter_reads_input(compiled)
+  } catch {
+    _ => false
+  } noraise {
+    result => result
+  }
+}
+
+///|
+fn cli_needs_stdin(args : Array[String]) -> Bool {
   match parse_cli_args(args) {
-    Ok(cfg) => !cfg.no_input && cfg.input is None
+    Ok(cfg) =>
+      if cfg.input is Some(_) {
+        false
+      } else if !cfg.no_input {
+        true
+      } else {
+        filter_text_reads_input(cfg.filter)
+      }
     Err(_) => false
   }
 }
@@ -60,11 +173,6 @@ fn execute_cli(
       exit_code: Some(2),
     }
   }
-  let cli_stdin = if cfg.no_input || cfg.input is Some(_) {
-    ""
-  } else {
-    stdin_text
-  }
   configure_module_search_paths(cfg)
   let compiled_result = try @lib.compile(cfg.filter) catch {
     err => Err(err.to_string())
@@ -81,69 +189,98 @@ fn execute_cli(
   let last_output : Array[@lib.Value?] = [None]
   let stderr_lines = []
   let halted : Array[(Int32, String?)?] = [None]
-  try {
-    for_each_cli_input(cfg, cli_stdin, fn(input) {
-      let (values, failure) = try @lib.execute(compiled, input) catch {
-        err => (@lib.eval_error_outputs(err), Some(err))
+  let stopped = [false]
+  let feed = CliInputFeed::make(cfg, stdin_text)
+  fn run_one(input : @lib.Value) {
+    let next_input = fn() -> Result[@lib.Value?, String] {
+      let next_result : Result[@lib.Value?, @lib.ParseError] = try
+        feed.next_value(explicit=true)
+      catch {
+        err => Err(err)
       } noraise {
-        values => (values, None)
+        value => Ok(value)
       }
-      let mut invalid_output = false
-      for value in values {
-        if cfg.raw_zero && value is String(s) && s.contains("\u0000") {
-          stderr_lines.push(
-            format_error_message(
-              "Cannot dump a string containing NUL with --raw-output0 option",
-            ),
-          )
-          invalid_output = true
-          break
-        }
-        last_output[0] = Some(value)
-        emit(cfg, value)
-      }
-      if invalid_output {
-        return false
-      }
-      match failure {
-        Some(HaltSignal(code, message, _)) => {
-          let halt_message = match message {
-            JNull => None
-            String(s) => Some(s)
-            _ => Some(message.to_json_string() + "\n")
-          }
-          halted[0] = Some((code, halt_message))
-          true
-        }
-        Some(err) => {
-          for line in render_error_lines(@lib.eval_error_message(err)) {
-            stderr_lines.push(line)
-          }
-          false
-        }
-        None => false
-      }
-    })
-    match halted[0] {
-      Some((code, halt_message)) =>
-        { stderr_lines, halt_message, exit_code: Some(code), }
-      None => {
-        let exit_code = if stderr_lines.length() > 0 {
-          Some(5)
-        } else if cfg.exit_status {
-          Some(compute_exit_status(last_output[0]))
-        } else {
-          None
-        }
-        { stderr_lines, halt_message: None, exit_code, }
+      match next_result {
+        Ok(value) => Ok(value)
+        Err(err) => Err(err.to_string())
       }
     }
-  } catch {
-    err => {
-      for line in render_error_lines(err.to_string()) {
-        stderr_lines.push(line)
+    let (values, failure) = try
+      @lib.execute_with_input(compiled, input, next_input)
+    catch {
+      err => (@lib.eval_error_outputs(err), Some(err))
+    } noraise {
+      values => (values, None)
+    }
+    let mut invalid_output = false
+    for value in values {
+      if cfg.raw_zero && value is String(s) && s.contains("\u0000") {
+        stderr_lines.push(
+          format_error_message(
+            "Cannot dump a string containing NUL with --raw-output0 option",
+          ),
+        )
+        invalid_output = true
+        break
       }
-      { stderr_lines, halt_message: None, exit_code: Some(5), }
+      last_output[0] = Some(value)
+      emit(cfg, value)
+    }
+    if invalid_output {
+      return
+    }
+    match failure {
+      Some(HaltSignal(code, message, _)) => {
+        let halt_message = match message {
+          JNull => None
+          String(s) => Some(s)
+          _ => Some(message.to_json_string() + "\n")
+        }
+        halted[0] = Some((code, halt_message))
+        stopped[0] = true
+      }
+      Some(err) =>
+        for line in render_error_lines(@lib.eval_error_message(err)) {
+          stderr_lines.push(line)
+        }
+      None => ()
+    }
+  }
+  if cfg.no_input {
+    run_one(@lib.Value::null())
+  } else {
+    while !stopped[0] {
+      let next_result : Result[@lib.Value?, @lib.ParseError] = try
+        feed.next_value()
+      catch {
+        err => Err(err)
+      } noraise {
+        value => Ok(value)
+      }
+      match next_result {
+        Ok(None) => break
+        Ok(Some(input)) => run_one(input)
+        Err(err) => {
+          for line in render_error_lines(err.to_string()) {
+            stderr_lines.push(line)
+          }
+          break
+        }
+      }
+    }
+  }
+  match halted[0] {
+    Some((code, halt_message)) =>
+      { stderr_lines, halt_message, exit_code: Some(code), }
+    None => {
+      let exit_code = if stderr_lines.length() > 0 {
+        Some(5)
+      } else if cfg.exit_status {
+        Some(compute_exit_status(last_output[0]))
+      } else {
+        None
+      }
+      { stderr_lines, halt_message: None, exit_code, }
     }
   }
 }
