@@ -37,7 +37,12 @@ Use the `jqx` executable once it is available from GitHub Releases:
 # stdin input
 echo '{"foo": 1}' | jqx ".foo"
 
-# direct input argument
+# file operands
+jqx ".foo" data.json
+jqx -c "." first.json second.json
+jqx -c "." -
+
+# direct input argument (single non-file operand)
 jqx ".foo" '{"foo": 1}'
 ```
 

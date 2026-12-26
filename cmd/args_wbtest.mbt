@@ -2,12 +2,16 @@
 // Source under test: cmd/args.mbt
 
 ///|
-fn cfg_input_matches(cfg : CliArgs, expected : String?) -> Bool {
-  match (cfg.input, expected) {
-    (None, None) => true
-    (Some(actual), Some(expected)) => actual == expected
-    _ => false
+fn cfg_inputs_match(cfg : CliArgs, expected : Array[String]) -> Bool {
+  if cfg.inputs.length() != expected.length() {
+    return false
   }
+  for i in 0..<expected.length() {
+    if cfg.inputs[i] != expected[i] {
+      return false
+    }
+  }
+  true
 }
 
 ///|
@@ -21,7 +25,7 @@ test "parse args -n" {
   @debug.assert_eq(cfg.slurp, false)
   @debug.assert_eq(cfg.module_search_paths, [])
   @debug.assert_eq(cfg.filter, ".")
-  @debug.assert_eq(cfg_input_matches(cfg, None), true)
+  @debug.assert_eq(cfg_inputs_match(cfg, []), true)
 }
 
 ///|
@@ -35,7 +39,7 @@ test "parse args input" {
   @debug.assert_eq(cfg.slurp, false)
   @debug.assert_eq(cfg.module_search_paths, [])
   @debug.assert_eq(cfg.filter, ".foo")
-  @debug.assert_eq(cfg_input_matches(cfg, Some("{\"foo\":1}")), true)
+  @debug.assert_eq(cfg_inputs_match(cfg, ["{\"foo\":1}"]), true)
 }
 
 ///|
@@ -48,7 +52,7 @@ test "parse args -e" {
   @debug.assert_eq(cfg.no_input, false)
   @debug.assert_eq(cfg.slurp, false)
   @debug.assert_eq(cfg.filter, ".foo")
-  @debug.assert_eq(cfg_input_matches(cfg, Some("{\"foo\":1}")), true)
+  @debug.assert_eq(cfg_inputs_match(cfg, ["{\"foo\":1}"]), true)
 }
 
 ///|
@@ -61,7 +65,7 @@ test "parse args -e with -n" {
   @debug.assert_eq(cfg.no_input, true)
   @debug.assert_eq(cfg.slurp, false)
   @debug.assert_eq(cfg.filter, ".")
-  @debug.assert_eq(cfg_input_matches(cfg, None), true)
+  @debug.assert_eq(cfg_inputs_match(cfg, []), true)
 }
 
 ///|
@@ -73,7 +77,7 @@ test "parse args -s" {
   @debug.assert_eq(cfg.raw_input, false)
   @debug.assert_eq(cfg.no_input, false)
   @debug.assert_eq(cfg.filter, ".")
-  @debug.assert_eq(cfg_input_matches(cfg, Some("1")), true)
+  @debug.assert_eq(cfg_inputs_match(cfg, ["1"]), true)
 }
 
 ///|
@@ -105,7 +109,7 @@ test "parse args -s with -n" {
   @debug.assert_eq(cfg.raw_input, false)
   @debug.assert_eq(cfg.no_input, true)
   @debug.assert_eq(cfg.filter, ".")
-  @debug.assert_eq(cfg_input_matches(cfg, None), true)
+  @debug.assert_eq(cfg_inputs_match(cfg, []), true)
 }
 
 ///|
@@ -118,7 +122,7 @@ test "parse args -R" {
   @debug.assert_eq(cfg.slurp, false)
   @debug.assert_eq(cfg.no_input, false)
   @debug.assert_eq(cfg.filter, ".")
-  @debug.assert_eq(cfg_input_matches(cfg, None), true)
+  @debug.assert_eq(cfg_inputs_match(cfg, []), true)
 }
 
 ///|
@@ -139,7 +143,7 @@ test "parse args -R with -n" {
   guard parsed is Ok(cfg) else { fail("expected Ok") }
   @debug.assert_eq(cfg.raw_input, true)
   @debug.assert_eq(cfg.no_input, true)
-  @debug.assert_eq(cfg_input_matches(cfg, None), true)
+  @debug.assert_eq(cfg_inputs_match(cfg, []), true)
 }
 
 ///|
@@ -153,14 +157,27 @@ test "parse args unknown option" {
 test "parse args -n with input" {
   let args = ["jqx", "-n", ".", "1"]
   let parsed = parse_cli_args(args)
-  guard parsed is Err(_) else { fail("expected Err") }
+  guard parsed is Ok(cfg) else { fail("expected Ok") }
+  @debug.assert_eq(cfg.no_input, true)
+  @debug.assert_eq(cfg_inputs_match(cfg, ["1"]), true)
 }
 
 ///|
-test "parse args too many arguments" {
+test "parse args multiple inputs" {
   let args = ["jqx", ".", "1", "2"]
   let parsed = parse_cli_args(args)
-  guard parsed is Err(_) else { fail("expected Err") }
+  guard parsed is Ok(cfg) else { fail("expected Ok") }
+  @debug.assert_eq(cfg.filter, ".")
+  @debug.assert_eq(cfg_inputs_match(cfg, ["1", "2"]), true)
+}
+
+///|
+test "parse args stdin operand" {
+  let args = ["jqx", "-c", ".", "-"]
+  let parsed = parse_cli_args(args)
+  guard parsed is Ok(cfg) else { fail("expected Ok") }
+  @debug.assert_eq(cfg.compact, true)
+  @debug.assert_eq(cfg_inputs_match(cfg, ["-"]), true)
 }
 
 ///|
@@ -193,7 +210,7 @@ test "parse args respects -- option terminator" {
   let parsed = parse_cli_args(["jqx", "--", ".foo", "1"])
   guard parsed is Ok(cfg) else { fail("expected Ok") }
   @debug.assert_eq(cfg.filter, ".foo")
-  @debug.assert_eq(cfg_input_matches(cfg, Some("1")), true)
+  @debug.assert_eq(cfg_inputs_match(cfg, ["1"]), true)
 }
 
 ///|
@@ -203,7 +220,7 @@ test "parse args -r and -c are accepted" {
   @debug.assert_eq(cfg.raw, true)
   @debug.assert_eq(cfg.compact, true)
   @debug.assert_eq(cfg.filter, ".")
-  @debug.assert_eq(cfg_input_matches(cfg, Some("\"x\"")), true)
+  @debug.assert_eq(cfg_inputs_match(cfg, ["\"x\""]), true)
 }
 
 ///|

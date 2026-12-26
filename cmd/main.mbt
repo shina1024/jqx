@@ -2,9 +2,19 @@
 /// Pull-based CLI input feed. The command loop and the filter's `input` /
 /// `inputs` share one cursor, so consuming a value in a subexpression advances
 /// the outer command iteration as well.
+priv enum CliInputSpec {
+  Stdin
+  Direct(String)
+  File(String)
+}
+
+///|
 priv struct CliInputFeed {
   cfg : CliArgs
-  text : String
+  stdin_text : String
+  specs : Array[CliInputSpec]
+  mut spec_index : Int32
+  mut text : String
   mut start : Int32
   mut done : Bool
   mut slurp_loaded : Bool
@@ -15,6 +25,8 @@ priv struct CliInputFeed {
   mut newline_count : Int32
   mut last_line : Int32
   mut last_filename : String?
+  mut active_filename : String
+  mut open_error : String?
 }
 
 ///|
@@ -26,16 +38,30 @@ priv struct JsonValueSpan {
 
 ///|
 fn CliInputFeed::make(cfg : CliArgs, stdin_text : String) -> CliInputFeed {
-  let text = match cfg.input {
-    Some(v) => v
-    None => stdin_text
+  let specs = []
+  if cfg.inputs.length() == 0 {
+    specs.push(Stdin)
+  } else if cfg.inputs.length() == 1 &&
+    cfg.inputs[0] != "-" &&
+    !cli_path_exists(cfg.inputs[0]) {
+    specs.push(Direct(cfg.inputs[0]))
+  } else {
+    for path in cfg.inputs {
+      if path == "-" {
+        specs.push(Stdin)
+      } else {
+        specs.push(File(path))
+      }
+    }
   }
-  let start = if cfg.raw_input { 0 } else { leading_bom_end(text) }
   {
     cfg,
-    text,
-    start,
-    done: false,
+    stdin_text,
+    specs,
+    spec_index: 0,
+    text: "",
+    start: 0,
+    done: true,
     slurp_loaded: false,
     pending: [],
     pending_lines: [],
@@ -44,6 +70,8 @@ fn CliInputFeed::make(cfg : CliArgs, stdin_text : String) -> CliInputFeed {
     newline_count: 0,
     last_line: 0,
     last_filename: None,
+    active_filename: "<stdin>",
+    open_error: None,
   }
 }
 
@@ -80,8 +108,49 @@ fn CliInputFeed::line_for_position(self : CliInputFeed, pos : Int32) -> Int32 {
 }
 
 ///|
+fn CliInputFeed::load_next_source(self : CliInputFeed) -> Bool {
+  if self.open_error is Some(_) {
+    return false
+  }
+  if self.spec_index >= self.specs.length() {
+    return false
+  }
+  let spec = self.specs[self.spec_index]
+  self.spec_index += 1
+  let text = match spec {
+    Stdin => self.stdin_text
+    Direct(input) => input
+    File(path) =>
+      match read_cli_file(path) {
+        Ok(input) => input
+        Err(message) => {
+          self.active_filename = path
+          self.last_filename = Some(path)
+          self.last_line = 0
+          self.open_error = Some(message)
+          return false
+        }
+      }
+  }
+  let filename = match spec {
+    Stdin | Direct(_) => "<stdin>"
+    File(path) => path
+  }
+  self.text = text
+  self.active_filename = filename
+  self.start = if self.cfg.raw_input { 0 } else { leading_bom_end(text) }
+  self.done = false
+  self.pending = []
+  self.pending_lines = []
+  self.pending_index = 0
+  self.counted_through = 0
+  self.newline_count = 0
+  true
+}
+
+///|
 fn CliInputFeed::mark_value(self : CliInputFeed, line : Int32) -> Unit {
-  self.last_filename = Some("<stdin>")
+  self.last_filename = Some(self.active_filename)
   self.last_line = line
 }
 
@@ -94,10 +163,20 @@ fn CliInputFeed::input_origin(self : CliInputFeed) -> (@lib.Value, Int32) {
 }
 
 ///|
-fn CliInputFeed::next_value(
+fn CliInputFeed::current_filename(self : CliInputFeed) -> String {
+  self.active_filename
+}
+
+///|
+fn CliInputFeed::open_error_message(self : CliInputFeed) -> String? {
+  self.open_error
+}
+
+///|
+fn CliInputFeed::next_current_value(
   self : CliInputFeed,
   explicit~ : Bool = false,
-) -> @lib.Value? raise @lib.ParseError {
+) -> (@lib.Value, Int32)? raise @lib.ParseError {
   while true {
     if self.pending_index < self.pending.length() {
       let value = self.pending[self.pending_index]
@@ -108,44 +187,10 @@ fn CliInputFeed::next_value(
         self.pending_lines = []
         self.pending_index = 0
       }
-      self.mark_value(line)
-      return Some(value)
+      return Some((value, line))
     }
     if self.done {
       return None
-    }
-    if self.cfg.slurp && !self.slurp_loaded {
-      self.slurp_loaded = true
-      self.done = true
-      let line = self.line_for_position(self.text.length())
-      self.mark_value(line)
-      if self.cfg.raw_input {
-        return Some(@lib.Value::string(self.text))
-      }
-      let spans = if self.cfg.seq {
-        parse_seq_value_spans(self.text)
-      } else {
-        parse_json_stream_value_spans(self.text)
-      }
-      if self.cfg.stream {
-        let events = []
-        for span in spans {
-          for
-            entry in stream_events_with_positions(
-              self.text,
-              span.start,
-              span.end,
-            ) {
-            events.push(entry.0)
-          }
-        }
-        return Some(@lib.Value::array(events))
-      }
-      let docs = []
-      for span in spans {
-        docs.push(span.value)
-      }
-      return Some(@lib.Value::array(docs))
     }
     let len = self.text.length()
     if self.cfg.raw_input {
@@ -168,8 +213,9 @@ fn CliInputFeed::next_value(
         self.done = true
         value
       }
-      self.mark_value(line_number)
-      return Some(@lib.Value::string(trim_single_trailing_cr(line_text)))
+      return Some(
+        (@lib.Value::string(trim_single_trailing_cr(line_text)), line_number),
+      )
     }
     if self.cfg.seq {
       let len = self.text.length()
@@ -252,8 +298,66 @@ fn CliInputFeed::next_value(
       continue
     }
     let line = self.line_for_position(end_)
-    self.mark_value(line)
-    return Some(value)
+    return Some((value, line))
+  }
+  None
+}
+
+///|
+fn CliInputFeed::load_slurp(
+  self : CliInputFeed,
+) -> @lib.Value? raise @lib.ParseError {
+  let values = []
+  let raw = StringBuilder()
+  while self.load_next_source() {
+    if self.cfg.raw_input {
+      raw.write_string(self.text)
+    } else {
+      while true {
+        match self.next_current_value() {
+          Some((value, _)) => values.push(value)
+          None => break
+        }
+      }
+    }
+    self.last_filename = Some(self.active_filename)
+    self.last_line = self.line_for_position(self.text.length())
+  }
+  if self.cfg.raw_input {
+    Some(@lib.Value::string(raw.to_string()))
+  } else {
+    Some(@lib.Value::array(values))
+  }
+}
+
+///|
+fn CliInputFeed::next_value(
+  self : CliInputFeed,
+  explicit~ : Bool = false,
+) -> @lib.Value? raise @lib.ParseError {
+  if self.open_error is Some(_) {
+    return None
+  }
+  if self.cfg.slurp {
+    if self.slurp_loaded {
+      return None
+    }
+    self.slurp_loaded = true
+    return self.load_slurp()
+  }
+  while true {
+    if self.done {
+      if !self.load_next_source() {
+        return None
+      }
+    }
+    match self.next_current_value(explicit~) {
+      Some((value, line)) => {
+        self.mark_value(line)
+        return Some(value)
+      }
+      None => continue
+    }
   }
   None
 }
@@ -266,36 +370,6 @@ fn next_record_separator(text : String, start : Int32) -> Int32 {
     i += 1
   }
   i
-}
-
-///|
-fn parse_seq_value_spans(text : String) -> Array[JsonValueSpan] {
-  let out = []
-  let len = text.length()
-  let mut at = 0
-  while true {
-    let rs = next_record_separator(text, at)
-    if rs >= len {
-      return out
-    }
-    let record_start = rs + 1
-    let record_end = next_record_separator(text, record_start)
-    let record = text.exact_view(start=record_start, end=record_end).to_owned()
-    at = record_end
-    let spans = try parse_json_stream_value_spans(record) catch {
-      _ => []
-    } noraise {
-      spans => spans
-    }
-    for span in spans {
-      out.push({
-        value: span.value,
-        start: record_start + span.start,
-        end: record_start + span.end,
-      })
-    }
-  }
-  out
 }
 
 ///|

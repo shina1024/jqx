@@ -1,0 +1,67 @@
+///|
+#borrow(path)
+extern "c" fn cli_file_exists_ffi(path : Bytes, path_len : Int32) -> Int32 = "jqx_cli_path_exists_ffi"
+
+///|
+#borrow(path)
+extern "c" fn cli_file_size_ffi(path : Bytes, path_len : Int32) -> Int32 = "jqx_cli_file_size_ffi"
+
+///|
+#borrow(path, out)
+extern "c" fn cli_file_read_ffi(
+  path : Bytes,
+  path_len : Int32,
+  out : Bytes,
+  out_len : Int32,
+) -> Int32 = "jqx_cli_file_read_ffi"
+
+///|
+fn cli_path_bytes(path : String) -> Bytes {
+  let buf = Buffer(capacity=path.length() * 4)
+  buf.write_string_utf8(path)
+  buf.to_bytes()
+}
+
+///|
+fn cli_path_exists_internal(path : String) -> Bool {
+  let path_bytes = cli_path_bytes(path)
+  cli_file_exists_ffi(path_bytes, path_bytes.length()) == 1
+}
+
+///|
+fn decode_cli_utf8(bytes : Bytes) -> String {
+  let ints = []
+  for i in 0..<bytes.length() {
+    ints.push(bytes[i].to_int())
+  }
+  let buf = StringBuilder()
+  let mut i = 0
+  while i < ints.length() {
+    match utf8_decode_next_strict(ints, i) {
+      Some((code, width)) => {
+        buf.write_char(code.unsafe_to_char())
+        i += width
+      }
+      None => {
+        buf.write_char('\u{fffd}')
+        i += 1
+      }
+    }
+  }
+  buf.to_string()
+}
+
+///|
+fn read_cli_file_internal(path : String) -> String? {
+  let path_bytes = cli_path_bytes(path)
+  let size = cli_file_size_ffi(path_bytes, path_bytes.length())
+  if size < 0 {
+    return None
+  }
+  let out = Bytes::make(size, b'\x00')
+  let read_len = cli_file_read_ffi(path_bytes, path_bytes.length(), out, size)
+  if read_len != size {
+    return None
+  }
+  Some(decode_cli_utf8(out))
+}

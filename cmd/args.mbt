@@ -11,7 +11,7 @@ struct CliArgs {
   seq : Bool
   module_search_paths : Array[String]
   filter : String
-  input : String?
+  inputs : Array[String]
 }
 
 ///|
@@ -111,39 +111,15 @@ fn parse_cli_args(args : Array[String]) -> Result[CliArgs, String] {
       seq,
       module_search_paths,
       filter: ".",
-      input: None,
+      inputs: [],
     })
   }
   let filter = args[idx]
   idx += 1
-  if no_input {
-    if idx < args.length() {
-      return Err("input is not allowed with -n")
-    }
-    return Ok({
-      raw,
-      raw_zero,
-      compact,
-      raw_input,
-      no_input,
-      exit_status,
-      slurp,
-      stream,
-      seq,
-      module_search_paths,
-      filter,
-      input: None,
-    })
-  }
-  let input = if idx < args.length() {
-    let value = args[idx]
+  let inputs = []
+  while idx < args.length() {
+    inputs.push(args[idx])
     idx += 1
-    if idx < args.length() {
-      return Err("too many arguments")
-    }
-    Some(value)
-  } else {
-    None
   }
   Ok({
     raw,
@@ -157,6 +133,6 @@ fn parse_cli_args(args : Array[String]) -> Result[CliArgs, String] {
     seq,
     module_search_paths,
     filter,
-    input,
+    inputs,
   })
 }

@@ -7,11 +7,14 @@ priv struct CliExecutionResult {
 
 ///|
 fn usage_summary_line() -> String {
-  "Usage: jqx [options] [\"<filter>\"] [\"<json>\"]"
+  "Usage: jqx [options] [\"<filter>\"] [FILE...]"
 }
 
 ///|
-fn render_error_lines(msg : String) -> Array[String] {
+fn render_error_lines(
+  msg : String,
+  filename~ : String = "<stdin>",
+) -> Array[String] {
   let lines = []
   let parts = split_error_lines(msg)
   let mut printed = false
@@ -19,11 +22,11 @@ fn render_error_lines(msg : String) -> Array[String] {
     if part.length() == 0 {
       continue
     }
-    lines.push(format_error_message(part))
+    lines.push(format_error_message(part, filename~))
     printed = true
   }
   if !printed {
-    lines.push(format_error_message(msg))
+    lines.push(format_error_message(msg, filename~))
   }
   lines
 }
@@ -135,16 +138,34 @@ fn filter_text_reads_input(filter : String) -> Bool {
 }
 
 ///|
+fn cli_has_stdin_operand(inputs : Array[String]) -> Bool {
+  for input in inputs {
+    if input == "-" {
+      return true
+    }
+  }
+  false
+}
+
+///|
 fn cli_needs_stdin(args : Array[String]) -> Bool {
   match parse_cli_args(args) {
-    Ok(cfg) =>
-      if cfg.input is Some(_) {
-        false
-      } else if !cfg.no_input {
+    Ok(cfg) => {
+      let reads_input = filter_text_reads_input(cfg.filter)
+      if cfg.no_input {
+        if cfg.inputs.length() == 0 {
+          reads_input
+        } else if cli_has_stdin_operand(cfg.inputs) {
+          reads_input
+        } else {
+          false
+        }
+      } else if cfg.inputs.length() == 0 {
         true
       } else {
-        filter_text_reads_input(cfg.filter)
+        cli_has_stdin_operand(cfg.inputs)
       }
+    }
     Err(_) => false
   }
 }
@@ -190,8 +211,28 @@ fn execute_cli(
   let stderr_lines = []
   let halted : Array[(Int32, String?)?] = [None]
   let stopped = [false]
+  let input_exit_code : Array[Int32?] = [None]
+  let fatal_open_error : Array[String?] = [None]
+  let fatal_open_error_reported = [false]
   let feed = CliInputFeed::make(cfg, stdin_text)
   let input_origin = fn() { feed.input_origin() }
+  fn report_open_error(message : String) {
+    stderr_lines.push(format_error_message(message))
+    input_exit_code[0] = Some(2)
+    stopped[0] = true
+  }
+  fn finish_open_error() {
+    match fatal_open_error[0] {
+      Some(message) =>
+        if fatal_open_error_reported[0] {
+          input_exit_code[0] = Some(2)
+          stopped[0] = true
+        } else {
+          report_open_error(message)
+        }
+      None => ()
+    }
+  }
   fn run_one(input : @lib.Value) {
     let next_input = fn() -> Result[@lib.Value?, String] {
       let next_result : Result[@lib.Value?, @lib.ParseError] = try
@@ -202,7 +243,14 @@ fn execute_cli(
         value => Ok(value)
       }
       match next_result {
-        Ok(value) => Ok(value)
+        Ok(value) =>
+          match feed.open_error_message() {
+            Some(message) => {
+              fatal_open_error[0] = Some(message)
+              Err(message)
+            }
+            None => Ok(value)
+          }
         Err(err) => Err(err.to_string())
       }
     }
@@ -240,15 +288,22 @@ fn execute_cli(
         halted[0] = Some((code, halt_message))
         stopped[0] = true
       }
-      Some(err) =>
-        for line in render_error_lines(@lib.eval_error_message(err)) {
+      Some(err) => {
+        let message = @lib.eval_error_message(err)
+        if fatal_open_error[0] is Some(open_message) && message == open_message {
+          fatal_open_error_reported[0] = true
+        }
+        for
+          line in render_error_lines(message, filename=feed.current_filename()) {
           stderr_lines.push(line)
         }
+      }
       None => ()
     }
   }
   if cfg.no_input {
     run_one(@lib.Value::null())
+    finish_open_error()
   } else {
     while !stopped[0] {
       let next_result : Result[@lib.Value?, @lib.ParseError] = try
@@ -259,10 +314,27 @@ fn execute_cli(
         value => Ok(value)
       }
       match next_result {
-        Ok(None) => break
-        Ok(Some(input)) => run_one(input)
+        Ok(None) =>
+          match feed.open_error_message() {
+            Some(message) => {
+              report_open_error(message)
+              break
+            }
+            None => break
+          }
+        Ok(Some(input)) => {
+          run_one(input)
+          finish_open_error()
+          if stopped[0] {
+            break
+          }
+        }
         Err(err) => {
-          for line in render_error_lines(err.to_string()) {
+          for
+            line in render_error_lines(
+              err.to_string(),
+              filename=feed.current_filename(),
+            ) {
             stderr_lines.push(line)
           }
           break
@@ -274,12 +346,16 @@ fn execute_cli(
     Some((code, halt_message)) =>
       { stderr_lines, halt_message, exit_code: Some(code), }
     None => {
-      let exit_code = if stderr_lines.length() > 0 {
-        Some(5)
-      } else if cfg.exit_status {
-        Some(compute_exit_status(last_output[0]))
-      } else {
-        None
+      let exit_code = match input_exit_code[0] {
+        Some(code) => Some(code)
+        None =>
+          if stderr_lines.length() > 0 {
+            Some(5)
+          } else if cfg.exit_status {
+            Some(compute_exit_status(last_output[0]))
+          } else {
+            None
+          }
       }
       { stderr_lines, halt_message: None, exit_code, }
     }
@@ -302,7 +378,7 @@ fn split_error_lines(msg : String) -> Array[String] {
 }
 
 ///|
-fn format_error_message(msg : String) -> String {
+fn format_error_message(msg : String, filename~ : String = "<stdin>") -> String {
   let marker = " at line "
   let marker2 = ", column "
   match msg.find(marker) {
@@ -329,7 +405,9 @@ fn format_error_message(msg : String) -> String {
           match (parsed_line, parsed_col) {
             (Some(line), Some(col)) => {
               let base = msg.exact_view(start=0, end=i).to_owned()
-              return "jqx: error (at <stdin>:" +
+              return "jqx: error (at " +
+                filename +
+                ":" +
                 line.to_string() +
                 ":" +
                 col.to_string() +
