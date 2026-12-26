@@ -73,13 +73,26 @@ fn parse_filter_ast_with_compile_context(
 }
 
 ///|
-fn parse_filter_ast(input : StringView) -> Filter raise FilterError {
-  parse_filter_ast_with_compile_context(input, default_compile_context())
+fn parse_filter_ast(
+  input : StringView,
+  host~ : CompileHost = CompileHost::default(),
+) -> Filter raise FilterError {
+  parse_filter_ast_with_compile_context(input, default_compile_context(host~))
 }
 
 ///|
 pub fn compile(input : StringView) -> Filter raise FilterError {
-  let filter = parse_filter_ast(input)
+  compile_with_host(input, CompileHost::default())
+}
+
+///|
+/// Compiles a filter with a compile host. Hosts use this to supply module
+/// sources without relying on the process filesystem.
+pub fn compile_with_host(
+  input : StringView,
+  host : CompileHost,
+) -> Filter raise FilterError {
+  let filter = parse_filter_ast(input, host~)
   validate_filter_compile_diagnostics(filter, input)
   filter
 }
@@ -92,7 +105,17 @@ pub fn compile_with_initial_vars(
   input : StringView,
   vars : Array[String],
 ) -> Filter raise FilterError {
-  let filter = parse_filter_ast(input)
+  compile_with_initial_vars_and_host(input, vars, CompileHost::default())
+}
+
+///|
+/// Compiles a filter with initial `$name` bindings and a compile host.
+pub fn compile_with_initial_vars_and_host(
+  input : StringView,
+  vars : Array[String],
+  host : CompileHost,
+) -> Filter raise FilterError {
+  let filter = parse_filter_ast(input, host~)
   validate_filter_compile_diagnostics_with_vars(filter, input, vars)
   filter
 }

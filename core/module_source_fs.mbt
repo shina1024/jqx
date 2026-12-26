@@ -148,3 +148,22 @@ fn load_module_source_from_filesystem(
   }
   None
 }
+
+///|
+/// Host module loader backed by the filesystem. Targets without filesystem
+/// access resolve no modules, and callers can still register module sources
+/// explicitly with `register_module_source`.
+pub fn filesystem_module_loader() -> (String, Array[String]) -> ModuleSource? {
+  fn(module_name : String, search_dirs : Array[String]) -> ModuleSource? {
+    match load_module_source_from_filesystem(module_name, search_dirs) {
+      Some(file_source) =>
+        Some(
+          ModuleSource::new(
+            source=file_source.source,
+            directory=file_source.directory,
+          ),
+        )
+      None => None
+    }
+  }
+}

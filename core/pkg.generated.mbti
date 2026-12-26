@@ -27,7 +27,11 @@ pub fn clear_module_sources() -> Unit
 
 pub fn compile(StringView) -> Filter raise FilterError
 
+pub fn compile_with_host(StringView, CompileHost) -> Filter raise FilterError
+
 pub fn compile_with_initial_vars(StringView, Array[String]) -> Filter raise FilterError
+
+pub fn compile_with_initial_vars_and_host(StringView, Array[String], CompileHost) -> Filter raise FilterError
 
 pub fn eval_error_message(EvalError) -> String
 
@@ -44,6 +48,8 @@ pub fn execute_with_host(Filter, Value, RuntimeHost) -> Array[Value] raise EvalE
 pub fn execute_with_input(Filter, Value, () -> Result[Value?, String], input_origin? : () -> (Value, Int32)) -> Array[Value] raise EvalError
 
 pub fn execute_with_input_host(Filter, Value, () -> Result[Value?, String], RuntimeHost, input_origin? : () -> (Value, Int32)) -> Array[Value] raise EvalError
+
+pub fn filesystem_module_loader() -> (String, Array[String]) -> ModuleSource?
 
 pub fn filter_reads_input(Filter) -> Bool
 
@@ -138,6 +144,12 @@ pub fn RunError::to_string(Self) -> String
 pub impl Show for RunError
 
 // Types and methods
+pub struct CompileHost {
+  module_loader : ((String, Array[String]) -> ModuleSource?)?
+}
+pub fn CompileHost::default() -> Self
+pub fn CompileHost::with_module_loader(Self, (String, Array[String]) -> ModuleSource?) -> Self
+
 #derive(Eq, @debug.Debug)
 pub enum Filter {
   Identity
@@ -277,6 +289,12 @@ pub struct LocalDateTime {
   day_of_year : Int32
 }
 pub fn LocalDateTime::new(year~ : Int32, month~ : Int32, day~ : Int32, hour~ : Int32, minute~ : Int32, second~ : Double, day_of_week~ : Int32, day_of_year~ : Int32) -> Self
+
+pub struct ModuleSource {
+  source : String
+  directory : String?
+}
+pub fn ModuleSource::new(source~ : String, directory? : String) -> Self
 
 #derive(Eq, @debug.Debug)
 pub struct Position {

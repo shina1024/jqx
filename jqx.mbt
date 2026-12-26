@@ -13,8 +13,15 @@ pub fn parse_json(
 }
 
 ///|
+fn default_compile_host() -> @core.CompileHost {
+  @core.CompileHost::default().with_module_loader(
+    @core.filesystem_module_loader(),
+  )
+}
+
+///|
 pub fn compile(input : StringView) -> CompiledFilter raise CompileError {
-  let filter = @core.compile(input) catch {
+  let filter = @core.compile_with_host(input, default_compile_host()) catch {
     err => raise compile_error_from_core(err)
   }
   { filter, }

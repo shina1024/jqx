@@ -9,9 +9,43 @@ priv struct ModuleSearchPathState {
 }
 
 ///|
+/// Module source resolved by a compile host.
+pub struct ModuleSource {
+  source : String
+  directory : String?
+}
+
+///|
+pub fn ModuleSource::new(source~ : String, directory? : String) -> ModuleSource {
+  { source, directory, }
+}
+
+///|
+/// Host callback that resolves `import` / `include` module names against the
+/// search directories. The default host does not read the filesystem.
+pub struct CompileHost {
+  module_loader : ((String, Array[String]) -> ModuleSource?)?
+}
+
+///|
+pub fn CompileHost::default() -> CompileHost {
+  { module_loader: None, }
+}
+
+///|
+pub fn CompileHost::with_module_loader(
+  self : CompileHost,
+  module_loader : (String, Array[String]) -> ModuleSource?,
+) -> CompileHost {
+  ignore(self)
+  { module_loader: Some(module_loader), }
+}
+
+///|
 priv struct CompileContext {
   module_sources : Map[String, String]
   module_search_paths : Array[String]
+  module_loader : ((String, Array[String]) -> ModuleSource?)?
 }
 
 ///|
@@ -66,10 +100,13 @@ fn clone_module_sources() -> Map[String, String] {
 }
 
 ///|
-fn default_compile_context() -> CompileContext {
+fn default_compile_context(
+  host~ : CompileHost = CompileHost::default(),
+) -> CompileContext {
   {
     module_sources: clone_module_sources(),
     module_search_paths: clone_module_search_paths(),
+    module_loader: host.module_loader,
   }
 }
 
@@ -184,9 +221,13 @@ fn lookup_module_source(
   match lookup_module_source_in_registry(compile_context, module_name) {
     Some(source) => Some((source, None))
     None =>
-      match load_module_source_from_filesystem(module_name, search_dirs) {
-        Some(file_source) =>
-          Some((file_source.source, Some(file_source.directory)))
+      match compile_context.module_loader {
+        Some(module_loader) =>
+          match module_loader(module_name, search_dirs) {
+            Some(module_source) =>
+              Some((module_source.source, module_source.directory))
+            None => None
+          }
         None => None
       }
   }

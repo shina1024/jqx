@@ -84,9 +84,16 @@ fn render_error_lines(
 }
 
 ///|
+fn cli_compile_host() -> @lib.CompileHost {
+  @lib.CompileHost::default().with_module_loader(
+    @lib.filesystem_module_loader(),
+  )
+}
+
+///|
 fn filter_text_reads_input(filter : String) -> Bool {
   try {
-    let compiled = @lib.compile(filter)
+    let compiled = @lib.compile_with_host(filter, cli_compile_host())
     @lib.filter_reads_input(compiled)
   } catch {
     _ => false
@@ -113,6 +120,7 @@ fn cli_needs_stdin(args : Array[String]) -> Bool {
         Ok(text) => text
         Err(_) => return false
       }
+      configure_module_search_paths(cfg)
       let reads_input = filter_text_reads_input(filter_text)
       if cfg.no_input {
         if cfg.inputs.length() == 0 {
@@ -240,7 +248,11 @@ fn execute_cli(
   }
   configure_module_search_paths(cfg)
   let compiled_result = try
-    @lib.compile_with_initial_vars(filter_text, initial_var_names)
+    @lib.compile_with_initial_vars_and_host(
+      filter_text,
+      initial_var_names,
+      cli_compile_host(),
+    )
   catch {
     err => Err(err.to_string())
   } noraise {

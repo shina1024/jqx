@@ -181,15 +181,22 @@ pub fn try_parse_json(input : String) -> Result[@core.Value, JqxError] {
 }
 
 ///|
+fn js_compile_host() -> @core.CompileHost {
+  @core.CompileHost::default().with_module_loader(
+    @core.filesystem_module_loader(),
+  )
+}
+
+///|
 #export_name("compile")
 pub fn compile(input : String) -> @core.Filter raise @core.FilterError {
-  @core.compile(input)
+  @core.compile_with_host(input, js_compile_host())
 }
 
 ///|
 #export_name("try_compile")
 pub fn try_compile(input : String) -> Result[@core.Filter, JqxError] {
-  Ok(@core.compile(input)) catch {
+  Ok(@core.compile_with_host(input, js_compile_host())) catch {
     err => Err(filter_error_to_jqx_error(input, err))
   }
 }
