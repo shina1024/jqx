@@ -2,6 +2,7 @@
 priv enum CompileDiagnostic {
   UnknownVariable(String)
   UndefinedLabel(String)
+  UnknownFunction(String, Int32)
 }
 
 ///|
@@ -9,13 +10,7 @@ priv struct CompileDiagnosticFrame {
   filter : Filter
   vars : Array[String]
   labels : Array[String]
-}
-
-///|
-priv struct UnresolvedCallFrame {
-  filter : Filter
-  visible_signatures : Array[(String, Int32)]
-  all_signatures : Array[(String, Int32)]
+  visible_functions : Array[(String, Int32)]
 }
 
 ///|
@@ -33,12 +28,27 @@ fn normalize_compile_param_name(param : String) -> String {
 }
 
 ///|
+fn compile_def_filter_param_signatures(
+  params : Array[String],
+) -> Array[(String, Int32)] {
+  let out = []
+  for param in params {
+    if !param.has_prefix("$") {
+      out.push((param, 0))
+    }
+  }
+  out
+}
+
+///|
 fn compile_first_diagnostic(
   filter : Filter,
   vars : Array[String],
   labels : Array[String],
 ) -> CompileDiagnostic? {
-  let stack : Array[CompileDiagnosticFrame] = [{ filter, vars, labels, }]
+  let stack : Array[CompileDiagnosticFrame] = [
+    { filter, vars, labels, visible_functions: [], },
+  ]
   while stack.length() > 0 {
     match stack.pop() {
       None => ()
@@ -55,8 +65,12 @@ fn compile_first_diagnostic(
           | Index(_)
           | IndexOpt(_)
           | Slice(_, _)
-          | SliceOpt(_, _)
-          | Builtin(_) => ()
+          | SliceOpt(_, _) => ()
+          Builtin(name) =>
+            if !compile_has_signature(frame.visible_functions, name, 0) &&
+              !builtin_signature_supported(name, 0) {
+              return Some(UnknownFunction(name, 0))
+            }
           Var(name) =>
             if frame.vars.contains(name) || is_compile_special_variable(name) {
               ()
@@ -70,17 +84,36 @@ fn compile_first_diagnostic(
               return Some(UndefinedLabel(name))
             }
           Scope(defs, body) => {
-            stack.push({ filter: body, vars: frame.vars, labels: frame.labels, })
+            let local_signatures = compile_scope_signatures(defs)
+            let body_functions = frame.visible_functions.copy()
+            for sig in local_signatures {
+              body_functions.push(sig)
+            }
+            stack.push({
+              filter: body,
+              vars: frame.vars,
+              labels: frame.labels,
+              visible_functions: body_functions,
+            })
             let def_frames : Array[CompileDiagnosticFrame] = []
-            for def_ in defs {
+            for i in 0..<defs.length() {
+              let def_ = defs[i]
               let def_vars = frame.vars.copy()
               for param in def_.1 {
                 def_vars.push(normalize_compile_param_name(param))
+              }
+              let def_functions = frame.visible_functions.copy()
+              for j in 0..<=i {
+                def_functions.push(local_signatures[j])
+              }
+              for sig in compile_def_filter_param_signatures(def_.1) {
+                def_functions.push(sig)
               }
               def_frames.push({
                 filter: def_.2,
                 vars: def_vars,
                 labels: frame.labels,
+                visible_functions: def_functions,
               })
             }
             for i = def_frames.length() - 1; i >= 0; i = i - 1 {
@@ -107,8 +140,14 @@ fn compile_first_diagnostic(
               filter: right,
               vars: frame.vars,
               labels: frame.labels,
+              visible_functions: frame.visible_functions,
             })
-            stack.push({ filter: left, vars: frame.vars, labels: frame.labels, })
+            stack.push({
+              filter: left,
+              vars: frame.vars,
+              labels: frame.labels,
+              visible_functions: frame.visible_functions,
+            })
           }
           Array(items) =>
             for i = items.length() - 1; i >= 0; i = i - 1 {
@@ -116,6 +155,7 @@ fn compile_first_diagnostic(
                 filter: items[i],
                 vars: frame.vars,
                 labels: frame.labels,
+                visible_functions: frame.visible_functions,
               })
             }
           Object(items) =>
@@ -124,47 +164,69 @@ fn compile_first_diagnostic(
                 filter: items[i].1,
                 vars: frame.vars,
                 labels: frame.labels,
+                visible_functions: frame.visible_functions,
               })
             }
-          Call(_, args) =>
+          Call(name, args) => {
+            let arity = args.length()
+            if !compile_has_signature(frame.visible_functions, name, arity) &&
+              !builtin_signature_supported(name, arity) {
+              return Some(UnknownFunction(name, arity))
+            }
             for i = args.length() - 1; i >= 0; i = i - 1 {
               stack.push({
                 filter: args[i],
                 vars: frame.vars,
                 labels: frame.labels,
+                visible_functions: frame.visible_functions,
               })
             }
+          }
           As(value, name, body) => {
             let body_vars = frame.vars.copy()
             body_vars.push(name)
-            stack.push({ filter: body, vars: body_vars, labels: frame.labels, })
+            stack.push({
+              filter: body,
+              vars: body_vars,
+              labels: frame.labels,
+              visible_functions: frame.visible_functions,
+            })
             stack.push({
               filter: value,
               vars: frame.vars,
               labels: frame.labels,
+              visible_functions: frame.visible_functions,
             })
           }
           Label(name, body) => {
             let body_labels = frame.labels.copy()
             body_labels.push(name)
-            stack.push({ filter: body, vars: frame.vars, labels: body_labels, })
+            stack.push({
+              filter: body,
+              vars: frame.vars,
+              labels: body_labels,
+              visible_functions: frame.visible_functions,
+            })
           }
           Try(inner) =>
             stack.push({
               filter: inner,
               vars: frame.vars,
               labels: frame.labels,
+              visible_functions: frame.visible_functions,
             })
           TryCatch(inner, handler) => {
             stack.push({
               filter: handler,
               vars: frame.vars,
               labels: frame.labels,
+              visible_functions: frame.visible_functions,
             })
             stack.push({
               filter: inner,
               vars: frame.vars,
               labels: frame.labels,
+              visible_functions: frame.visible_functions,
             })
           }
           Reduce(source, name, init, update) => {
@@ -174,12 +236,19 @@ fn compile_first_diagnostic(
               filter: update,
               vars: update_vars,
               labels: frame.labels,
+              visible_functions: frame.visible_functions,
             })
-            stack.push({ filter: init, vars: frame.vars, labels: frame.labels, })
+            stack.push({
+              filter: init,
+              vars: frame.vars,
+              labels: frame.labels,
+              visible_functions: frame.visible_functions,
+            })
             stack.push({
               filter: source,
               vars: frame.vars,
               labels: frame.labels,
+              visible_functions: frame.visible_functions,
             })
           }
           Foreach(source, name, init, update, extract) => {
@@ -189,17 +258,25 @@ fn compile_first_diagnostic(
               filter: extract,
               vars: update_vars,
               labels: frame.labels,
+              visible_functions: frame.visible_functions,
             })
             stack.push({
               filter: update,
               vars: update_vars,
               labels: frame.labels,
+              visible_functions: frame.visible_functions,
             })
-            stack.push({ filter: init, vars: frame.vars, labels: frame.labels, })
+            stack.push({
+              filter: init,
+              vars: frame.vars,
+              labels: frame.labels,
+              visible_functions: frame.visible_functions,
+            })
             stack.push({
               filter: source,
               vars: frame.vars,
               labels: frame.labels,
+              visible_functions: frame.visible_functions,
             })
           }
           Not(inner) =>
@@ -207,19 +284,27 @@ fn compile_first_diagnostic(
               filter: inner,
               vars: frame.vars,
               labels: frame.labels,
+              visible_functions: frame.visible_functions,
             })
           IfElse(cond, then_branch, else_branch) => {
             stack.push({
               filter: else_branch,
               vars: frame.vars,
               labels: frame.labels,
+              visible_functions: frame.visible_functions,
             })
             stack.push({
               filter: then_branch,
               vars: frame.vars,
               labels: frame.labels,
+              visible_functions: frame.visible_functions,
             })
-            stack.push({ filter: cond, vars: frame.vars, labels: frame.labels, })
+            stack.push({
+              filter: cond,
+              vars: frame.vars,
+              labels: frame.labels,
+              visible_functions: frame.visible_functions,
+            })
           }
         }
     }
@@ -228,8 +313,168 @@ fn compile_first_diagnostic(
 }
 
 ///|
-fn compile_find_token_offset(input : StringView, token : String) -> Int32? {
-  input.to_owned().find(token)
+fn compile_char_is_ident(c : Char) -> Bool {
+  c is ('a'..<='z' | 'A'..<='Z' | '_' | '0'..<='9')
+}
+
+///|
+fn compile_char_is_ident_or_colon(c : Char) -> Bool {
+  compile_char_is_ident(c) || c == ':'
+}
+
+///|
+fn compile_char_is_ws(c : Char) -> Bool {
+  c == ' ' || c == '\t' || c == '\r' || c == '\n'
+}
+
+///|
+fn compile_char_at(input : StringView, offset : Int32) -> Char? {
+  if offset >= 0 && offset < input.length() {
+    Some(input.unsafe_get(offset).to_int().unsafe_to_char())
+  } else {
+    None
+  }
+}
+
+///|
+fn compile_token_matches_at(
+  input : StringView,
+  offset : Int32,
+  token : String,
+) -> Bool {
+  if offset < 0 || offset + token.length() > input.length() {
+    return false
+  }
+  for i in 0..<token.length() {
+    if input.unsafe_get(offset + i).to_int() != token.unsafe_get(i).to_int() {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn compile_skip_ws_forward(input : StringView, offset : Int32) -> Int32 {
+  let mut i = offset
+  while i < input.length() &&
+        compile_char_is_ws(input.unsafe_get(i).to_int().unsafe_to_char()) {
+    i += 1
+  }
+  i
+}
+
+///|
+fn compile_prev_word_is_def(input : StringView, offset : Int32) -> Bool {
+  let mut i = offset - 1
+  while i >= 0 &&
+        compile_char_is_ws(input.unsafe_get(i).to_int().unsafe_to_char()) {
+    i -= 1
+  }
+  if i < 2 {
+    return false
+  }
+  let start = i - 2
+  if input.unsafe_get(start).to_int() != 'd'.to_int() ||
+    input.unsafe_get(start + 1).to_int() != 'e'.to_int() ||
+    input.unsafe_get(start + 2).to_int() != 'f'.to_int() {
+    return false
+  }
+  if start > 0 {
+    let prev = input.unsafe_get(start - 1).to_int().unsafe_to_char()
+    if compile_char_is_ident(prev) {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn compile_find_function_offset(
+  input : StringView,
+  name : String,
+  arity : Int32,
+) -> Int32? {
+  let mut i = 0
+  while i + name.length() <= input.length() {
+    if compile_token_matches_at(input, i, name) {
+      let prev_ok = match compile_char_at(input, i - 1) {
+        Some(c) =>
+          !compile_char_is_ident_or_colon(c) && c != '$' && c != '.' && c != '@'
+        None => true
+      }
+      let next_ok = if arity > 0 {
+        let after = compile_skip_ws_forward(input, i + name.length())
+        compile_char_at(input, after) is Some('(')
+      } else {
+        match compile_char_at(input, i + name.length()) {
+          Some(c) => !compile_char_is_ident_or_colon(c) && c != '('
+          None => true
+        }
+      }
+      if prev_ok && next_ok && !compile_prev_word_is_def(input, i) {
+        return Some(i)
+      }
+    }
+    i += 1
+  }
+  None
+}
+
+///|
+fn compile_find_variable_offset(input : StringView, name : String) -> Int32? {
+  let token = "$" + name
+  let mut i = 0
+  while i + token.length() <= input.length() {
+    if compile_token_matches_at(input, i, token) {
+      let prev_ok = match compile_char_at(input, i - 1) {
+        Some(c) => !compile_char_is_ident_or_colon(c) && c != '$'
+        None => true
+      }
+      let next_ok = match compile_char_at(input, i + token.length()) {
+        Some(c) => !compile_char_is_ident_or_colon(c)
+        None => true
+      }
+      if prev_ok && next_ok {
+        return Some(i)
+      }
+    }
+    i += 1
+  }
+  None
+}
+
+///|
+fn compile_find_label_offset(input : StringView, name : String) -> Int32? {
+  let keyword = "break"
+  let token = "$" + name
+  let mut i = 0
+  while i + keyword.length() <= input.length() {
+    if compile_token_matches_at(input, i, keyword) {
+      let prev_ok = match compile_char_at(input, i - 1) {
+        Some(c) => !compile_char_is_ident_or_colon(c)
+        None => true
+      }
+      let after_keyword = i + keyword.length()
+      let next_ok = match compile_char_at(input, after_keyword) {
+        Some(c) => !compile_char_is_ident(c)
+        None => false
+      }
+      if prev_ok && next_ok {
+        let dollar = compile_skip_ws_forward(input, after_keyword)
+        if compile_token_matches_at(input, dollar, token) {
+          let end_ok = match compile_char_at(input, dollar + token.length()) {
+            Some(c) => !compile_char_is_ident_or_colon(c)
+            None => true
+          }
+          if end_ok {
+            return Some(i)
+          }
+        }
+      }
+    }
+    i += 1
+  }
+  None
 }
 
 ///|
@@ -258,275 +503,14 @@ fn compile_scope_signatures(
 }
 
 ///|
-fn compile_first_unresolved_local_call(
-  filter : Filter,
-  visible_signatures : Array[(String, Int32)],
-  all_signatures : Array[(String, Int32)],
-) -> (String, Int32)? {
-  let stack : Array[UnresolvedCallFrame] = [
-    { filter, visible_signatures, all_signatures, },
-  ]
-  while stack.length() > 0 {
-    match stack.pop() {
-      None => ()
-      Some(frame) =>
-        match frame.filter {
-          Identity
-          | Iter
-          | IterOpt
-          | Recurse
-          | Empty
-          | Literal(_)
-          | Field(_)
-          | FieldOpt(_)
-          | Index(_)
-          | IndexOpt(_)
-          | Slice(_, _)
-          | SliceOpt(_, _)
-          | Var(_)
-          | Break(_) => ()
-          Builtin(name) =>
-            if compile_has_signature(frame.all_signatures, name, 0) &&
-              !compile_has_signature(frame.visible_signatures, name, 0) {
-              return Some((name, 0))
-            }
-          Call(name, args) => {
-            let arity = args.length()
-            if compile_has_signature(frame.all_signatures, name, arity) &&
-              !compile_has_signature(frame.visible_signatures, name, arity) {
-              return Some((name, arity))
-            }
-            for i = args.length() - 1; i >= 0; i = i - 1 {
-              stack.push({
-                filter: args[i],
-                visible_signatures: frame.visible_signatures,
-                all_signatures: frame.all_signatures,
-              })
-            }
-          }
-          Scope(defs, body) => {
-            let local_signatures = compile_scope_signatures(defs)
-            let combined_all = frame.all_signatures.copy()
-            for sig in local_signatures {
-              combined_all.push(sig)
-            }
-            let local_visible = frame.visible_signatures.copy()
-            let def_frames : Array[UnresolvedCallFrame] = []
-            for i in 0..<defs.length() {
-              let def_ = defs[i]
-              let visible_for_body = local_visible.copy()
-              visible_for_body.push(local_signatures[i])
-              def_frames.push({
-                filter: def_.2,
-                visible_signatures: visible_for_body,
-                all_signatures: combined_all,
-              })
-              local_visible.push(local_signatures[i])
-            }
-            stack.push({
-              filter: body,
-              visible_signatures: local_visible,
-              all_signatures: combined_all,
-            })
-            for i = def_frames.length() - 1; i >= 0; i = i - 1 {
-              stack.push(def_frames[i])
-            }
-          }
-          Pipe(left, right)
-          | Comma(left, right)
-          | Eq(left, right)
-          | Neq(left, right)
-          | Lt(left, right)
-          | Lte(left, right)
-          | Gt(left, right)
-          | Gte(left, right)
-          | And(left, right)
-          | Or(left, right)
-          | Add(left, right)
-          | Sub(left, right)
-          | Mul(left, right)
-          | Div(left, right)
-          | Mod(left, right)
-          | Fallback(left, right) => {
-            stack.push({
-              filter: right,
-              visible_signatures: frame.visible_signatures,
-              all_signatures: frame.all_signatures,
-            })
-            stack.push({
-              filter: left,
-              visible_signatures: frame.visible_signatures,
-              all_signatures: frame.all_signatures,
-            })
-          }
-          Array(items) =>
-            for i = items.length() - 1; i >= 0; i = i - 1 {
-              stack.push({
-                filter: items[i],
-                visible_signatures: frame.visible_signatures,
-                all_signatures: frame.all_signatures,
-              })
-            }
-          Object(items) =>
-            for i = items.length() - 1; i >= 0; i = i - 1 {
-              stack.push({
-                filter: items[i].1,
-                visible_signatures: frame.visible_signatures,
-                all_signatures: frame.all_signatures,
-              })
-            }
-          As(value, _, body) => {
-            stack.push({
-              filter: body,
-              visible_signatures: frame.visible_signatures,
-              all_signatures: frame.all_signatures,
-            })
-            stack.push({
-              filter: value,
-              visible_signatures: frame.visible_signatures,
-              all_signatures: frame.all_signatures,
-            })
-          }
-          Label(_, body) =>
-            stack.push({
-              filter: body,
-              visible_signatures: frame.visible_signatures,
-              all_signatures: frame.all_signatures,
-            })
-          Try(inner) | Not(inner) =>
-            stack.push({
-              filter: inner,
-              visible_signatures: frame.visible_signatures,
-              all_signatures: frame.all_signatures,
-            })
-          TryCatch(inner, handler) => {
-            stack.push({
-              filter: handler,
-              visible_signatures: frame.visible_signatures,
-              all_signatures: frame.all_signatures,
-            })
-            stack.push({
-              filter: inner,
-              visible_signatures: frame.visible_signatures,
-              all_signatures: frame.all_signatures,
-            })
-          }
-          Reduce(source, _, init, update) => {
-            stack.push({
-              filter: update,
-              visible_signatures: frame.visible_signatures,
-              all_signatures: frame.all_signatures,
-            })
-            stack.push({
-              filter: init,
-              visible_signatures: frame.visible_signatures,
-              all_signatures: frame.all_signatures,
-            })
-            stack.push({
-              filter: source,
-              visible_signatures: frame.visible_signatures,
-              all_signatures: frame.all_signatures,
-            })
-          }
-          Foreach(source, _, init, update, extract) => {
-            stack.push({
-              filter: extract,
-              visible_signatures: frame.visible_signatures,
-              all_signatures: frame.all_signatures,
-            })
-            stack.push({
-              filter: update,
-              visible_signatures: frame.visible_signatures,
-              all_signatures: frame.all_signatures,
-            })
-            stack.push({
-              filter: init,
-              visible_signatures: frame.visible_signatures,
-              all_signatures: frame.all_signatures,
-            })
-            stack.push({
-              filter: source,
-              visible_signatures: frame.visible_signatures,
-              all_signatures: frame.all_signatures,
-            })
-          }
-          IfElse(cond, then_branch, else_branch) => {
-            stack.push({
-              filter: else_branch,
-              visible_signatures: frame.visible_signatures,
-              all_signatures: frame.all_signatures,
-            })
-            stack.push({
-              filter: then_branch,
-              visible_signatures: frame.visible_signatures,
-              all_signatures: frame.all_signatures,
-            })
-            stack.push({
-              filter: cond,
-              visible_signatures: frame.visible_signatures,
-              all_signatures: frame.all_signatures,
-            })
-          }
-        }
-    }
-  }
-  None
-}
-
-///|
-fn compile_first_forward_ref_in_scope(
-  defs : Array[(String, Array[String], Filter)],
-) -> (String, Int32)? {
-  let all_signatures = compile_scope_signatures(defs)
-  let visible_signatures = []
-  for def_ in defs {
-    let visible_for_body = visible_signatures.copy()
-    visible_for_body.push((def_.0, def_.1.length()))
-    match
-      compile_first_unresolved_local_call(
-        def_.2,
-        visible_for_body,
-        all_signatures,
-      ) {
-      Some(hit) => return Some(hit)
-      None => ()
-    }
-    visible_signatures.push((def_.0, def_.1.length()))
-  }
-  None
-}
-
-///|
 fn validate_filter_compile_diagnostics_with_vars(
   filter : Filter,
   input : StringView,
   vars : Array[String],
 ) -> Unit raise FilterError {
-  match filter {
-    Scope(defs, _) =>
-      match compile_first_forward_ref_in_scope(defs) {
-        Some((name, arity)) => {
-          let token = if arity == 0 { name } else { name + "(" }
-          let offset = match compile_find_token_offset(input, token) {
-            Some(i) => i
-            None => 0
-          }
-          raise Diagnostics([
-            name +
-            "/" +
-            arity.to_string() +
-            " is not defined " +
-            filter_position_suffix(input, offset),
-          ])
-        }
-        None => ()
-      }
-    _ => ()
-  }
   match compile_first_diagnostic(filter, vars, []) {
     Some(UnknownVariable(name)) => {
-      let token = "$" + name
-      let offset = match compile_find_token_offset(input, token) {
+      let offset = match compile_find_variable_offset(input, name) {
         Some(i) => i
         None => 0
       }
@@ -535,14 +519,26 @@ fn validate_filter_compile_diagnostics_with_vars(
       ])
     }
     Some(UndefinedLabel(name)) => {
-      let token = "break $" + name
-      let offset = match compile_find_token_offset(input, token) {
+      let offset = match compile_find_label_offset(input, name) {
         Some(i) => i
         None => 0
       }
       raise Diagnostics([
         "$*label-" +
         name +
+        " is not defined " +
+        filter_position_suffix(input, offset),
+      ])
+    }
+    Some(UnknownFunction(name, arity)) => {
+      let offset = match compile_find_function_offset(input, name, arity) {
+        Some(i) => i
+        None => 0
+      }
+      raise Diagnostics([
+        name +
+        "/" +
+        arity.to_string() +
         " is not defined " +
         filter_position_suffix(input, offset),
       ])

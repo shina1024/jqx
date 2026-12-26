@@ -20,7 +20,7 @@ pub fn run_json_text(StringView, StringView, max_nesting_depth? : Int32) -> Arra
 #derive(Eq)
 pub suberror CompileError {
   InvalidChar(Position, Char)
-  InvalidEof
+  InvalidEof(Position)
   InvalidNumber(Position, String)
   Diagnostics(Array[String])
 }

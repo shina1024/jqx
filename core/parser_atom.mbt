@@ -267,7 +267,7 @@ fn FilterCursor::parse_bracket_postfix(
         closed = true
       }
       Some(_) => ctx.invalid_char()
-      None => raise InvalidEof
+      None => raise InvalidEof(filter_eof_position(ctx.input))
     }
   }
   ctx.skip_ws()
@@ -346,7 +346,7 @@ fn FilterCursor::parse_dot_suffix(
                       closed = true
                     }
                     Some(_) => ctx.invalid_char()
-                    None => raise InvalidEof
+                    None => raise InvalidEof(filter_eof_position(ctx.input))
                   }
                 }
                 combined
@@ -415,12 +415,21 @@ fn FilterCursor::parse_dot_expr(ctx : FilterCursor) -> Filter raise FilterError 
     ctx.skip_ws()
     match ctx.peek_char() {
       Some('.') => {
+        let saved = ctx.offset
         ctx.read_char() |> ignore
-        let suffix = ctx.parse_dot_suffix()
-        if suffix is Identity {
-          ()
-        } else {
-          current = Filter::pipe(current, suffix)
+        match ctx.peek_char() {
+          Some(c) if c is ('0'..<='9') => {
+            ctx.offset = saved
+            parsing = false
+          }
+          _ => {
+            let suffix = ctx.parse_dot_suffix()
+            if suffix is Identity {
+              ()
+            } else {
+              current = Filter::pipe(current, suffix)
+            }
+          }
         }
       }
       Some('[') => current = ctx.parse_bracket_postfix(current)
@@ -442,12 +451,21 @@ fn FilterCursor::parse_primary(ctx : FilterCursor) -> Filter raise FilterError {
       match ctx.peek_char() {
         Some('[') => base = ctx.parse_bracket_postfix(base)
         Some('.') => {
+          let saved = ctx.offset
           ctx.read_char() |> ignore
-          let suffix = ctx.parse_dot_suffix()
-          if suffix is Identity {
-            ()
-          } else {
-            base = Filter::pipe(base, suffix)
+          match ctx.peek_char() {
+            Some(c) if c is ('0'..<='9') => {
+              ctx.offset = saved
+              parsing = false
+            }
+            _ => {
+              let suffix = ctx.parse_dot_suffix()
+              if suffix is Identity {
+                ()
+              } else {
+                base = Filter::pipe(base, suffix)
+              }
+            }
           }
         }
         _ => parsing = false
@@ -653,12 +671,36 @@ fn FilterCursor::parse_primary(ctx : FilterCursor) -> Filter raise FilterError {
           branches.push((elif_cond, elif_then))
           ctx.skip_ws()
         }
+        let mut has_else = false
         let else_branch = if ctx.try_keyword("else") {
+          has_else = true
           ctx.parse_comma()
         } else {
           Filter::identity()
         }
         ctx.skip_ws()
+        if ctx.peek_char() is None {
+          let eof = filter_eof_position(ctx.input)
+          let start = filter_offset_to_position(ctx.input, primary_offset)
+          let prefix = if has_else {
+            "syntax error, unexpected end of file, expecting end or '|' or ','"
+          } else {
+            "syntax error, unexpected end of file"
+          }
+          ctx.raise_diagnostic([
+            prefix +
+            " at <top-level>, line " +
+            eof.line.to_string() +
+            ", column " +
+            eof.column.to_string() +
+            ":",
+            "Possibly unterminated 'if' statement at <top-level>, line " +
+            start.line.to_string() +
+            ", column " +
+            start.column.to_string() +
+            ":",
+          ])
+        }
         guard ctx.try_keyword("end") else { ctx.invalid_char() }
         let mut out = else_branch
         for i in 0..<branches.length() {
@@ -674,7 +716,7 @@ fn FilterCursor::parse_primary(ctx : FilterCursor) -> Filter raise FilterError {
     Some(c) if c is ('a'..<='z' | 'A'..<='Z' | '_') =>
       ctx.parse_identifier_or_call()
     Some(_) => ctx.invalid_char()
-    None => raise InvalidEof
+    None => raise InvalidEof(filter_eof_position(ctx.input))
   }
   let base = parse_postfix(base)
   ctx.skip_ws()
@@ -717,7 +759,7 @@ fn FilterCursor::parse_identifier_or_call(
               closed = true
             }
             Some(_) => ctx.invalid_char()
-            None => raise InvalidEof
+            None => raise InvalidEof(filter_eof_position(ctx.input))
           }
         }
         Filter::call(name, args)
@@ -843,7 +885,7 @@ fn FilterCursor::parse_object_literal(
         ])
       }
       Some(_) => ctx.invalid_char()
-      None => raise InvalidEof
+      None => raise InvalidEof(filter_eof_position(ctx.input))
     }
     let mut key_filter = key_filter0
     let mut static_key = filter_string_literal_value(key_filter)
@@ -906,7 +948,7 @@ fn FilterCursor::parse_object_literal(
         closed = true
       }
       Some(_) => ctx.invalid_char()
-      None => raise InvalidEof
+      None => raise InvalidEof(filter_eof_position(ctx.input))
     }
   }
   if !use_dynamic_lowering {

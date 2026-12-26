@@ -205,14 +205,23 @@ function isCompilerSummaryLine(line) {
   return /^jqx?:\s*[0-9]+\s+compile error(s)?$/.test(line);
 }
 
+function normalizeCompilerSummaryLine(line) {
+  return line.replace(/^jqx?:\s*/, "").trim();
+}
+
 function classifyRunOutput(stdoutText, stderrText) {
   const valueLines = [];
   const debugLines = [];
   const errorLines = [];
   const stderrOtherLines = [];
+  const compileSummaryLines = [];
 
   const classifyLine = (line, plainBucket) => {
-    if (line === "" || isCompilerSummaryLine(line)) {
+    if (line === "") {
+      return;
+    }
+    if (isCompilerSummaryLine(line)) {
+      compileSummaryLines.push(normalizeCompilerSummaryLine(line));
       return;
     }
     if (/^\["DEBUG:",/.test(line)) {
@@ -239,6 +248,7 @@ function classifyRunOutput(stdoutText, stderrText) {
     errorText: errorLines.map(normalizeErrorMessage).join("\n").trim(),
     hasErrorLine: errorLines.length > 0,
     stderrOtherText: stderrOtherLines.join("\n"),
+    compileSummaryText: compileSummaryLines.join("\n"),
     mergedText: [...valueLines, ...debugLines, ...errorLines, ...stderrOtherLines].join("\n"),
   };
 }
@@ -527,7 +537,9 @@ function main() {
             expectedStatusesMatch &&
             jqHasError &&
             jqxHasError &&
-            jqClass.errorText === jqxClass.errorText;
+            jqClass.errorText === jqxClass.errorText &&
+            jqClass.stderrOtherText === jqxClass.stderrOtherText &&
+            jqClass.compileSummaryText === jqxClass.compileSummaryText;
         } else {
           ok =
             expectedStatusesMatch &&

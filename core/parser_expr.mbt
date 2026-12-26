@@ -503,7 +503,7 @@ fn FilterCursor::parse_compare(
             left = Filter::neq(left, right)
           }
           Some(_) => ctx.invalid_char(shift=-1)
-          None => raise InvalidEof
+          None => raise InvalidEof(filter_eof_position(ctx.input))
         }
       }
       Some('<') => {

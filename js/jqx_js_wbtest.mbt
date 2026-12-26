@@ -98,21 +98,27 @@ test "parse_error_to_jqx_error maps parse variants" {
 
 ///|
 test "filter_error_to_jqx_error maps filter variants" {
-  let invalid_number_input = "1e+"
+  let invalid_number_input = "1 . [99999999999999999999]"
   let invalid_number = expect_filter_error(invalid_number_input)
   let mapped_invalid_number = filter_error_to_jqx_error(
     invalid_number_input, invalid_number,
   )
   @debug.assert_eq(mapped_invalid_number.code, "filter_invalid_number")
   @debug.assert_eq(mapped_invalid_number.line, 1)
-  @debug.assert_eq(mapped_invalid_number.column, 1)
-  @debug.assert_eq(mapped_invalid_number.offset, 0)
+  @debug.assert_eq(mapped_invalid_number.column, 6)
+  @debug.assert_eq(mapped_invalid_number.offset, 5)
 
   let invalid_eof_input = ".["
   let invalid_eof = expect_filter_error(invalid_eof_input)
   @debug.assert_eq(
     filter_error_to_jqx_error(invalid_eof_input, invalid_eof),
-    jqx_error("filter_invalid_eof", invalid_eof.to_string()),
+    jqx_error(
+      "filter_invalid_eof",
+      invalid_eof.to_string(),
+      line=1,
+      column=2,
+      offset=1,
+    ),
   )
 
   let diagnostics_input = "def f: g; def g: .; f"

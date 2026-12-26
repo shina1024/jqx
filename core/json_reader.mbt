@@ -66,6 +66,7 @@ struct JsonReader {
   mut counted_through : Int32
   mut newline_count : Int32
   mut token_end : Int32
+  mut token_start_line : Int32
   mut start_checked : Bool
 }
 
@@ -99,6 +100,7 @@ pub fn JsonReader::new(
     counted_through: 0,
     newline_count: 0,
     token_end: 0,
+    token_start_line: 1,
     start_checked: false,
   }
 }
@@ -116,6 +118,13 @@ pub fn JsonReader::finish(self : JsonReader) -> Unit {
 ///|
 pub fn JsonReader::last_line(self : JsonReader) -> Int32 {
   self.last_line
+}
+
+///|
+/// Returns the line where the token currently being parsed started. This is
+/// used to report the input origin of runtime parse errors, matching jq.
+pub fn JsonReader::token_start_line(self : JsonReader) -> Int32 {
+  self.token_start_line
 }
 
 ///|
@@ -563,6 +572,7 @@ fn JsonReader::process_normal_char(self : JsonReader, ch : Char) -> Unit {
   if is_ascii_ws(ch) {
     return
   }
+  self.token_start_line = self.line
   match ch {
     '{' => self.open_container(false)
     '[' => self.open_container(true)

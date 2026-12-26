@@ -73,7 +73,7 @@ pub impl Show for JsonParseError with fn output(self, logger) {
 #derive(Eq)
 pub suberror CompileError {
   InvalidChar(Position, Char)
-  InvalidEof
+  InvalidEof(Position)
   InvalidNumber(Position, String)
   Diagnostics(Array[String])
 }
@@ -81,15 +81,24 @@ pub suberror CompileError {
 ///|
 pub impl Show for CompileError with fn output(self, logger) {
   match self {
-    InvalidChar({ line, column, }, c) =>
+    InvalidChar({ line, column, }, _) =>
       logger
-      ..write_string("Invalid character ")
-      ..write_string(Repr(c).to_string())
-      ..write_string(" at line ")
+      ..write_string(
+        "syntax error, unexpected INVALID_CHARACTER at <top-level>, line ",
+      )
       ..write_object(line)
       ..write_string(", column ")
-      .write_object(column)
-    InvalidEof => logger.write_string("Unexpected end of file")
+      ..write_object(column)
+      .write_string(":")
+    InvalidEof({ line, column, }) =>
+      logger
+      ..write_string(
+        "syntax error, unexpected end of file at <top-level>, line ",
+      )
+      ..write_object(line)
+      ..write_string(", column ")
+      ..write_object(column)
+      .write_string(":")
     InvalidNumber({ line, column, }, s) =>
       logger
       ..write_string("Invalid number ")
@@ -127,7 +136,10 @@ pub impl Show for RuntimeError with fn output(self, logger) {
     Thrown(value) =>
       match value {
         String(s) => logger.write_string(s)
-        _ => logger.write_string(value.stringify())
+        _ =>
+          logger
+          ..write_string("(not a string): ")
+          .write_string(value.stringify())
       }
     UnknownFunction(name) => logger.write_string("Unknown function: " + name)
     UnknownVariable(name) => logger.write_string("Unknown variable: $" + name)
@@ -239,7 +251,7 @@ fn json_parse_error_from_core(input : @core.ParseError) -> JsonParseError {
 fn compile_error_from_core(input : @core.FilterError) -> CompileError {
   match input {
     InvalidChar(pos, ch) => InvalidChar(position_from_core(pos), ch)
-    InvalidEof => InvalidEof
+    InvalidEof(pos) => InvalidEof(position_from_core(pos))
     InvalidNumber(pos, raw) => InvalidNumber(position_from_core(pos), raw)
     Diagnostics(lines) => Diagnostics(lines)
   }

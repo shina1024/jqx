@@ -63,27 +63,6 @@ fn cli_help_text() -> String {
 }
 
 ///|
-fn render_error_lines(
-  msg : String,
-  filename~ : String = "<stdin>",
-) -> Array[String] {
-  let lines = []
-  let parts = split_error_lines(msg)
-  let mut printed = false
-  for part in parts {
-    if part.length() == 0 {
-      continue
-    }
-    lines.push(format_error_message(part, filename~))
-    printed = true
-  }
-  if !printed {
-    lines.push(format_error_message(msg, filename~))
-  }
-  lines
-}
-
-///|
 fn with_jq_colors_warning(
   lines : Array[String],
   jq_colors_ok : Bool,
@@ -281,14 +260,14 @@ fn execute_cli(
     initial_var_names.push(kv.0)
   }
   configure_module_search_paths(cfg, argv0~)
-  let compiled_result = try
+  let compiled_result : Result[@lib.Filter, @lib.FilterError] = try
     @lib.compile_with_initial_vars_and_host(
       filter_text,
       initial_var_names,
       cli_compile_host(),
     )
   catch {
-    err => Err(err.to_string())
+    err => Err(err)
   } noraise {
     compiled => Ok(compiled)
   }
@@ -296,7 +275,7 @@ fn execute_cli(
     return {
       stdout_text: None,
       stderr_lines: with_jq_colors_warning(
-        render_error_lines(compiled_result.unwrap_err()),
+        render_compile_error(compiled_result.unwrap_err(), filter_text),
         jq_colors_ok,
       ),
       halt_message: None,
@@ -342,6 +321,7 @@ fn execute_cli(
     }
   }
   fn run_one(input : @lib.Value) {
+    let parse_failure : Array[String?] = [None]
     let next_input = fn() -> Result[@lib.Value?, String] {
       let next_result : Result[@lib.Value?, String] = try
         Ok(feed.next_value(explicit=true))
@@ -360,7 +340,10 @@ fn execute_cli(
             }
             None => Ok(value)
           }
-        Err(err) => Err(err.to_string())
+        Err(err) => {
+          parse_failure[0] = Some(err.to_string())
+          Err(err.to_string())
+        }
       }
     }
     let (values, failure) = try
@@ -379,9 +362,11 @@ fn execute_cli(
     let mut invalid_output = false
     for value in values {
       if cfg.raw_zero && value is String(s) && s.contains("\u0000") {
+        let (origin_file, origin_line) = feed.input_origin()
         stderr_lines.push(
-          format_error_message(
+          render_runtime_error(
             "Cannot dump a string containing NUL with --raw-output0 option",
+            runtime_origin_location(origin_file, origin_line),
           ),
         )
         invalid_output = true
@@ -406,14 +391,45 @@ fn execute_cli(
       }
       Some(err) => {
         had_error[0] = true
-        let message = @lib.eval_error_message(err)
-        if fatal_open_error[0] is Some(open_message) && message == open_message {
+        let (message, not_a_string) = match err {
+          Thrown(value) =>
+            match value {
+              String(s) => (s, false)
+              _ => (value.to_json_string(), true)
+            }
+          _ => (@lib.eval_error_message(err), false)
+        }
+        let is_open_error = match fatal_open_error[0] {
+          Some(open_message) => message == open_message
+          None => false
+        }
+        if is_open_error {
           fatal_open_error_reported[0] = true
         }
-        for
-          line in render_error_lines(message, filename=feed.current_filename()) {
-          stderr_lines.push(line)
+        let location = if is_open_error {
+          ""
+        } else {
+          match parse_failure[0] {
+            Some(parse_message) if parse_message == message =>
+              if feed.last_error_origin_line() > 0 {
+                " (at " +
+                feed.current_filename() +
+                ":" +
+                feed.last_error_origin_line().to_string() +
+                ")"
+              } else {
+                let (origin_file, origin_line) = feed.input_origin()
+                runtime_origin_location(origin_file, origin_line)
+              }
+            _ => {
+              let (origin_file, origin_line) = feed.input_origin()
+              runtime_origin_location(origin_file, origin_line)
+            }
+          }
         }
+        stderr_lines.push(
+          render_runtime_error(message, location, not_a_string~),
+        )
       }
       None => ()
     }
@@ -449,13 +465,7 @@ fn execute_cli(
         }
         Err(err) => {
           had_error[0] = true
-          for
-            line in render_error_lines(
-              err.to_string(),
-              filename=feed.current_filename(),
-            ) {
-            stderr_lines.push(line)
-          }
+          stderr_lines.push(render_parse_error(err.to_string()))
           break
         }
       }
@@ -479,21 +489,6 @@ fn execute_cli(
       { stdout_text: None, stderr_lines, halt_message: None, exit_code, }
     }
   }
-}
-
-///|
-fn split_error_lines(msg : String) -> Array[String] {
-  let out = []
-  let mut start = 0
-  for i in 0..<msg.length() {
-    let ch = msg.unsafe_get(i).to_int().unsafe_to_char()
-    if ch == '\n' {
-      out.push(msg.exact_view(start~, end=i).to_owned())
-      start = i + 1
-    }
-  }
-  out.push(msg.exact_view(start~).to_owned())
-  out
 }
 
 ///|

@@ -529,10 +529,10 @@ fn FilterCursor::read_until_top_level_semicolon(
           }
           continue
         }
-      None => raise InvalidEof
+      None => raise InvalidEof(filter_eof_position(ctx.input))
     }
   }
-  raise InvalidEof
+  raise InvalidEof(filter_eof_position(ctx.input))
 }
 
 ///|
@@ -571,7 +571,7 @@ fn FilterCursor::parse_definition_prefix(
             closed = true
           }
           Some(_) => ctx.invalid_char()
-          None => raise InvalidEof
+          None => raise InvalidEof(filter_eof_position(ctx.input))
         }
       }
       params

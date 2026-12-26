@@ -76,7 +76,7 @@ fn FilterCursor::parse_as_pattern(
               closed = true
             }
             Some(_) => ctx.invalid_char()
-            None => raise InvalidEof
+            None => raise InvalidEof(filter_eof_position(ctx.input))
           }
         }
         Array(items)
@@ -142,7 +142,7 @@ fn FilterCursor::parse_as_pattern(
               }
             }
             Some(_) => ctx.invalid_char()
-            None => raise InvalidEof
+            None => raise InvalidEof(filter_eof_position(ctx.input))
           }
           entries.push({ key, bindings, })
           ctx.skip_ws()
@@ -153,7 +153,7 @@ fn FilterCursor::parse_as_pattern(
               closed = true
             }
             Some(_) => ctx.invalid_char()
-            None => raise InvalidEof
+            None => raise InvalidEof(filter_eof_position(ctx.input))
           }
         }
         Object(entries)

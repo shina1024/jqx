@@ -102,7 +102,7 @@ pub impl Show for EvalError
 #derive(Eq, @debug.Debug)
 pub suberror FilterError {
   InvalidChar(Position, Char)
-  InvalidEof
+  InvalidEof(Position)
   InvalidNumber(Position, String)
   Diagnostics(Array[String])
 }
@@ -290,6 +290,7 @@ pub fn JsonReader::finish(Self) -> Unit
 pub fn JsonReader::last_line(Self) -> Int32
 pub fn JsonReader::new(mode~ : JsonReadMode, seq? : Bool, max_depth? : Int32) -> Self
 pub fn JsonReader::next(Self) -> JsonReadItem?
+pub fn JsonReader::token_start_line(Self) -> Int32
 
 #derive(@debug.Debug)
 pub struct LocalDateTime {

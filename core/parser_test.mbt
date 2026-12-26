@@ -399,6 +399,37 @@ test "parse literals" {
 }
 
 ///|
+test "parse jq-compatible number literals" {
+  @debug.assert_eq(must_run_json_text("1.", "null"), ["1"])
+  @debug.assert_eq(must_run_json_text("01", "null"), ["1"])
+  @debug.assert_eq(must_run_json_text("00.5", "null"), ["0.5"])
+  @debug.assert_eq(must_run_json_text("1.e2", "null"), ["1E+2"])
+  @debug.assert_eq(must_run_json_text(".5e2", "null"), ["5E+1"])
+  @debug.assert_eq(must_run_json_text("1e400", "null"), ["1E+400"])
+  @debug.assert_eq(must_run_json_text("1e-40000", "null"), ["1E-40000"])
+  guard (try compile("1e") catch {
+    err =>
+      err
+      .to_string()
+      .contains("syntax error, unexpected IDENT, expecting end of file")
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected IDENT diagnostic for incomplete exponent")
+  }
+  guard (try compile("1.2.3") catch {
+    err =>
+      err
+      .to_string()
+      .contains("syntax error, unexpected LITERAL, expecting end of file")
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected LITERAL diagnostic for adjacent number literal")
+  }
+}
+
+///|
 test "parse builtin" {
   inspect(
     compile("length"),
@@ -497,25 +528,25 @@ test "parse call" {
 }
 
 ///|
-test "parse qualified callable names" {
-  inspect(
-    compile("foo::bar"),
-    content=(
-      #|Builtin("foo::bar")
-    ),
-  )
-  inspect(
-    compile("foo::bar(1)"),
-    content=(
-      #|Call("foo::bar", [Literal(Number(1, None))])
-    ),
-  )
-  inspect(
-    compile("a::b::c"),
-    content=(
-      #|Builtin("a::b::c")
-    ),
-  )
+test "compile rejects undefined qualified callable names" {
+  guard (try compile("foo::bar") catch {
+    Diagnostics(lines) =>
+      lines.length() == 1 && lines[0].contains("foo::bar/0 is not defined")
+    _ => false
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected undefined qualified builtin diagnostic")
+  }
+  guard (try compile("foo::bar(1)") catch {
+    Diagnostics(lines) =>
+      lines.length() == 1 && lines[0].contains("foo::bar/1 is not defined")
+    _ => false
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected undefined qualified call diagnostic")
+  }
 }
 
 ///|

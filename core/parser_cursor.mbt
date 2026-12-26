@@ -64,6 +64,23 @@ fn filter_offset_to_position(input : StringView, offset : Int32) -> Position {
 }
 
 ///|
+fn filter_eof_position(input : StringView) -> Position {
+  let len = input.length()
+  if len == 0 {
+    return { line: 1, column: 1, }
+  }
+  let mut trimmed = len
+  while trimmed > 0 {
+    match input.unsafe_get(trimmed - 1).to_int().unsafe_to_char() {
+      ' ' | '\t' | '\r' | '\n' => trimmed -= 1
+      _ => break
+    }
+  }
+  let offset = if trimmed < len { trimmed } else { len - 1 }
+  filter_offset_to_position(input, offset)
+}
+
+///|
 fn filter_position_suffix(input : StringView, offset : Int32) -> String {
   let pos = filter_offset_to_position(input, offset)
   "at <top-level>, line " +
@@ -236,7 +253,7 @@ fn FilterCursor::expect_char(
   match ctx.read_char() {
     Some(ch) if ch == c => ()
     Some(_) => ctx.invalid_char(shift=-1)
-    None => raise InvalidEof
+    None => raise InvalidEof(filter_eof_position(ctx.input))
   }
 }
 
@@ -249,7 +266,7 @@ fn FilterCursor::parse_identifier(
   match ctx.read_char() {
     Some(c) if c is ('a'..<='z' | 'A'..<='Z' | '_') => ()
     Some(_) => ctx.invalid_char(shift=-1)
-    None => raise InvalidEof
+    None => raise InvalidEof(filter_eof_position(ctx.input))
   }
   while ctx.offset < ctx.end_offset {
     match ctx.peek_char() {
@@ -292,7 +309,7 @@ fn FilterCursor::parse_int(ctx : FilterCursor) -> Int32 raise FilterError {
     Some('-') => ()
     Some(c) if c is ('0'..<='9') => ()
     Some(_) => ctx.invalid_char(shift=-1)
-    None => raise InvalidEof
+    None => raise InvalidEof(filter_eof_position(ctx.input))
   }
   while ctx.offset < ctx.end_offset {
     match ctx.peek_char() {
@@ -333,7 +350,7 @@ fn FilterCursor::parse_string_literal(
   match ctx.read_char() {
     Some('\"') => ()
     Some(_) => ctx.invalid_char(shift=-1)
-    None => raise InvalidEof
+    None => raise InvalidEof(filter_offset_to_position(ctx.input, ctx.offset))
   }
   let buf = StringBuilder()
   let mut start = ctx.offset
@@ -368,7 +385,8 @@ fn FilterCursor::parse_string_literal(
             buf.write_char(c.unsafe_to_char())
           }
           Some(ch) => ctx.raise_invalid_escape_at(escape_offset, ch)
-          None => raise InvalidEof
+          None =>
+            raise InvalidEof(filter_offset_to_position(ctx.input, ctx.offset))
         }
         start = ctx.offset
       }
@@ -378,7 +396,7 @@ fn FilterCursor::parse_string_literal(
         } else {
           continue
         }
-      None => raise InvalidEof
+      None => raise InvalidEof(filter_offset_to_position(ctx.input, ctx.offset))
     }
   }
   buf.to_string()
@@ -394,7 +412,7 @@ fn FilterCursor::parse_string_expr(
   match ctx.read_char() {
     Some('\"') => ()
     Some(_) => ctx.invalid_char(shift=-1)
-    None => raise InvalidEof
+    None => raise InvalidEof(filter_offset_to_position(ctx.input, ctx.offset))
   }
 
   let mut text = StringBuilder()
@@ -425,7 +443,10 @@ fn FilterCursor::parse_string_expr(
             match ctx.read_char() {
               Some(')') => ()
               Some(_) => ctx.invalid_char(shift=-1)
-              None => raise InvalidEof
+              None =>
+                raise InvalidEof(
+                  filter_offset_to_position(ctx.input, ctx.offset),
+                )
             }
             parts.push(Filter::pipe(inner, Filter::builtin("tostring")))
           }
@@ -442,7 +463,8 @@ fn FilterCursor::parse_string_expr(
             text.write_char(c.unsafe_to_char())
           }
           Some(ch) => ctx.raise_invalid_escape_at(escape_offset, ch)
-          None => raise InvalidEof
+          None =>
+            raise InvalidEof(filter_offset_to_position(ctx.input, ctx.offset))
         }
       }
       Some(ch) =>
@@ -451,7 +473,7 @@ fn FilterCursor::parse_string_expr(
         } else {
           text.write_char(ch)
         }
-      None => raise InvalidEof
+      None => raise InvalidEof(filter_offset_to_position(ctx.input, ctx.offset))
     }
   }
 
@@ -477,7 +499,7 @@ fn FilterCursor::parse_format_string_expr(
   match ctx.read_char() {
     Some('\"') => ()
     Some(_) => ctx.invalid_char(shift=-1)
-    None => raise InvalidEof
+    None => raise InvalidEof(filter_offset_to_position(ctx.input, ctx.offset))
   }
 
   let mut text = StringBuilder()
@@ -507,7 +529,10 @@ fn FilterCursor::parse_format_string_expr(
             match ctx.read_char() {
               Some(')') => ()
               Some(_) => ctx.invalid_char(shift=-1)
-              None => raise InvalidEof
+              None =>
+                raise InvalidEof(
+                  filter_offset_to_position(ctx.input, ctx.offset),
+                )
             }
             parts.push(Filter::pipe(inner, Filter::builtin(format_filter_name)))
           }
@@ -524,7 +549,8 @@ fn FilterCursor::parse_format_string_expr(
             text.write_char(c.unsafe_to_char())
           }
           Some(_) => ctx.invalid_char(shift=-1)
-          None => raise InvalidEof
+          None =>
+            raise InvalidEof(filter_offset_to_position(ctx.input, ctx.offset))
         }
       Some(ch) =>
         if ch.to_int() < 32 {
@@ -532,7 +558,7 @@ fn FilterCursor::parse_format_string_expr(
         } else {
           text.write_char(ch)
         }
-      None => raise InvalidEof
+      None => raise InvalidEof(filter_offset_to_position(ctx.input, ctx.offset))
     }
   }
 
@@ -579,11 +605,82 @@ fn FilterCursor::parse_hex_digits(
         } else {
           ctx.invalid_char(shift=-1)
         }
-      None => raise InvalidEof
+      None => raise InvalidEof(filter_offset_to_position(ctx.input, ctx.offset))
     }
     digits_read += 1
   }
   r
+}
+
+///|
+fn normalize_jq_number_literal(raw : String) -> String {
+  let mut exp_index = -1
+  for i in 0..<raw.length() {
+    let c = raw.unsafe_get(i).to_int().unsafe_to_char()
+    if c == 'e' || c == 'E' {
+      exp_index = i
+      break
+    }
+  }
+  let mantissa = if exp_index >= 0 {
+    raw.exact_view(end=exp_index).to_owned()
+  } else {
+    raw
+  }
+  let exp_part = if exp_index >= 0 {
+    raw.exact_view(start=exp_index).to_owned()
+  } else {
+    ""
+  }
+  let mut pos = 0
+  let mut negative = false
+  if mantissa.length() > 0 &&
+    mantissa.unsafe_get(0).to_int().unsafe_to_char() == '-' {
+    negative = true
+    pos = 1
+  }
+  let mut dot = -1
+  for i in pos..<mantissa.length() {
+    if mantissa.unsafe_get(i).to_int().unsafe_to_char() == '.' {
+      dot = i
+      break
+    }
+  }
+  let int_part = if dot >= 0 {
+    mantissa.exact_view(start=pos, end=dot).to_owned()
+  } else {
+    mantissa.exact_view(start=pos).to_owned()
+  }
+  let frac_part = if dot >= 0 {
+    mantissa.exact_view(start=dot + 1).to_owned()
+  } else {
+    ""
+  }
+  let mut int_start = 0
+  while int_start < int_part.length() &&
+        int_part.unsafe_get(int_start).to_int().unsafe_to_char() == '0' {
+    int_start += 1
+  }
+  let int_digits = if int_start < int_part.length() {
+    int_part.exact_view(start=int_start).to_owned()
+  } else {
+    "0"
+  }
+  let buf = StringBuilder()
+  if negative {
+    buf.write_char('-')
+  }
+  buf.write_string(int_digits)
+  if dot >= 0 {
+    buf.write_char('.')
+    if frac_part.length() == 0 {
+      buf.write_char('0')
+    } else {
+      buf.write_string(frac_part)
+    }
+  }
+  buf.write_string(exp_part)
+  buf.to_string()
 }
 
 ///|
@@ -592,46 +689,69 @@ fn FilterCursor::parse_number_literal(
 ) -> Value raise FilterError {
   ctx.skip_ws()
   let start = ctx.offset
-  match ctx.read_char() {
-    Some('-') => ()
-    Some('.') => ()
-    Some(c) if c is ('0'..<='9') => ()
-    Some(_) => ctx.invalid_char(shift=-1)
-    None => raise InvalidEof
+  match ctx.peek_char() {
+    Some('-') => ignore(ctx.read_char())
+    _ => ()
   }
-  let mut prev_is_exp_marker = false
-  while ctx.offset < ctx.end_offset {
+  let mut has_digits = false
+  while true {
     match ctx.peek_char() {
-      Some(c) if c is ('0'..<='9' | '.' | 'e' | 'E') => {
+      Some(c) if c is ('0'..<='9') => {
         ignore(ctx.read_char())
-        prev_is_exp_marker = c == 'e' || c == 'E'
+        has_digits = true
       }
-      Some(c) if c is ('+' | '-') =>
-        if prev_is_exp_marker {
-          ignore(ctx.read_char())
-          prev_is_exp_marker = false
-        } else {
-          break
-        }
       _ => break
     }
   }
-  let end = ctx.offset
-  let s = ctx.input.exact_view(start~, end~)
-  let s_str = s.to_owned()
-  let starts_with_dot = s_str.length() > 0 &&
-    s_str.unsafe_get(0).to_int().unsafe_to_char() == '.'
-  let parse_input = if starts_with_dot { "0" + s_str } else { s_str }
-  try parse(parse_input.exact_view()) catch {
-    _ => raise InvalidNumber(filter_offset_to_position(ctx.input, start), s_str)
+  if ctx.peek_char() is Some('.') {
+    ignore(ctx.read_char())
+    while true {
+      match ctx.peek_char() {
+        Some(c) if c is ('0'..<='9') => {
+          ignore(ctx.read_char())
+          has_digits = true
+        }
+        _ => break
+      }
+    }
+  }
+  if !has_digits {
+    let raw = ctx.input.exact_view(start~, end=ctx.offset).to_owned()
+    raise InvalidNumber(filter_offset_to_position(ctx.input, start), raw)
+  }
+  if ctx.peek_char() is Some('e' | 'E') {
+    let saved = ctx.offset
+    ignore(ctx.read_char())
+    match ctx.peek_char() {
+      Some('+' | '-') => ignore(ctx.read_char())
+      _ => ()
+    }
+    let mut exponent_has_digits = false
+    while true {
+      match ctx.peek_char() {
+        Some(c) if c is ('0'..<='9') => {
+          ignore(ctx.read_char())
+          exponent_has_digits = true
+        }
+        _ => break
+      }
+    }
+    if !exponent_has_digits {
+      ctx.offset = saved
+    }
+  }
+  let raw = ctx.input.exact_view(start~, end=ctx.offset).to_owned()
+  let normalized = normalize_jq_number_literal(raw)
+  try parse(normalized.exact_view()) catch {
+    _ => raise InvalidNumber(filter_offset_to_position(ctx.input, start), raw)
   } noraise {
     Number(n, repr) =>
-      if starts_with_dot {
-        Value::number(n)
+      if number_literal_should_preserve_repr(raw.exact_view()) {
+        Value::number(n, repr=raw)
       } else {
         Value::number(n, repr?)
       }
-    _ => raise InvalidNumber(filter_offset_to_position(ctx.input, start), s_str)
+    _ => raise InvalidNumber(filter_offset_to_position(ctx.input, start), raw)
   }
 }
 

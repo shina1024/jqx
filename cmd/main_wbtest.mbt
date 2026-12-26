@@ -433,14 +433,6 @@ test "parse cli inputs raw no-input takes precedence" {
 }
 
 ///|
-test "split error lines keeps trailing empty line" {
-  @debug.assert_eq(split_error_lines("line1\nline2\n"), ["line1", "line2", ""])
-  @debug.assert_eq(split_error_lines("single"), ["single"])
-}
-
-///|
-
-///|
 fn exit_code_matches(actual : Int32?, expected : Int32?) -> Bool {
   match (actual, expected) {
     (None, None) => true
@@ -498,7 +490,8 @@ test "run cli reports missing modules as compile errors" {
   )
   @debug.assert_eq(result.stdout_lines, [])
   @debug.assert_eq(result.stderr_lines, [
-    "jqx: error: module not found: definitely_missing_module_for_jqx_cli_test",
+    "jqx: error: module not found: definitely_missing_module_for_jqx_cli_test", "",
+    "jqx: 1 compile error",
   ])
   @debug.assert_eq(exit_code_matches(result.exit_code, Some(3)), true)
 }
@@ -528,7 +521,7 @@ test "run cli supports input and inputs through one pull cursor" {
   @debug.assert_eq(bounded.stderr_lines, [])
   let shared = run_cli(["jqx", "-c", ". as $x | input"], "1\n2\n3\n")
   @debug.assert_eq(shared.stdout_lines, ["2"])
-  @debug.assert_eq(shared.stderr_lines, ["jqx: error: break"])
+  @debug.assert_eq(shared.stderr_lines, ["jqx: error (at <stdin>:3): break"])
   @debug.assert_eq(shared.exit_code, Some(5))
 }
 
@@ -884,11 +877,58 @@ test "run cli formats compile errors" {
   let result = run_cli(["jqx", ".['x']"], "null")
   @debug.assert_eq(exit_code_matches(result.exit_code, Some(3)), true)
   @debug.assert_eq(result.stdout_lines, [])
-  guard result.stderr_lines.length() == 1 &&
-    result.stderr_lines[0].contains("jqx: error (at <stdin>:1:3):") &&
-    result.stderr_lines[0].contains("Invalid character") else {
-    fail("expected formatted compile error line")
-  }
+  @debug.assert_eq(result.stderr_lines, [
+    "jqx: error: syntax error, unexpected INVALID_CHARACTER at <top-level>, line 1, column 3:",
+    "    .['x']", "      ^", "jqx: 1 compile error",
+  ])
+}
+
+///|
+test "run cli formats unknown function and plural compile errors" {
+  let unknown = run_cli(["jqx", "-n", "nosuchfn"], "")
+  @debug.assert_eq(unknown.stdout_lines, [])
+  @debug.assert_eq(unknown.stderr_lines, [
+    "jqx: error: nosuchfn/0 is not defined at <top-level>, line 1, column 1:", "    nosuchfn",
+    "    ^^^^^^^^", "jqx: 1 compile error",
+  ])
+  @debug.assert_eq(unknown.exit_code, Some(3))
+  let plural = run_cli(["jqx", "-n", "{1+2:3}"], "")
+  @debug.assert_eq(plural.stdout_lines, [])
+  @debug.assert_eq(plural.stderr_lines, [
+    "jqx: error: syntax error, unexpected LITERAL at <top-level>, line 1, column 2:",
+    "    {1+2:3}", "     ^", "jqx: error: May need parentheses around object key expression at <top-level>, line 1, column 2:",
+    "    {1+2:3}", "     ^^^", "jqx: 2 compile errors",
+  ])
+  @debug.assert_eq(plural.exit_code, Some(3))
+}
+
+///|
+test "run cli formats blank filter as compile error" {
+  let result = run_cli(["jqx", "-n", ""], "")
+  @debug.assert_eq(result.stdout_lines, [])
+  @debug.assert_eq(result.stderr_lines, [
+    "jqx: error: Top-level program not given (try \".\")", "jqx: 1 compile error",
+  ])
+  @debug.assert_eq(result.exit_code, Some(3))
+}
+
+///|
+test "run cli formats EOF and unterminated if compile errors" {
+  let eof = run_cli(["jqx", "-n", ".foo |"], "")
+  @debug.assert_eq(eof.stdout_lines, [])
+  @debug.assert_eq(eof.stderr_lines, [
+    "jqx: error: syntax error, unexpected end of file at <top-level>, line 1, column 6:",
+    "    .foo |", "         ^", "jqx: 1 compile error",
+  ])
+  @debug.assert_eq(eof.exit_code, Some(3))
+  let unterminated = run_cli(["jqx", "-n", "if . then ."], "")
+  @debug.assert_eq(unterminated.stdout_lines, [])
+  @debug.assert_eq(unterminated.stderr_lines, [
+    "jqx: error: syntax error, unexpected end of file at <top-level>, line 1, column 11:",
+    "    if . then .", "              ^", "jqx: error: Possibly unterminated 'if' statement at <top-level>, line 1, column 1:",
+    "    if . then .", "    ^^^^^^^^^^^", "jqx: 2 compile errors",
+  ])
+  @debug.assert_eq(unterminated.exit_code, Some(3))
 }
 
 ///|
@@ -902,7 +942,7 @@ test "later inputs still emit after an error and cannot clear its status" {
       "0\n1",
     )
     @debug.assert_eq(r.exit_code, Some(5))
-    @debug.assert_eq(r.stderr_lines, ["jqx: error: e"])
+    @debug.assert_eq(r.stderr_lines, ["jqx: error (at <stdin>:1): e"])
     @debug.assert_eq(r.stdout_lines, if next == "empty" { [] } else { [next] })
   }
 }
@@ -920,7 +960,7 @@ test "explicit halt overrides earlier errors and ends the input stream" {
     )
     @debug.assert_eq(r.exit_code, Some(pair.1))
     @debug.assert_eq(r.stdout_lines, ["1"])
-    @debug.assert_eq(r.stderr_lines, ["jqx: error: e"])
+    @debug.assert_eq(r.stderr_lines, ["jqx: error (at <stdin>:1): e"])
   }
 }
 
@@ -929,7 +969,7 @@ test "raw-output0 rejects embedded NUL and processes the next input" {
   let r = run_cli(["jqx", "--raw-output0", "."], "\"a\\u0000b\"\n\"ok\"")
   @debug.assert_eq(r.stdout_lines, ["ok"])
   @debug.assert_eq(r.stderr_lines, [
-    "jqx: error: Cannot dump a string containing NUL with --raw-output0 option",
+    "jqx: error (at <stdin>:1): Cannot dump a string containing NUL with --raw-output0 option",
   ])
   @debug.assert_eq(r.exit_code, Some(5))
 }
@@ -943,6 +983,24 @@ test "run cli runtime error parity corpus case" {
     result.stderr_lines[0].contains("cannot be parsed as a number") else {
     fail("expected partial output on stdout and runtime error on stderr")
   }
+}
+
+///|
+test "run cli runtime errors include input origin" {
+  let unknown = run_cli(["jqx", "-n", "error(\"boom\")"], "")
+  @debug.assert_eq(unknown.stdout_lines, [])
+  @debug.assert_eq(unknown.stderr_lines, ["jqx: error (at <unknown>): boom"])
+  @debug.assert_eq(unknown.exit_code, Some(5))
+  let non_string = run_cli(["jqx", "-n", "error({a:1})"], "")
+  @debug.assert_eq(non_string.stdout_lines, [])
+  @debug.assert_eq(non_string.stderr_lines, [
+    "jqx: error (at <unknown>) (not a string): {\"a\":1}",
+  ])
+  @debug.assert_eq(non_string.exit_code, Some(5))
+  let stdin = run_cli(["jqx", "error(\"boom\")"], "1\n")
+  @debug.assert_eq(stdin.stdout_lines, [])
+  @debug.assert_eq(stdin.stderr_lines, ["jqx: error (at <stdin>:1): boom"])
+  @debug.assert_eq(stdin.exit_code, Some(5))
 }
 
 ///|
@@ -965,7 +1023,17 @@ test "run cli emits earlier inputs before a later parse error" {
   let result = run_cli(["jqx", "."], "1\n{")
   @debug.assert_eq(result.stdout_lines, ["1"])
   @debug.assert_eq(result.stderr_lines, [
-    "jqx: error (at <stdin>:2:1): Unfinished JSON term at EOF",
+    "jqx: parse error: Unfinished JSON term at EOF at line 2, column 1",
+  ])
+  @debug.assert_eq(result.exit_code, Some(5))
+}
+
+///|
+test "run cli parse errors from inputs report token start line" {
+  let result = run_cli(["jqx", "-n", "inputs"], "1\n{\n\"a\":\n")
+  @debug.assert_eq(result.stdout_lines, ["1"])
+  @debug.assert_eq(result.stderr_lines, [
+    "jqx: error (at <stdin>:3): Unfinished JSON term at EOF at line 4, column 0",
   ])
   @debug.assert_eq(result.exit_code, Some(5))
 }
@@ -978,7 +1046,7 @@ test "run cli keeps earlier runtime errors when a later input fails to parse" {
   )
   @debug.assert_eq(result.stdout_lines, [])
   @debug.assert_eq(result.stderr_lines, [
-    "jqx: error: e", "jqx: error (at <stdin>:2:1): Unfinished JSON term at EOF",
+    "jqx: error (at <stdin>:1): e", "jqx: parse error: Unfinished JSON term at EOF at line 2, column 1",
   ])
   @debug.assert_eq(result.exit_code, Some(5))
 }
@@ -1011,14 +1079,6 @@ test "parse raw lines handles empty and no-trailing-newline" {
   }
   @debug.assert_eq(parse_cli_inputs(cfg, ""), [])
   @debug.assert_eq(parse_cli_inputs(cfg, "last"), [@lib.Value::string("last")])
-}
-
-///|
-test "render error lines skips empties and falls back on blank input" {
-  @debug.assert_eq(render_error_lines("line1\n\nline2\n"), [
-    "jqx: error: line1", "jqx: error: line2",
-  ])
-  @debug.assert_eq(render_error_lines(""), ["jqx: error: "])
 }
 
 ///|

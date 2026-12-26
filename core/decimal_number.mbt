@@ -118,6 +118,12 @@ fn decimal_compare_parts(a : DecimalParts, b : DecimalParts) -> Int32 {
   if a.significant == "0" && b.significant == "0" {
     return 0
   }
+  if a.significant == "0" {
+    return if b.negative { 1 } else { -1 }
+  }
+  if b.significant == "0" {
+    return if a.negative { -1 } else { 1 }
+  }
   if a.negative && !b.negative {
     return -1
   }

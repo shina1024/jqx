@@ -134,7 +134,14 @@ fn filter_error_to_jqx_error(
         column~,
         offset=offset_from_line_column(input, line, column),
       )
-    InvalidEof => jqx_error("filter_invalid_eof", err.to_string())
+    InvalidEof({ line, column, }) =>
+      jqx_error(
+        "filter_invalid_eof",
+        err.to_string(),
+        line~,
+        column~,
+        offset=offset_from_line_column(input, line, column),
+      )
     InvalidNumber({ line, column, }, _) =>
       jqx_error(
         "filter_invalid_number",

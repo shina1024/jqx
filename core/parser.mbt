@@ -9,7 +9,7 @@
 #derive(Eq, Debug)
 pub suberror FilterError {
   InvalidChar(Position, Char)
-  InvalidEof
+  InvalidEof(Position)
   InvalidNumber(Position, String)
   Diagnostics(Array[String])
 }
@@ -17,15 +17,24 @@ pub suberror FilterError {
 ///|
 pub impl Show for FilterError with fn output(self, logger) {
   match self {
-    InvalidChar({ line, column, }, c) =>
+    InvalidChar({ line, column, }, _) =>
       logger
-      ..write_string("Invalid character ")
-      ..write_string(Repr(c).to_string())
-      ..write_string(" at line ")
+      ..write_string(
+        "syntax error, unexpected INVALID_CHARACTER at <top-level>, line ",
+      )
       ..write_object(line)
       ..write_string(", column ")
-      .write_object(column)
-    InvalidEof => logger.write_string("Unexpected end of file")
+      ..write_object(column)
+      .write_string(":")
+    InvalidEof({ line, column, }) =>
+      logger
+      ..write_string(
+        "syntax error, unexpected end of file at <top-level>, line ",
+      )
+      ..write_object(line)
+      ..write_string(", column ")
+      ..write_object(column)
+      .write_string(":")
     InvalidNumber({ line, column, }, s) =>
       logger
       ..write_string("Invalid number ")
@@ -67,9 +76,44 @@ fn parse_filter_ast_with_compile_context(
           "INVALID_CHARACTER",
           expecting="end of file",
         )
+      c if c is ('a'..<='z' | 'A'..<='Z' | '_') =>
+        ctx.raise_syntax_error_at(ctx.offset, "IDENT", expecting="end of file")
+      c if c is ('0'..<='9') =>
+        ctx.raise_syntax_error_at(
+          ctx.offset,
+          "LITERAL",
+          expecting="end of file",
+        )
+      '.' => {
+        if ctx.offset + 1 < ctx.end_offset {
+          let next = ctx.input
+            .unsafe_get(ctx.offset + 1)
+            .to_int()
+            .unsafe_to_char()
+          if next is ('0'..<='9') {
+            ctx.raise_syntax_error_at(
+              ctx.offset,
+              "LITERAL",
+              expecting="end of file",
+            )
+          }
+        }
+        ctx.invalid_char()
+      }
       _ => ctx.invalid_char()
     }
   }
+}
+
+///|
+fn is_blank_filter_input(input : StringView) -> Bool {
+  for i in 0..<input.length() {
+    match input.unsafe_get(i).to_int().unsafe_to_char() {
+      ' ' | '\t' | '\r' | '\n' => ()
+      _ => return false
+    }
+  }
+  true
 }
 
 ///|
@@ -92,6 +136,9 @@ pub fn compile_with_host(
   input : StringView,
   host : CompileHost,
 ) -> Filter raise FilterError {
+  if is_blank_filter_input(input) {
+    raise Diagnostics(["Top-level program not given (try \".\")"])
+  }
   let filter = parse_filter_ast(input, host~)
   validate_filter_compile_diagnostics(filter, input)
   filter
@@ -115,6 +162,9 @@ pub fn compile_with_initial_vars_and_host(
   vars : Array[String],
   host : CompileHost,
 ) -> Filter raise FilterError {
+  if is_blank_filter_input(input) {
+    raise Diagnostics(["Top-level program not given (try \".\")"])
+  }
   let filter = parse_filter_ast(input, host~)
   validate_filter_compile_diagnostics_with_vars(filter, input, vars)
   filter

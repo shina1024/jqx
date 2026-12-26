@@ -68,6 +68,7 @@ priv struct CliInputFeed {
   mut newline_count : Int32
   mut last_line : Int32
   mut last_filename : String?
+  mut last_error_origin_line : Int32
   mut active_filename : String
   mut open_error : String?
   mut warnings : Array[String]
@@ -120,6 +121,7 @@ fn CliInputFeed::make_with_source(
     newline_count: 0,
     last_line: 0,
     last_filename: None,
+    last_error_origin_line: 0,
     active_filename: "<stdin>",
     open_error: None,
     warnings: [],
@@ -301,6 +303,11 @@ fn CliInputFeed::current_filename(self : CliInputFeed) -> String {
 }
 
 ///|
+fn CliInputFeed::last_error_origin_line(self : CliInputFeed) -> Int32 {
+  self.last_error_origin_line
+}
+
+///|
 fn CliInputFeed::open_error_message(self : CliInputFeed) -> String? {
   self.open_error
 }
@@ -377,12 +384,16 @@ fn CliInputFeed::next_current_value(
         return Some((value, reader.last_line()))
       Some(@lib.JsonReadItem::Warning(message)) =>
         if explicit {
+          self.last_error_origin_line = reader.token_start_line()
           raise ParseMessage(message)
         } else {
           self.warnings.push(message)
           continue
         }
-      Some(@lib.JsonReadItem::Fatal(message)) => raise ParseMessage(message)
+      Some(@lib.JsonReadItem::Fatal(message)) => {
+        self.last_error_origin_line = reader.token_start_line()
+        raise ParseMessage(message)
+      }
       None => {
         if self.source_done {
           self.done = true
@@ -459,6 +470,10 @@ fn CliInputFeed::next_value(
   while true {
     if self.done {
       if !self.load_next_source() {
+        if self.last_filename is None {
+          self.last_filename = Some(self.active_filename)
+          self.last_line = 0
+        }
         return None
       }
     }

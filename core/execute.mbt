@@ -29,7 +29,10 @@ pub impl Show for EvalError with fn output(self, logger) {
     Thrown(value) =>
       match value {
         String(s) => logger.write_string(s)
-        _ => logger.write_string(value.to_json_string())
+        _ =>
+          logger
+          ..write_string("(not a string): ")
+          .write_string(value.to_json_string())
       }
     UnknownFunction(name) => logger.write_string("Unknown function: " + name)
     UnknownVariable(name) => logger.write_string("Unknown variable: $" + name)

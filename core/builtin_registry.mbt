@@ -25,3 +25,144 @@ fn builtin_list() -> Array[Value] {
   }
   out
 }
+
+///|
+/// Returns true when the compiler accepts `name` at `arity`. The dispatch
+/// tables remain the source of truth for execution; this table mirrors their
+/// supported signatures so unknown functions fail at compile time like jq.
+fn builtin_signature_supported(name : String, arity : Int32) -> Bool {
+  if name.has_prefix("@") {
+    return arity == 0
+  }
+  match name {
+    "del" | "pick" | "truncate_stream" => arity >= 1
+    "add" => arity >= 0
+    "range" => arity >= 1 && arity <= 3
+    "split" | "splits" | "test" | "scan" | "match" | "capture" =>
+      arity == 1 || arity == 2
+    "IN" | "nth" => arity == 1 || arity == 2
+    "any" | "all" | "recurse" => arity >= 0 && arity <= 2
+    "error"
+    | "halt_error"
+    | "first"
+    | "last"
+    | "flatten"
+    | "combinations"
+    | "paths" => arity == 0 || arity == 1
+    "sub" | "gsub" => arity == 2 || arity == 3
+    "getpath"
+    | "delpaths"
+    | "path"
+    | "startswith"
+    | "endswith"
+    | "ltrimstr"
+    | "trimstr"
+    | "rtrimstr"
+    | "join"
+    | "index"
+    | "rindex"
+    | "indices"
+    | "_strindices"
+    | "contains"
+    | "inside"
+    | "has"
+    | "in"
+    | "sort_by"
+    | "group_by"
+    | "min_by"
+    | "max_by"
+    | "unique_by"
+    | "bsearch"
+    | "__neg"
+    | "strftime"
+    | "strflocaltime"
+    | "strptime"
+    | "select"
+    | "map"
+    | "map_values"
+    | "repeat"
+    | "walk"
+    | "isempty"
+    | "with_entries"
+    | "fromstream" => arity == 1
+    "setpath"
+    | "pow"
+    | "INDEX"
+    | "JOIN"
+    | "limit"
+    | "skip"
+    | "while"
+    | "until"
+    | "_slice" => arity == 2
+    "_set_slice" => arity == 3
+    "abs"
+    | "ascii_downcase"
+    | "ascii_upcase"
+    | "atan"
+    | "builtins"
+    | "cos"
+    | "debug"
+    | "env"
+    | "explode"
+    | "fabs"
+    | "finites"
+    | "floor"
+    | "from_entries"
+    | "fromdate"
+    | "fromdateiso8601"
+    | "fromjson"
+    | "gmtime"
+    | "halt"
+    | "have_decnum"
+    | "implode"
+    | "infinite"
+    | "input"
+    | "input_filename"
+    | "input_line_number"
+    | "inputs"
+    | "isfinite"
+    | "isinfinite"
+    | "isnan"
+    | "keys"
+    | "keys_unsorted"
+    | "length"
+    | "localtime"
+    | "log2"
+    | "ltrim"
+    | "max"
+    | "min"
+    | "mktime"
+    | "modulemeta"
+    | "nan"
+    | "now"
+    | "nulls"
+    | "numbers"
+    | "objects"
+    | "reverse"
+    | "round"
+    | "rtrim"
+    | "scalars"
+    | "sin"
+    | "sort"
+    | "sqrt"
+    | "strings"
+    | "to_entries"
+    | "toboolean"
+    | "todate"
+    | "todateiso8601"
+    | "tojson"
+    | "tonumber"
+    | "tostream"
+    | "tostring"
+    | "transpose"
+    | "trim"
+    | "type"
+    | "unique"
+    | "utf8bytelength"
+    | "values"
+    | "booleans"
+    | "arrays"
+    | "iterables" => arity == 0
+    _ => false
+  }
+}
