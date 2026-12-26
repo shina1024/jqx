@@ -332,29 +332,22 @@ test "execute def edge semantics compatibility" {
 }
 
 ///|
-test "execute import/include missing module compatibility" {
+test "compile import/include missing module compatibility" {
   clear_module_sources()
-  guard (try
-    execute(compile("import \"a\" as foo; foo::a"), must_parse("null"))
-  catch {
-    err => err.to_string() == "module not found: a"
-  } noraise {
-    _ => false
-  }) else {
-    fail("expected missing module error for import")
+  let import_error = try {
+    ignore(compile("import \"a\" as foo; foo::a"))
+    ""
+  } catch {
+    err => err.to_string()
   }
-  guard (try
-    execute(
-      compile("include \"shadow1\"; include \"shadow2\"; e"),
-      must_parse("null"),
-    )
-  catch {
-    err => err.to_string() == "module not found: shadow2"
-  } noraise {
-    _ => false
-  }) else {
-    fail("expected missing module error for include")
+  @debug.assert_eq(import_error, "module not found: a")
+  let include_error = try {
+    ignore(compile("include \"shadow1\"; include \"shadow2\"; e"))
+    ""
+  } catch {
+    err => err.to_string()
   }
+  @debug.assert_eq(include_error, "module not found: shadow2")
   clear_module_sources()
 }
 

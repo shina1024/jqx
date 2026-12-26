@@ -36,14 +36,13 @@ test "compile_without_host_does_not_read_the_filesystem" {
   clear_module_sources()
   clear_module_search_paths()
   set_module_search_paths(["third_party/jq-tests/tests/modules"])
-  let filter = compile("import \"a\" as foo; foo::a")
   let message = try {
-    ignore(execute(filter, must_parse("null")))
+    ignore(compile("import \"a\" as foo; foo::a"))
     ""
   } catch {
     err => err.to_string()
   }
-  @debug.assert_eq(message.contains("module not found: a"), true)
+  @debug.assert_eq(message, "module not found: a")
   clear_module_search_paths()
   clear_module_sources()
 }

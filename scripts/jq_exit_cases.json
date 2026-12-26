@@ -84,5 +84,17 @@
     "expect_error_mode": "ignore_msg",
     "source_kind": "compile_fail",
     "expect_status": 2
+  },
+  {
+    "name": "exit-module-not-found",
+    "filter": "include \"definitely_missing_module_for_jqx_exit_case\"; .",
+    "input": "",
+    "jq_args": ["-n", "-L", "cmd/testdata"],
+    "jqx_args": ["-n", "-L", "cmd/testdata"],
+    "jqx_use_stdin": true,
+    "expect_error": true,
+    "expect_error_mode": "strict",
+    "source_kind": "compile_fail",
+    "expect_status": 3
   }
 ]

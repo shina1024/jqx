@@ -29,12 +29,7 @@ fn FilterCursor::parse_scoped(
   ctx.parse_optional_module_declaration()
   let (module_defs, missing_module) = ctx.parse_module_prefix()
   match missing_module {
-    Some(module_name) => {
-      ctx.offset = ctx.end_offset
-      return Filter::call("error", [
-        Filter::literal(Value::string("module not found: " + module_name)),
-      ])
-    }
+    Some(module_name) => raise Diagnostics(["module not found: " + module_name])
     None => ()
   }
   let all_defs = module_defs.copy()

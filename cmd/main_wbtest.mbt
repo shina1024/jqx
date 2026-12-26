@@ -489,6 +489,21 @@ test "run cli reports arg parse errors with short usage" {
 }
 
 ///|
+test "run cli reports missing modules as compile errors" {
+  let result = run_cli(
+    [
+      "jqx", "-n", "-L", "cmd/testdata", "include \"definitely_missing_module_for_jqx_cli_test\"; .",
+    ],
+    "",
+  )
+  @debug.assert_eq(result.stdout_lines, [])
+  @debug.assert_eq(result.stderr_lines, [
+    "jqx: error: module not found: definitely_missing_module_for_jqx_cli_test",
+  ])
+  @debug.assert_eq(exit_code_matches(result.exit_code, Some(3)), true)
+}
+
+///|
 test "run cli executes stdin input" {
   let result = run_cli(["jqx", ".foo"], "{\"foo\":1}")
   @debug.assert_eq(result.stdout_lines, ["1"])
