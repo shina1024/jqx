@@ -140,4 +140,5 @@ fn cli_runtime_host(
   @lib.RuntimeHost::default()
   .with_env(@env.get_env_vars())
   .with_initial_vars(vars)
+  .with_local_datetime(cli_local_datetime_internal)
 }

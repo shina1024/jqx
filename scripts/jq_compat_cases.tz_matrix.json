@@ -51,6 +51,16 @@
     "input": "0"
   },
   {
+    "name": "tz-upstream-localtime",
+    "filter": "localtime",
+    "input": "1704067200"
+  },
+  {
+    "name": "tz-upstream-strflocaltime-format",
+    "filter": "strflocaltime(\"%Y-%m-%dT%H:%M:%S\")",
+    "input": "1704067200"
+  },
+  {
     "name": "tz-upstream-fromdate",
     "filter": "fromdate",
     "input": "\"2038-01-19T03:14:08Z\""
