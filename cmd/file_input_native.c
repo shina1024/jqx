@@ -1,5 +1,6 @@
 #include "moonbit.h"
 
+#include <errno.h>
 #include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -9,6 +10,8 @@
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
+#else
+#include <unistd.h>
 #endif
 
 static char *jqx_cli_copy_path(moonbit_bytes_t path, int32_t path_len) {
@@ -97,4 +100,30 @@ MOONBIT_FFI_EXPORT int32_t jqx_cli_set_binary_mode_ffi(void) {
 
 MOONBIT_FFI_EXPORT int32_t jqx_cli_flush_stdout_ffi(void) {
   return fflush(stdout) == 0 ? 0 : -1;
+}
+
+MOONBIT_FFI_EXPORT int32_t jqx_cli_stdin_read_ffi(
+  moonbit_bytes_t out,
+  int32_t out_len
+) {
+  if (out == NULL || out_len <= 0) {
+    return 0;
+  }
+  for (;;) {
+#ifdef _WIN32
+    int got = _read(_fileno(stdin), out, (unsigned int)out_len);
+#else
+    ssize_t got = read(fileno(stdin), out, (size_t)out_len);
+#endif
+    if (got < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      return -1;
+    }
+    if (got > INT_MAX) {
+      return -1;
+    }
+    return (int32_t)got;
+  }
 }

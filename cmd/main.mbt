@@ -1,4 +1,7 @@
 ///|
+const CLI_INPUT_COMPACT_THRESHOLD : Int32 = 32768
+
+///|
 /// Pull-based CLI input feed. The command loop and the filter's `input` /
 /// `inputs` share one cursor, so consuming a value in a subexpression advances
 /// the outer command iteration as well.
@@ -13,13 +16,51 @@ suberror CliInputError {
 }
 
 ///|
+priv struct CliStdinSource {
+  next_chunk : () -> String?
+}
+
+///|
+fn CliStdinSource::from_chunks(chunks : Array[String]) -> CliStdinSource {
+  let queue = chunks.copy()
+  let index = [0]
+  {
+    next_chunk: fn() -> String? {
+      if index[0] < queue.length() {
+        let chunk = queue[index[0]]
+        index[0] += 1
+        Some(chunk)
+      } else {
+        None
+      }
+    },
+  }
+}
+
+///|
+fn CliStdinSource::buffered(text : String) -> CliStdinSource {
+  if text.length() == 0 {
+    CliStdinSource::from_chunks([])
+  } else {
+    CliStdinSource::from_chunks([text])
+  }
+}
+
+///|
+fn CliStdinSource::live() -> CliStdinSource {
+  { next_chunk: fn() { read_stdin_chunk() }, }
+}
+
+///|
 priv struct CliInputFeed {
   cfg : CliArgs
-  stdin_text : String
+  stdin_source : CliStdinSource
   specs : Array[CliInputSpec]
   mut spec_index : Int32
   mut text : String
   mut start : Int32
+  mut source_done : Bool
+  mut source_newlines : Int32
   mut done : Bool
   mut slurp_loaded : Bool
   mut reader : @lib.JsonReader?
@@ -33,7 +74,24 @@ priv struct CliInputFeed {
 }
 
 ///|
-fn CliInputFeed::make(cfg : CliArgs, stdin_text : String) -> CliInputFeed {
+fn CliInputFeed::make(
+  cfg : CliArgs,
+  stdin_text : String,
+  stream_stdin~ : Bool = false,
+) -> CliInputFeed {
+  let source = if stream_stdin {
+    CliStdinSource::live()
+  } else {
+    CliStdinSource::buffered(stdin_text)
+  }
+  CliInputFeed::make_with_source(cfg, source)
+}
+
+///|
+fn CliInputFeed::make_with_source(
+  cfg : CliArgs,
+  stdin_source : CliStdinSource,
+) -> CliInputFeed {
   let specs = []
   if cfg.inputs.length() == 0 {
     specs.push(Stdin)
@@ -48,11 +106,13 @@ fn CliInputFeed::make(cfg : CliArgs, stdin_text : String) -> CliInputFeed {
   }
   {
     cfg,
-    stdin_text,
+    stdin_source,
     specs,
     spec_index: 0,
     text: "",
     start: 0,
+    source_done: true,
+    source_newlines: 0,
     done: true,
     slurp_loaded: false,
     reader: None,
@@ -64,6 +124,17 @@ fn CliInputFeed::make(cfg : CliArgs, stdin_text : String) -> CliInputFeed {
     open_error: None,
     warnings: [],
   }
+}
+
+///|
+fn count_newlines(text : String) -> Int32 {
+  let mut count = 0
+  for i in 0..<text.length() {
+    if text.unsafe_get(i) == '\n' {
+      count += 1
+    }
+  }
+  count
 }
 
 ///|
@@ -99,38 +170,25 @@ fn CliInputFeed::line_for_position(self : CliInputFeed, pos : Int32) -> Int32 {
 }
 
 ///|
-fn CliInputFeed::load_next_source(self : CliInputFeed) -> Bool {
-  if self.open_error is Some(_) {
-    return false
-  }
-  if self.spec_index >= self.specs.length() {
-    return false
-  }
-  let spec = self.specs[self.spec_index]
-  self.spec_index += 1
-  let text = match spec {
-    Stdin => self.stdin_text
-    File(path) =>
-      match read_cli_file(path) {
-        Ok(input) => input
-        Err(message) => {
-          self.active_filename = path
-          self.last_filename = Some(path)
-          self.last_line = 0
-          self.open_error = Some(message)
-          return false
+fn CliInputFeed::next_stdin_chunk(self : CliInputFeed) -> String? {
+  while !self.source_done {
+    match (self.stdin_source.next_chunk)() {
+      Some(chunk) =>
+        if chunk.length() > 0 {
+          self.source_newlines += count_newlines(chunk)
+          return Some(chunk)
         }
+      None => {
+        self.source_done = true
+        return None
       }
+    }
   }
-  let filename = match spec {
-    Stdin => "<stdin>"
-    File(path) => path
-  }
-  self.text = text
-  self.active_filename = filename
-  self.start = 0
-  self.done = false
-  self.reader = None
+  None
+}
+
+///|
+fn CliInputFeed::init_reader(self : CliInputFeed) -> Unit {
   if !self.cfg.raw_input {
     let mode = if self.cfg.stream_errors {
       @lib.JsonReadMode::Errors
@@ -144,13 +202,83 @@ fn CliInputFeed::load_next_source(self : CliInputFeed) -> Bool {
       seq=self.cfg.seq,
       max_depth=@lib.MAX_PARSE_DEPTH,
     )
-    reader.feed(text)
-    reader.finish()
+    if self.source_done {
+      reader.feed(self.text)
+      reader.finish()
+      self.text = ""
+    }
     self.reader = Some(reader)
   }
+}
+
+///|
+fn CliInputFeed::load_next_source(self : CliInputFeed) -> Bool {
+  if self.open_error is Some(_) {
+    return false
+  }
+  if self.spec_index >= self.specs.length() {
+    return false
+  }
+  let spec = self.specs[self.spec_index]
+  self.spec_index += 1
+  match spec {
+    Stdin => {
+      self.text = ""
+      self.active_filename = "<stdin>"
+      self.start = 0
+      self.source_done = false
+      self.source_newlines = 0
+    }
+    File(path) =>
+      match read_cli_file(path) {
+        Ok(input) => {
+          self.text = input
+          self.active_filename = path
+          self.start = 0
+          self.source_done = true
+          self.source_newlines = count_newlines(input)
+        }
+        Err(message) => {
+          self.active_filename = path
+          self.last_filename = Some(path)
+          self.last_line = 0
+          self.open_error = Some(message)
+          return false
+        }
+      }
+  }
+  self.done = false
+  self.reader = None
   self.counted_through = 0
   self.newline_count = 0
+  self.init_reader()
   true
+}
+
+///|
+fn CliInputFeed::compact_consumed_prefix(
+  self : CliInputFeed,
+  consumed : Int32,
+) -> Unit {
+  if consumed <= 0 {
+    return
+  }
+  let len = self.text.length()
+  if consumed < CLI_INPUT_COMPACT_THRESHOLD && consumed < len {
+    return
+  }
+  ignore(self.line_for_position(consumed))
+  if consumed >= len {
+    self.text = ""
+  } else {
+    self.text = self.text.exact_view(start=consumed).to_owned()
+  }
+  self.start = if self.start > consumed { self.start - consumed } else { 0 }
+  self.counted_through = if self.counted_through > consumed {
+    self.counted_through - consumed
+  } else {
+    0
+  }
 }
 
 ///|
@@ -185,39 +313,58 @@ fn CliInputFeed::take_warnings(self : CliInputFeed) -> Array[String] {
 }
 
 ///|
-fn CliInputFeed::next_current_value(
-  self : CliInputFeed,
-  explicit~ : Bool = false,
-) -> (@lib.Value, Int32)? raise CliInputError {
+fn CliInputFeed::next_raw_value(self : CliInputFeed) -> (@lib.Value, Int32)? {
+  let mut scan = self.start
   while true {
-    if self.done {
-      return None
-    }
     let len = self.text.length()
-    if self.cfg.raw_input {
-      if self.start >= len {
-        self.done = true
-        return None
-      }
-      let mut end_ = self.start
-      while end_ < len && self.text.unsafe_get(end_) != '\n' {
-        end_ += 1
-      }
-      let line_number = self.line_for_position(end_)
-      let line_text = if end_ < len {
-        let value = self.text.exact_view(start=self.start, end=end_).to_owned()
-        self.start = end_ + 1
-        value
-      } else {
-        let value = self.text.exact_view(start=self.start).to_owned()
+    if scan >= len {
+      if self.source_done {
+        if self.start >= len {
+          self.done = true
+          return None
+        }
+        let line_number = self.line_for_position(scan)
+        let line_text = self.text.exact_view(start=self.start).to_owned()
         self.start = len
         self.done = true
-        value
+        return Some(
+          (@lib.Value::string(trim_single_trailing_cr(line_text)), line_number),
+        )
       }
+      match self.next_stdin_chunk() {
+        Some(chunk) => self.text = self.text + chunk
+        None => ()
+      }
+      continue
+    }
+    if self.text.unsafe_get(scan) == '\n' {
+      let line_number = self.line_for_position(scan)
+      let line_text = self.text
+        .exact_view(start=self.start, end=scan)
+        .to_owned()
+      self.start = scan + 1
+      self.compact_consumed_prefix(self.start)
       return Some(
         (@lib.Value::string(trim_single_trailing_cr(line_text)), line_number),
       )
     }
+    scan += 1
+  }
+  None
+}
+
+///|
+fn CliInputFeed::next_current_value(
+  self : CliInputFeed,
+  explicit~ : Bool = false,
+) -> (@lib.Value, Int32)? raise CliInputError {
+  if self.done {
+    return None
+  }
+  if self.cfg.raw_input {
+    return self.next_raw_value()
+  }
+  while true {
     let reader = match self.reader {
       Some(reader) => reader
       None => {
@@ -237,8 +384,20 @@ fn CliInputFeed::next_current_value(
         }
       Some(@lib.JsonReadItem::Fatal(message)) => raise ParseMessage(message)
       None => {
-        self.done = true
-        return None
+        if self.source_done {
+          self.done = true
+          return None
+        }
+        match self.next_stdin_chunk() {
+          Some(chunk) => {
+            reader.feed(chunk)
+            continue
+          }
+          None => {
+            reader.finish()
+            continue
+          }
+        }
       }
     }
   }
@@ -253,7 +412,17 @@ fn CliInputFeed::load_slurp(
   let raw = StringBuilder()
   while self.load_next_source() {
     if self.cfg.raw_input {
-      raw.write_string(self.text)
+      if self.text.length() > self.start {
+        raw.write_string(self.text.exact_view(start=self.start).to_owned())
+      }
+      self.text = ""
+      self.start = 0
+      while !self.source_done {
+        match self.next_stdin_chunk() {
+          Some(chunk) => raw.write_string(chunk)
+          None => ()
+        }
+      }
     } else {
       while true {
         match self.next_current_value() {
@@ -263,7 +432,7 @@ fn CliInputFeed::load_slurp(
       }
     }
     self.last_filename = Some(self.active_filename)
-    self.last_line = self.line_for_position(self.text.length())
+    self.last_line = self.source_newlines
   }
   if self.cfg.raw_input {
     Some(@lib.Value::string(raw.to_string()))

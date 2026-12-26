@@ -25,11 +25,7 @@ fn cli_path_bytes(path : String) -> Bytes {
 }
 
 ///|
-fn decode_cli_utf8(bytes : Bytes) -> String {
-  let ints = []
-  for i in 0..<bytes.length() {
-    ints.push(bytes[i].to_int())
-  }
+fn decode_cli_utf8_ints(ints : Array[Int32]) -> String {
   let buf = StringBuilder()
   let mut i = 0
   while i < ints.length() {
@@ -45,6 +41,20 @@ fn decode_cli_utf8(bytes : Bytes) -> String {
     }
   }
   buf.to_string()
+}
+
+///|
+fn decode_cli_utf8_prefix(bytes : Bytes, len : Int32) -> String {
+  let ints = []
+  for i in 0..<len {
+    ints.push(bytes[i].to_int())
+  }
+  decode_cli_utf8_ints(ints)
+}
+
+///|
+fn decode_cli_utf8(bytes : Bytes) -> String {
+  decode_cli_utf8_prefix(bytes, bytes.length())
 }
 
 ///|

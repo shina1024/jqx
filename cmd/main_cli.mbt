@@ -106,57 +106,6 @@ fn cli_compile_host() -> @lib.CompileHost {
 }
 
 ///|
-fn filter_text_reads_input(filter : String) -> Bool {
-  try {
-    let compiled = @lib.compile_with_host(filter, cli_compile_host())
-    @lib.filter_reads_input(compiled)
-  } catch {
-    _ => false
-  } noraise {
-    result => result
-  }
-}
-
-///|
-fn cli_has_stdin_operand(inputs : Array[String]) -> Bool {
-  for input in inputs {
-    if input == "-" {
-      return true
-    }
-  }
-  false
-}
-
-///|
-fn cli_needs_stdin(args : Array[String]) -> Bool {
-  match parse_cli_args(args) {
-    Ok(cfg) => {
-      let filter_text = match resolve_cli_filter(cfg) {
-        Ok(text) => text
-        Err(_) => return false
-      }
-      let argv0 = if args.length() > 0 { args[0] } else { "" }
-      configure_module_search_paths(cfg, argv0~)
-      let reads_input = filter_text_reads_input(filter_text)
-      if cfg.no_input {
-        if cfg.inputs.length() == 0 {
-          reads_input
-        } else if cli_has_stdin_operand(cfg.inputs) {
-          reads_input
-        } else {
-          false
-        }
-      } else if cfg.inputs.length() == 0 {
-        true
-      } else {
-        cli_has_stdin_operand(cfg.inputs)
-      }
-    }
-    Err(_) => false
-  }
-}
-
-///|
 fn cli_prepare_io(args : Array[String]) -> Unit {
   match parse_cli_args(args) {
     Ok(cfg) => if cfg.binary { cli_set_binary_mode() }
@@ -241,6 +190,7 @@ fn execute_cli(
   args : Array[String],
   stdin_text : String,
   emit : (CliArgs, @lib.Value) -> Unit,
+  stream_stdin~ : Bool = false,
 ) -> CliExecutionResult {
   let parsed = parse_cli_args(args)
   guard parsed is Ok(cfg) else {
@@ -365,7 +315,7 @@ fn execute_cli(
   let fatal_open_error : Array[String?] = [None]
   let fatal_open_error_reported = [false]
   let had_error = [false]
-  let feed = CliInputFeed::make(cfg, stdin_text)
+  let feed = CliInputFeed::make(cfg, stdin_text, stream_stdin~)
   let input_origin = fn() { feed.input_origin() }
   fn flush_warnings() {
     for warning in feed.take_warnings() {

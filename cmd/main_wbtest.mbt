@@ -618,6 +618,114 @@ test "run cli input_line_number tracks raw, slurp, seq, and stream modes" {
 }
 
 ///|
+test "cli input feed reads chunked json lazily" {
+  let cfg = { ..CliArgs::default(), }
+  let feed = CliInputFeed::make_with_source(
+    cfg,
+    CliStdinSource::from_chunks(["{\"a\":", "1}\n", "2\n"]),
+  )
+  @debug.assert_eq(
+    feed.next_value(),
+    Some(@lib.Value::object({ "a": @lib.Value::number(1.0) })),
+  )
+  @debug.assert_eq(feed.input_origin(), (@lib.Value::string("<stdin>"), 1))
+  @debug.assert_eq(feed.next_value(), Some(@lib.Value::number(2.0)))
+  @debug.assert_eq(feed.input_origin(), (@lib.Value::string("<stdin>"), 2))
+  @debug.assert_eq(feed.next_value(), None)
+}
+
+///|
+test "cli input feed stops after the requested chunk" {
+  let cfg = { ..CliArgs::default(), }
+  let chunks = ["1\n", "2\n", "3\n"]
+  let index = [0]
+  let calls = [0]
+  let source = {
+    next_chunk: fn() -> String? {
+      calls[0] += 1
+      if index[0] < chunks.length() {
+        let chunk = chunks[index[0]]
+        index[0] += 1
+        Some(chunk)
+      } else {
+        None
+      }
+    },
+  }
+  let feed = CliInputFeed::make_with_source(cfg, source)
+  @debug.assert_eq(calls[0], 0)
+  @debug.assert_eq(feed.next_value(), Some(@lib.Value::number(1.0)))
+  @debug.assert_eq(calls[0], 1)
+  @debug.assert_eq(feed.next_value(), Some(@lib.Value::number(2.0)))
+  @debug.assert_eq(calls[0], 2)
+}
+
+///|
+test "cli input feed reads chunked raw lines and tracks line numbers" {
+  let cfg = { ..CliArgs::default(), raw_input: true, }
+  let feed = CliInputFeed::make_with_source(
+    cfg,
+    CliStdinSource::from_chunks(["a\nb", "\nc\n"]),
+  )
+  @debug.assert_eq(feed.next_value(), Some(@lib.Value::string("a")))
+  @debug.assert_eq(feed.input_origin(), (@lib.Value::string("<stdin>"), 1))
+  @debug.assert_eq(feed.next_value(), Some(@lib.Value::string("b")))
+  @debug.assert_eq(feed.input_origin(), (@lib.Value::string("<stdin>"), 2))
+  @debug.assert_eq(feed.next_value(), Some(@lib.Value::string("c")))
+  @debug.assert_eq(feed.input_origin(), (@lib.Value::string("<stdin>"), 3))
+  @debug.assert_eq(feed.next_value(), None)
+}
+
+///|
+test "cli input feed compacts large consumed raw prefixes" {
+  let cfg = { ..CliArgs::default(), raw_input: true, }
+  let long_line = StringBuilder()
+  for _ in 0..<40000 {
+    long_line.write_char('a')
+  }
+  let input = long_line.to_string() + "\nb\n"
+  let feed = CliInputFeed::make_with_source(
+    cfg,
+    CliStdinSource::from_chunks([input]),
+  )
+  match feed.next_value() {
+    Some(@lib.Value::String(line)) => @debug.assert_eq(line.length(), 40000)
+    _ => fail("expected long raw line")
+  }
+  @debug.assert_eq(feed.input_origin(), (@lib.Value::string("<stdin>"), 1))
+  @debug.assert_eq(feed.next_value(), Some(@lib.Value::string("b")))
+  @debug.assert_eq(feed.input_origin(), (@lib.Value::string("<stdin>"), 2))
+  @debug.assert_eq(feed.next_value(), None)
+}
+
+///|
+test "cli input feed slurps chunked input with source newline count" {
+  let cfg = { ..CliArgs::default(), slurp: true, }
+  let feed = CliInputFeed::make_with_source(
+    cfg,
+    CliStdinSource::from_chunks(["1\n", "2\n", "3\n"]),
+  )
+  @debug.assert_eq(
+    feed.next_value(),
+    Some(
+      @lib.Value::array([
+        @lib.Value::number(1.0),
+        @lib.Value::number(2.0),
+        @lib.Value::number(3.0),
+      ]),
+    ),
+  )
+  @debug.assert_eq(feed.input_origin(), (@lib.Value::string("<stdin>"), 3))
+  let raw_cfg = { ..CliArgs::default(), raw_input: true, slurp: true, }
+  let raw_feed = CliInputFeed::make_with_source(
+    raw_cfg,
+    CliStdinSource::from_chunks(["a\n", "b\n"]),
+  )
+  @debug.assert_eq(raw_feed.next_value(), Some(@lib.Value::string("a\nb\n")))
+  @debug.assert_eq(raw_feed.input_origin(), (@lib.Value::string("<stdin>"), 2))
+}
+
+///|
 test "run cli --stream feeds events through the shared input cursor" {
   let direct = run_cli(["jqx", "-c", "--stream", "."], "{\"a\":[1,2]}")
   @debug.assert_eq(direct.stdout_lines, [
@@ -904,33 +1012,6 @@ test "jq colors warning is prepended to stderr lines" {
     "Failed to set $JQ_COLORS", "error",
   ])
   @debug.assert_eq(with_jq_colors_warning(["error"], true), ["error"])
-}
-
-///|
-test "cli reads stdin only for parsed stdin input" {
-  @debug.assert_eq(cli_needs_stdin(["jqx"]), true)
-  @debug.assert_eq(cli_needs_stdin(["jqx", "."]), true)
-  @debug.assert_eq(cli_needs_stdin(["jqx", ".", "1"]), false)
-  @debug.assert_eq(cli_needs_stdin(["jqx", "-n", "."]), false)
-  @debug.assert_eq(cli_needs_stdin(["jqx", "-n", "inputs"]), true)
-  @debug.assert_eq(cli_needs_stdin(["jqx", "-n", "def input: 1; input"]), false)
-  @debug.assert_eq(
-    cli_needs_stdin(["jqx", "-n", "def f(input): first(input); f(3)"]),
-    false,
-  )
-  @debug.assert_eq(cli_needs_stdin(["jqx", "-n", "def f: input; f"]), true)
-  @debug.assert_eq(
-    cli_needs_stdin(["jqx", ".", "cmd/testdata/first.json"]),
-    false,
-  )
-  @debug.assert_eq(cli_needs_stdin(["jqx", ".", "-"]), true)
-  @debug.assert_eq(
-    cli_needs_stdin(["jqx", "-n", "inputs", "cmd/testdata/first.json"]),
-    false,
-  )
-  @debug.assert_eq(cli_needs_stdin(["jqx", "-n", "inputs", "-"]), true)
-  @debug.assert_eq(cli_needs_stdin(["jqx", "-n", ".", "-"]), false)
-  @debug.assert_eq(cli_needs_stdin(["jqx", "-L"]), false)
 }
 
 ///|

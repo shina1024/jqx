@@ -66,6 +66,7 @@ struct JsonReader {
   mut counted_through : Int32
   mut newline_count : Int32
   mut token_end : Int32
+  mut start_checked : Bool
 }
 
 ///|
@@ -98,6 +99,7 @@ pub fn JsonReader::new(
     counted_through: 0,
     newline_count: 0,
     token_end: 0,
+    start_checked: false,
   }
 }
 
@@ -599,16 +601,54 @@ fn JsonReader::finish_input(self : JsonReader) -> Unit {
 }
 
 ///|
+fn JsonReader::maybe_compact(self : JsonReader) -> Unit {
+  if self.offset == 0 {
+    return
+  }
+  if self.pending_index < self.pending.length() {
+    return
+  }
+  match self.lex_state {
+    LexBare | LexString | LexEscaped => return
+    _ => ()
+  }
+  let len = self.text.length()
+  if self.offset < 32768 && self.offset < len {
+    return
+  }
+  let consumed = self.offset
+  ignore(self.line_for_position(consumed))
+  if consumed >= len {
+    self.text = ""
+  } else {
+    self.text = self.text.exact_view(start=consumed).to_owned()
+  }
+  self.offset = 0
+  self.counted_through = if self.counted_through > consumed {
+    self.counted_through - consumed
+  } else {
+    0
+  }
+  self.token_end = if self.token_end > consumed {
+    self.token_end - consumed
+  } else {
+    0
+  }
+}
+
+///|
 pub fn JsonReader::next(self : JsonReader) -> JsonReadItem? {
   if self.fatal is Some(message) {
     self.fatal = None
     return Some(Fatal(message))
   }
-  if self.offset == 0 &&
-    self.text.length() > 0 &&
-    self.text.unsafe_get(0) == '\u{FEFF}' {
-    self.offset = 1
+  if !self.start_checked && self.text.length() > 0 {
+    self.start_checked = true
+    if self.text.unsafe_get(0) == '\u{FEFF}' {
+      self.offset = 1
+    }
   }
+  self.maybe_compact()
   while self.pending_index >= self.pending.length() {
     if self.pending.length() > 0 {
       self.pending = []

@@ -1,5 +1,5 @@
 ///|
-/// Read all of stdin as a string (native CLI only).
-fn read_stdin_all() -> String {
-  read_stdin_all_internal()
+/// Read the next chunk of stdin as a string. Returns None at EOF.
+fn read_stdin_chunk() -> String? {
+  read_stdin_chunk_internal()
 }
