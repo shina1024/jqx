@@ -36,12 +36,62 @@ fn format_finite_number_without_repr(n : Double) -> String {
 }
 
 ///|
+pub struct JsonColorPalette {
+  null_color : String
+  false_color : String
+  true_color : String
+  number_color : String
+  string_color : String
+  array_color : String
+  object_color : String
+  object_key_color : String
+}
+
+///|
+pub fn JsonColorPalette::default() -> JsonColorPalette {
+  {
+    null_color: "0;90",
+    false_color: "0;39",
+    true_color: "0;39",
+    number_color: "0;39",
+    string_color: "0;32",
+    array_color: "1;39",
+    object_color: "1;39",
+    object_key_color: "1;34",
+  }
+}
+
+///|
+pub fn JsonColorPalette::new(
+  null_color~ : String = "0;90",
+  false_color~ : String = "0;39",
+  true_color~ : String = "0;39",
+  number_color~ : String = "0;39",
+  string_color~ : String = "0;32",
+  array_color~ : String = "1;39",
+  object_color~ : String = "1;39",
+  object_key_color~ : String = "1;34",
+) -> JsonColorPalette {
+  {
+    null_color,
+    false_color,
+    true_color,
+    number_color,
+    string_color,
+    array_color,
+    object_color,
+    object_key_color,
+  }
+}
+
+///|
 pub struct JsonFormatOptions {
   pretty : Bool
   indent : Int32 // -1 = tab, 0..7 = spaces per level
   sort_keys : Bool
   ascii_only : Bool
   color : Bool
+  color_palette : JsonColorPalette?
 }
 
 ///|
@@ -51,15 +101,16 @@ pub fn JsonFormatOptions::new(
   sort_keys~ : Bool = false,
   ascii_only~ : Bool = false,
   color~ : Bool = false,
+  color_palette~ : JsonColorPalette? = None,
 ) -> JsonFormatOptions {
-  { pretty, indent, sort_keys, ascii_only, color, }
+  { pretty, indent, sort_keys, ascii_only, color, color_palette, }
 }
 
 ///|
 priv enum JsonFormatFrame {
   WriteJsonValue(Value, Int32)
   WriteJsonText(String)
-  WritePunct(String)
+  WritePunct(String, String)
   WriteStringToken(String, String)
   WriteIndent(Int32)
 }
@@ -84,6 +135,10 @@ pub fn Value::write_json_chunks_with_options(
   let max_depth = MAX_PRINT_DEPTH
   let pretty = options.pretty
   let color = options.color
+  let palette = match options.color_palette {
+    Some(palette) => palette
+    None => JsonColorPalette::default()
+  }
   fn write_colored(text : String, code : String) {
     if color {
       write("\u{001B}[")
@@ -96,8 +151,16 @@ pub fn Value::write_json_chunks_with_options(
     }
   }
 
-  fn write_punct(text : String) {
-    write_colored(text, "1;39")
+  fn write_nan() {
+    if color {
+      write("\u{001B}[")
+      write(palette.number_color)
+      write("m")
+      write_colored("null", palette.null_color)
+      write("\u{001B}[0m")
+    } else {
+      write("null")
+    }
   }
 
   fn write_indent(depth : Int32) {
@@ -170,7 +233,7 @@ pub fn Value::write_json_chunks_with_options(
   while pending.length() > 0 {
     match pending.pop().unwrap() {
       WriteJsonText(text) => write(text)
-      WritePunct(text) => write_punct(text)
+      WritePunct(text, code) => write_colored(text, code)
       WriteStringToken(text, code) => write_colored(escape_string(text), code)
       WriteIndent(depth) => write_indent(depth)
       WriteJsonValue(j, depth) => {
@@ -179,35 +242,42 @@ pub fn Value::write_json_chunks_with_options(
           continue
         }
         match j {
-          JNull => write_colored("null", "0;90")
-          JTrue => write_colored("true", "0;39")
-          JFalse => write_colored("false", "0;39")
+          JNull => write_colored("null", palette.null_color)
+          JTrue => write_colored("true", palette.true_color)
+          JFalse => write_colored("false", palette.false_color)
           Number(n, repr) =>
             match repr {
               Some(s) =>
                 match decimal_canonical_repr(s) {
-                  Some(canonical) => write_colored(canonical, "0;39")
-                  None => write_colored(s, "0;39")
+                  Some(canonical) =>
+                    write_colored(canonical, palette.number_color)
+                  None => write_colored(s, palette.number_color)
                 }
               None =>
                 if n != n {
-                  write_colored("null", "0;90")
+                  write_nan()
                 } else if n == @double.infinity {
-                  write_colored("1.7976931348623157e+308", "0;39")
+                  write_colored("1.7976931348623157e+308", palette.number_color)
                 } else if n == @double.neg_infinity {
-                  write_colored("-1.7976931348623157e+308", "0;39")
+                  write_colored(
+                    "-1.7976931348623157e+308",
+                    palette.number_color,
+                  )
                 } else {
-                  write_colored(format_finite_number_without_repr(n), "0;39")
+                  write_colored(
+                    format_finite_number_without_repr(n),
+                    palette.number_color,
+                  )
                 }
             }
-          String(s) => write_colored(escape_string(s), "0;32")
+          String(s) => write_colored(escape_string(s), palette.string_color)
           Array(values) => {
-            write_punct("[")
             if values.length() == 0 {
-              write_punct("]")
+              write_colored("[]", palette.array_color)
               continue
             }
-            pending.push(WritePunct("]"))
+            write_colored("[", palette.array_color)
+            pending.push(WritePunct("]", palette.array_color))
             if pretty {
               pending.push(WriteIndent(depth))
             }
@@ -218,13 +288,12 @@ pub fn Value::write_json_chunks_with_options(
                 pending.push(WriteIndent(depth + 1))
               }
               if i > 0 {
-                pending.push(WritePunct(","))
+                pending.push(WritePunct(",", palette.array_color))
               }
               i -= 1
             }
           }
           Object(object) => {
-            write_punct("{")
             let entries = if options.sort_keys {
               let sorted = []
               for key in object_keys_lex_sorted(object) {
@@ -238,10 +307,11 @@ pub fn Value::write_json_chunks_with_options(
               object_entries_sorted(object)
             }
             if entries.length() == 0 {
-              write_punct("}")
+              write_colored("{}", palette.object_color)
               continue
             }
-            pending.push(WritePunct("}"))
+            write_colored("{", palette.object_color)
+            pending.push(WritePunct("}", palette.object_color))
             if pretty {
               pending.push(WriteIndent(depth))
             }
@@ -252,13 +322,13 @@ pub fn Value::write_json_chunks_with_options(
               if pretty {
                 pending.push(WriteJsonText(" "))
               }
-              pending.push(WritePunct(":"))
-              pending.push(WriteStringToken(entry.0, "1;34"))
+              pending.push(WritePunct(":", palette.object_color))
+              pending.push(WriteStringToken(entry.0, palette.object_key_color))
               if pretty {
                 pending.push(WriteIndent(depth + 1))
               }
               if i > 0 {
-                pending.push(WritePunct(","))
+                pending.push(WritePunct(",", palette.object_color))
               }
               i -= 1
             }

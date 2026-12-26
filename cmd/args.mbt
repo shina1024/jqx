@@ -29,6 +29,7 @@ struct CliArgs {
   mut sort_keys : Bool
   mut color_output : Bool
   mut monochrome_output : Bool
+  mut color_palette : @lib.JsonColorPalette?
   mut unbuffered : Bool
   mut binary : Bool
   mut indent : Int32
@@ -61,6 +62,7 @@ fn CliArgs::default() -> CliArgs {
     sort_keys: false,
     color_output: false,
     monochrome_output: false,
+    color_palette: None,
     unbuffered: false,
     binary: false,
     indent: 2,

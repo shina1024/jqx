@@ -244,14 +244,28 @@ pub fn Filter::try_catch(Self, Self) -> Self
 pub fn Filter::var_(String) -> Self
 pub impl Show for Filter
 
+pub struct JsonColorPalette {
+  null_color : String
+  false_color : String
+  true_color : String
+  number_color : String
+  string_color : String
+  array_color : String
+  object_color : String
+  object_key_color : String
+}
+pub fn JsonColorPalette::default() -> Self
+pub fn JsonColorPalette::new(null_color? : String, false_color? : String, true_color? : String, number_color? : String, string_color? : String, array_color? : String, object_color? : String, object_key_color? : String) -> Self
+
 pub struct JsonFormatOptions {
   pretty : Bool
   indent : Int32
   sort_keys : Bool
   ascii_only : Bool
   color : Bool
+  color_palette : JsonColorPalette?
 }
-pub fn JsonFormatOptions::new(pretty? : Bool, indent? : Int32, sort_keys? : Bool, ascii_only? : Bool, color? : Bool) -> Self
+pub fn JsonFormatOptions::new(pretty? : Bool, indent? : Int32, sort_keys? : Bool, ascii_only? : Bool, color? : Bool, color_palette? : JsonColorPalette?) -> Self
 
 #derive(@debug.Debug)
 type JsonObject

@@ -75,3 +75,32 @@ test "json format options match jq indent, tab, sort, ascii, and color" {
     "\u{001B}[1;39m{\u{001B}[0m\u{001B}[1;34m\"a\"\u{001B}[0m\u{001B}[1;39m:\u{001B}[0m\u{001B}[0;39m1\u{001B}[0m\u{001B}[1;39m}\u{001B}[0m",
   )
 }
+
+///|
+test "json formatting uses custom color palette and jq container colors" {
+  let palette = @core.JsonColorPalette::new(
+    null_color="1",
+    false_color="2",
+    true_color="3",
+    number_color="4",
+    string_color="5",
+    array_color="6",
+    object_color="7",
+    object_key_color="8",
+  )
+  let options = @core.JsonFormatOptions::new(
+    pretty=false,
+    color=true,
+    color_palette=Some(palette),
+  )
+  let value = Value::array([
+    Value::object_from_entries([("k", Value::number(0.0))]),
+    Value::array([]),
+    Value::object(Map([])),
+    Value::number(@double.not_a_number),
+  ])
+  @debug.assert_eq(
+    value.to_json_string_with_options(options),
+    "\u{001B}[6m[\u{001B}[0m\u{001B}[7m{\u{001B}[0m\u{001B}[8m\"k\"\u{001B}[0m\u{001B}[7m:\u{001B}[0m\u{001B}[4m0\u{001B}[0m\u{001B}[7m}\u{001B}[0m\u{001B}[6m,\u{001B}[0m\u{001B}[6m[]\u{001B}[0m\u{001B}[6m,\u{001B}[0m\u{001B}[7m{}\u{001B}[0m\u{001B}[6m,\u{001B}[0m\u{001B}[4m\u{001B}[1mnull\u{001B}[0m\u{001B}[0m\u{001B}[6m]\u{001B}[0m",
+  )
+}

@@ -899,6 +899,14 @@ test "render error lines skips empties and falls back on blank input" {
 }
 
 ///|
+test "jq colors warning is prepended to stderr lines" {
+  @debug.assert_eq(with_jq_colors_warning(["error"], false), [
+    "Failed to set $JQ_COLORS", "error",
+  ])
+  @debug.assert_eq(with_jq_colors_warning(["error"], true), ["error"])
+}
+
+///|
 test "cli reads stdin only for parsed stdin input" {
   @debug.assert_eq(cli_needs_stdin(["jqx"]), true)
   @debug.assert_eq(cli_needs_stdin(["jqx", "."]), true)
@@ -944,6 +952,36 @@ test "configure module search paths accepts explicit paths" {
     inputs: [],
   })
   @lib.clear_module_search_paths()
+}
+
+///|
+test "module origin dir handles unix and windows paths" {
+  @debug.assert_eq(module_origin_dir("jqx"), ".")
+  @debug.assert_eq(module_origin_dir("/usr/bin/jqx"), "/usr/bin")
+  @debug.assert_eq(module_origin_dir("/usr/bin/"), "/usr/bin")
+  @debug.assert_eq(module_origin_dir("C:\\tools\\jqx.exe"), "C:\\tools")
+  @debug.assert_eq(module_origin_dir("C:\\jqx.exe"), "C:\\")
+}
+
+///|
+test "cli module search paths match jq defaults" {
+  let cfg = CliArgs::default()
+  @debug.assert_eq(
+    cli_module_search_paths(cfg, "/usr/bin/jq", Some("/home/me")),
+    [".", "/home/me/.jq", "/usr/bin/../lib/jq", "/usr/bin/../lib"],
+  )
+  @debug.assert_eq(cli_module_search_paths(cfg, "/usr/bin/jq", None), [
+    ".", "/usr/bin/../lib/jq", "/usr/bin/../lib",
+  ])
+}
+
+///|
+test "cli module search paths keep cwd first and replace defaults with -L" {
+  let cfg = { ..CliArgs::default(), module_search_paths: ["other", "~/mods"], }
+  @debug.assert_eq(
+    cli_module_search_paths(cfg, "/usr/bin/jq", Some("/home/me")),
+    [".", "other", "~/mods"],
+  )
 }
 
 ///|

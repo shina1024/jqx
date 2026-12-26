@@ -84,6 +84,21 @@ fn render_error_lines(
 }
 
 ///|
+fn with_jq_colors_warning(
+  lines : Array[String],
+  jq_colors_ok : Bool,
+) -> Array[String] {
+  if jq_colors_ok {
+    return lines
+  }
+  let out = ["Failed to set $JQ_COLORS"]
+  for line in lines {
+    out.push(line)
+  }
+  out
+}
+
+///|
 fn cli_compile_host() -> @lib.CompileHost {
   @lib.CompileHost::default().with_module_loader(
     @lib.filesystem_module_loader(),
@@ -120,7 +135,8 @@ fn cli_needs_stdin(args : Array[String]) -> Bool {
         Ok(text) => text
         Err(_) => return false
       }
-      configure_module_search_paths(cfg)
+      let argv0 = if args.length() > 0 { args[0] } else { "" }
+      configure_module_search_paths(cfg, argv0~)
       let reads_input = filter_text_reads_input(filter_text)
       if cfg.no_input {
         if cfg.inputs.length() == 0 {
@@ -149,13 +165,75 @@ fn cli_prepare_io(args : Array[String]) -> Unit {
 }
 
 ///|
-fn configure_module_search_paths(cfg : CliArgs) -> Unit {
-  @lib.clear_module_search_paths()
-  if cfg.module_search_paths.length() == 0 {
-    @lib.set_module_search_paths(["."])
-  } else {
-    @lib.set_module_search_paths(cfg.module_search_paths)
+fn module_origin_dir(argv0 : String) -> String {
+  let mut last_sep = -1
+  for i in 0..<argv0.length() {
+    let ch = argv0.unsafe_get(i).to_int().unsafe_to_char()
+    if ch == '/' || ch == '\\' {
+      last_sep = i
+    }
   }
+  if last_sep < 0 {
+    return "."
+  }
+  if last_sep == 0 {
+    return argv0.exact_view(start=0, end=1).to_owned()
+  }
+  if last_sep == 2 && argv0.unsafe_get(1).to_int().unsafe_to_char() == ':' {
+    return argv0.exact_view(start=0, end=3).to_owned()
+  }
+  argv0.exact_view(start=0, end=last_sep).to_owned()
+}
+
+///|
+fn cli_module_search_paths(
+  cfg : CliArgs,
+  argv0 : String,
+  home : String?,
+) -> Array[String] {
+  let out = ["."]
+  if cfg.module_search_paths.length() == 0 {
+    match home {
+      Some(home) => out.push(home + "/.jq")
+      None => ()
+    }
+    let origin = module_origin_dir(argv0)
+    out.push(origin + "/../lib/jq")
+    out.push(origin + "/../lib")
+  } else {
+    for path in cfg.module_search_paths {
+      out.push(path)
+    }
+  }
+  out
+}
+
+///|
+fn cli_home_dir() -> String? {
+  match @env.get_env_var("HOME") {
+    Some(home) => Some(home)
+    None =>
+      match @env.get_env_var("USERPROFILE") {
+        Some(profile) => Some(profile)
+        None =>
+          match @env.get_env_var("HOMEPATH") {
+            Some(path) =>
+              match @env.get_env_var("HOMEDRIVE") {
+                Some(drive) => Some(drive + path)
+                None => Some(path)
+              }
+            None => None
+          }
+      }
+  }
+}
+
+///|
+fn configure_module_search_paths(cfg : CliArgs, argv0~ : String = "") -> Unit {
+  @lib.clear_module_search_paths()
+  @lib.set_module_search_paths(
+    cli_module_search_paths(cfg, argv0, cli_home_dir()),
+  )
 }
 
 ///|
@@ -197,16 +275,6 @@ fn execute_cli(
       exit_code: Some(0),
     }
   }
-  let filter_text = match resolve_cli_filter(cfg) {
-    Ok(text) => text
-    Err(message) =>
-      return {
-        stdout_text: None,
-        stderr_lines: [format_error_message(message)],
-        halt_message: None,
-        exit_code: Some(2),
-      }
-  }
   let named = match resolve_cli_named_args(cfg.named_args) {
     Ok(values) => values
     Err(UsageError(message)) =>
@@ -241,12 +309,28 @@ fn execute_cli(
         exit_code: Some(2),
       }
   }
+  let (color_palette, jq_colors_ok) = jq_colors_from_env()
+  cfg.color_palette = color_palette
+  let filter_text = match resolve_cli_filter(cfg) {
+    Ok(text) => text
+    Err(message) =>
+      return {
+        stdout_text: None,
+        stderr_lines: with_jq_colors_warning(
+          [format_error_message(message)],
+          jq_colors_ok,
+        ),
+        halt_message: None,
+        exit_code: Some(2),
+      }
+  }
+  let argv0 = if args.length() > 0 { args[0] } else { "" }
   let host = cli_runtime_host(named, positional)
   let initial_var_names = []
   for kv in named {
     initial_var_names.push(kv.0)
   }
-  configure_module_search_paths(cfg)
+  configure_module_search_paths(cfg, argv0~)
   let compiled_result = try
     @lib.compile_with_initial_vars_and_host(
       filter_text,
@@ -261,13 +345,20 @@ fn execute_cli(
   guard compiled_result is Ok(compiled) else {
     return {
       stdout_text: None,
-      stderr_lines: render_error_lines(compiled_result.unwrap_err()),
+      stderr_lines: with_jq_colors_warning(
+        render_error_lines(compiled_result.unwrap_err()),
+        jq_colors_ok,
+      ),
       halt_message: None,
       exit_code: Some(3),
     }
   }
   let last_output : Array[@lib.Value?] = [None]
-  let stderr_lines = []
+  let stderr_lines = if jq_colors_ok {
+    []
+  } else {
+    ["Failed to set $JQ_COLORS"]
+  }
   let halted : Array[(Int32, String?)?] = [None]
   let stopped = [false]
   let input_exit_code : Array[Int32?] = [None]
