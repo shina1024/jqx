@@ -39,3 +39,9 @@ pub extend CompiledJsonTextRunError with Eq::{equal, not_equal}
 
 ///|
 pub extend CompiledJsonTextRunError with Show::{to_string, output}
+
+///|
+pub extend JsonReadError with Eq::{equal, not_equal}
+
+///|
+pub extend JsonReadError with Show::{to_string, output}

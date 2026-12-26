@@ -44,6 +44,26 @@ const compat = runJsonText(".", "9007199254740993");
 
 `parseJson(...)` and `isValidJson(...)` follow the same value-lane contract. For example, `parseJson("1e309")` returns `{ ok: false, error: { kind: "input_value", ... } }` even though the JSON text is syntactically valid, because the resulting JS value would be `Infinity`. Use `runJsonText(...)` when jq-compatible numeric fidelity matters.
 
+## Streaming JSON Text Input
+
+`runJsonTextStream(filter, input)` streams JSON text outputs as `JqxResult<string, JqxRuntimeError>` items. `input` can be a JSON text string or an `AsyncIterable<string>` of chunks. Chunk boundaries may split strings, numbers, or nested containers; multiple JSON documents are processed one by one.
+
+```ts
+import { runJsonTextStream } from "@shina1024/jqx";
+
+async function* chunks() {
+  yield '{"a":';
+  yield "1}\n[2";
+  yield "3]";
+}
+
+for await (const item of runJsonTextStream(".[]", chunks())) {
+  if (item.ok) console.log(item.value); // "1", "23"
+}
+```
+
+When the filter uses `input` or `inputs`, the session buffers input until the stream ends and then shares one pull cursor between the outer loop and the filter. `CompiledFilter` exposes the same lane as `compiled.value.runJsonTextStream(input)`.
+
 ## Compiled Reuse
 
 ```ts
@@ -142,7 +162,7 @@ const jqx = bindRuntime({
 const result = await jqx.run(".", { x: 1 });
 ```
 
-Backends implement `runJsonText(...)` and optionally `runQueryJsonText(...)` or streaming methods. `bindRuntime` and `bindQueryRuntime` lift that JSON-text backend contract into value-lane and streaming helpers; they do not add compiled-filter methods.
+Backends implement `runJsonText(...)` and optionally `runQueryJsonText(...)` or streaming methods. `bindRuntime` and `bindQueryRuntime` lift that JSON-text backend contract into value-lane and streaming helpers; they do not add compiled-filter methods. `jqx.runJsonTextStream(filter, input)` accepts the same string or `AsyncIterable<string>` input. Backends can implement `runJsonTextPull(filter, input)` to consume async iterable input directly; otherwise the client buffers chunks into one string before calling the existing JSON-text lanes.
 
 Use `bindQueryRuntime` when the backend also implements `runQueryJsonText`.
 

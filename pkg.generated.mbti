@@ -58,6 +58,16 @@ pub fn JsonParseError::to_string(Self) -> String
 pub impl Show for JsonParseError
 
 #derive(Eq)
+pub suberror JsonReadError {
+  JsonReadMessage(String)
+}
+pub fn JsonReadError::equal(Self, Self) -> Bool
+pub fn JsonReadError::not_equal(Self, Self) -> Bool
+pub fn JsonReadError::output(Self, &Logger) -> Unit
+pub fn JsonReadError::to_string(Self) -> String
+pub impl Show for JsonReadError
+
+#derive(Eq)
 pub suberror JsonTextRunError {
   JsonParse(JsonParseError)
   Compile(CompileError)
@@ -100,6 +110,13 @@ pub impl Show for RuntimeError
 type CompiledFilter
 pub fn CompiledFilter::run(Self, @json.Json) -> Array[@json.Json] raise RuntimeError
 pub fn CompiledFilter::run_json_text(Self, StringView, max_nesting_depth? : Int32) -> Array[String] raise CompiledJsonTextRunError
+pub fn CompiledFilter::run_with_input(Self, @json.Json, () -> @json.Json? raise JsonReadError) -> Array[@json.Json] raise RuntimeError
+
+type JsonReader
+pub fn JsonReader::feed(Self, StringView) -> Unit
+pub fn JsonReader::finish(Self) -> Unit
+pub fn JsonReader::new() -> Self
+pub fn JsonReader::next(Self) -> @json.Json? raise JsonReadError
 
 #derive(Eq)
 pub struct Position {

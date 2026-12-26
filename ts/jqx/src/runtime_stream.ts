@@ -9,6 +9,7 @@ import type {
   MaybePromise,
 } from "@shina1024/jqx-adapter-core";
 import type {
+  JqxJsonTextPullRuntime,
   JqxJsonTextRuntime,
   JqxJsonTextStreamingRuntime,
   JqxQueryJsonTextRuntime,
@@ -156,6 +157,42 @@ export function selectJsonTextStream(
   } catch (error) {
     return singleErrorStream(normalizeRuntimeError(error, "Unable to inspect streaming runtime"));
   }
+}
+
+export function selectJsonTextPullStream(
+  runtime: JqxJsonTextRuntime &
+    Partial<JqxJsonTextStreamingRuntime> &
+    Partial<JqxJsonTextPullRuntime>,
+  filter: string,
+  input: AsyncIterable<string>,
+): JqxResultStream<string, JqxRuntimeError> {
+  try {
+    const runPull = runtime.runJsonTextPull;
+    if (typeof runPull === "function") {
+      return fromStreamingRuntimeCall(() => runPull.call(runtime, filter, input));
+    }
+  } catch (error) {
+    return singleErrorStream(normalizeRuntimeError(error, "Unable to inspect streaming runtime"));
+  }
+  return (async function* () {
+    let buffered = "";
+    try {
+      for await (const chunk of input) {
+        if (typeof chunk !== "string") {
+          yield failRuntimeResult<string>({
+            kind: "backend_runtime",
+            message: "Stream input must contain strings",
+          });
+          return;
+        }
+        buffered += chunk;
+      }
+    } catch (error) {
+      yield failRuntimeResult<string>(normalizeRuntimeError(error, "Stream input failed"));
+      return;
+    }
+    yield* selectJsonTextStream(runtime, filter, buffered);
+  })();
 }
 
 export function selectQueryJsonTextStream<Q>(

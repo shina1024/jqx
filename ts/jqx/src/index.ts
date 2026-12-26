@@ -1,5 +1,12 @@
 // Canonical direct-use runtime surface.
-export { compile, isValidJson, parseJson, run, runJsonText } from "./direct_runtime.js";
+export {
+  compile,
+  isValidJson,
+  parseJson,
+  run,
+  runJsonText,
+  runJsonTextStream,
+} from "./direct_runtime.js";
 
 export { CompiledFilter, runtime } from "./direct_runtime.js";
 
@@ -33,6 +40,7 @@ export type {
   JqxOutputParseRuntimeError,
   JqxOutputValueRuntimeError,
   JqxResult,
+  JqxResultStream,
   JqxRuntimeError,
   JqxQueryRuntime,
 } from "@shina1024/jqx-adapter-core";

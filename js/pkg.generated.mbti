@@ -65,6 +65,14 @@ pub fn run_values(String, String) -> Result[FixedArray[@core.Value], JqxError]
 
 pub fn select(Query[@core.Value, @core.Value]) -> Query[@core.Value, @core.Value]
 
+pub fn stream_feed(JsonTextStreamSession, String) -> Result[FixedArray[String], JqxError]
+
+pub fn stream_finish(JsonTextStreamSession) -> Result[FixedArray[String], JqxError]
+
+pub fn stream_new(String) -> Result[JsonTextStreamSession, JqxError]
+
+pub fn stream_new_compiled(@core.Filter) -> JsonTextStreamSession
+
 pub fn try_catch(Query[@core.Value, @core.Value], Query[@core.Value, @core.Value]) -> Query[@core.Value, @core.Value]
 
 pub fn try_compile(String) -> Result[@core.Filter, JqxError]
@@ -90,6 +98,15 @@ pub fn JqxError::output(Self, &Logger) -> Unit
 pub fn JqxError::to_repr(Self) -> @debug.Repr
 pub fn JqxError::to_string(Self) -> String
 pub impl Show for JqxError
+
+pub struct JsonTextStreamSession {
+  filter : @core.Filter
+  reader : @core.JsonReader
+  reads_input : Bool
+  buffered : StringBuilder
+  mut failed : JqxError?
+  mut finished : Bool
+}
 
 pub struct Query[I, O] {
   filter : @core.Filter

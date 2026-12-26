@@ -9,6 +9,7 @@ import {
 import {
   callStringArrayRuntime,
   decodeRawResultStream,
+  selectJsonTextPullStream,
   selectJsonTextStream,
   selectQueryJsonTextStream,
   singleErrorStream,
@@ -104,6 +105,13 @@ export interface JqxJsonTextStreamingRuntime extends JqxJsonTextRuntime {
   ): MaybePromise<JqxResult<AsyncIterable<string>, JqxRuntimeError>>;
 }
 
+export interface JqxJsonTextPullRuntime extends JqxJsonTextRuntime {
+  runJsonTextPull(
+    filter: string,
+    input: AsyncIterable<string>,
+  ): MaybePromise<JqxResult<AsyncIterable<string>, JqxRuntimeError>>;
+}
+
 export interface JqxQueryJsonTextRuntime<Q = QueryAst> extends JqxJsonTextRuntime {
   runQueryJsonText(query: Q, input: string): MaybePromise<JqxResult<string[], JqxRuntimeError>>;
 }
@@ -119,7 +127,10 @@ export interface JqxClient extends JqxRuntime {
   run(filter: string, input: Json): Promise<JqxResult<Json[], JqxRuntimeError>>;
   runJsonText(filter: string, input: string): Promise<JqxResult<string[], JqxRuntimeError>>;
   runStream(filter: string, input: Json): JqxResultStream<Json, JqxRuntimeError>;
-  runJsonTextStream(filter: string, input: string): JqxResultStream<string, JqxRuntimeError>;
+  runJsonTextStream(
+    filter: string,
+    input: string | AsyncIterable<string>,
+  ): JqxResultStream<string, JqxRuntimeError>;
 }
 
 type QueryInputFor<Q> = Q extends QueryAst ? Q | TypedDslQuery : Q;
@@ -146,7 +157,9 @@ function normalizeQueryInput<Q>(query: QueryInputFor<Q>): JqxResult<Q, JqxRuntim
 }
 
 function createDynamicRuntime(
-  runtime: JqxJsonTextRuntime & Partial<JqxJsonTextStreamingRuntime>,
+  runtime: JqxJsonTextRuntime &
+    Partial<JqxJsonTextStreamingRuntime> &
+    Partial<JqxJsonTextPullRuntime>,
 ): JqxClient {
   return {
     async runJsonText(filter, input) {
@@ -166,7 +179,9 @@ function createDynamicRuntime(
       return decodeRuntimeOutputs(normalizedOut.value);
     },
     runJsonTextStream(filter, input) {
-      return selectJsonTextStream(runtime, filter, input);
+      return typeof input === "string"
+        ? selectJsonTextStream(runtime, filter, input)
+        : selectJsonTextPullStream(runtime, filter, input);
     },
     runStream(filter, input) {
       const encoded = encodeRuntimeInput(input);
@@ -182,6 +197,7 @@ function createDynamicRuntime(
 function createQueryRuntimeFromJsonText<Q>(
   runtime: JqxQueryJsonTextRuntime<Q> &
     Partial<JqxJsonTextStreamingRuntime> &
+    Partial<JqxJsonTextPullRuntime> &
     Partial<JqxQueryJsonTextStreamingRuntime<Q>>,
 ): JqxQueryClient<Q> {
   const baseRuntime = createDynamicRuntime(runtime);
@@ -235,7 +251,9 @@ function createQueryRuntimeFromJsonText<Q>(
 }
 
 export function bindRuntime(
-  runtime: JqxJsonTextRuntime & Partial<JqxJsonTextStreamingRuntime>,
+  runtime: JqxJsonTextRuntime &
+    Partial<JqxJsonTextStreamingRuntime> &
+    Partial<JqxJsonTextPullRuntime>,
 ): JqxClient {
   return createDynamicRuntime(runtime);
 }
@@ -243,6 +261,7 @@ export function bindRuntime(
 export function bindQueryRuntime<Q>(
   runtime: JqxQueryJsonTextRuntime<Q> &
     Partial<JqxJsonTextStreamingRuntime> &
+    Partial<JqxJsonTextPullRuntime> &
     Partial<JqxQueryJsonTextStreamingRuntime<Q>>,
 ): JqxQueryClient<Q> {
   return createQueryRuntimeFromJsonText(runtime);

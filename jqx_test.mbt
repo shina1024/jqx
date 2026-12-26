@@ -80,6 +80,80 @@ test "run preserves public Json object order across updates" {
 }
 
 ///|
+test "json reader pulls standard Json values across chunk boundaries" {
+  let reader = @jqx.JsonReader::new()
+  reader.feed("{\"a\":")
+  reader.feed("1}\n[2")
+  reader.feed("3]")
+  reader.finish()
+  let first = reader.next() catch {
+    err => fail("unexpected read error: " + err.to_string())
+  }
+  let second = reader.next() catch {
+    err => fail("unexpected read error: " + err.to_string())
+  }
+  let done = reader.next() catch {
+    err => fail("unexpected read error: " + err.to_string())
+  }
+  match first {
+    Some(value) => @debug.assert_eq(value.stringify(), "{\"a\":1}")
+    None => fail("expected first value")
+  }
+  match second {
+    Some(value) => @debug.assert_eq(value.stringify(), "[23]")
+    None => fail("expected second value")
+  }
+  @debug.assert_eq(done is None, true)
+}
+
+///|
+test "json reader surfaces jq-compatible parse messages" {
+  let reader = @jqx.JsonReader::new()
+  reader.feed("{bad}")
+  reader.finish()
+  guard (try reader.next() catch {
+    @jqx.JsonReadError::JsonReadMessage(message) =>
+      message.contains("Invalid numeric literal")
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected JsonReadMessage")
+  }
+}
+
+///|
+test "compiled filter run_with_input shares pull input with input and inputs" {
+  let filter = compile("[., input, inputs]") catch {
+    err => fail("compile failed: " + err.to_string())
+  }
+  let reader = @jqx.JsonReader::new()
+  reader.feed("2\n3\n")
+  reader.finish()
+  let next_input = fn() -> Json? raise @jqx.JsonReadError { reader.next() }
+  let outputs = filter.run_with_input(Json::number(1.0), next_input) catch {
+    err => fail("run_with_input failed: " + err.to_string())
+  }
+  @debug.assert_eq(outputs.length(), 1)
+  @debug.assert_eq(outputs[0].stringify(), "[1,2,3]")
+  let caught = compile("try input catch .") catch {
+    err => fail("compile failed: " + err.to_string())
+  }
+  let bad_reader = @jqx.JsonReader::new()
+  bad_reader.feed("{bad}")
+  bad_reader.finish()
+  let failing_input = fn() -> Json? raise @jqx.JsonReadError {
+    bad_reader.next()
+  }
+  let caught_outputs = caught.run_with_input(Json::null(), failing_input) catch {
+    err => fail("try/catch should contain input errors: " + err.to_string())
+  }
+  @debug.assert_eq(
+    caught_outputs[0].stringify().contains("Invalid numeric literal"),
+    true,
+  )
+}
+
+///|
 test "run_json_text compatibility lane preserves json text outputs" {
   let values = run_json_text(".", "9007199254740993") catch {
     err => fail("run_json_text failed: " + err.to_string())

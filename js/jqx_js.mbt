@@ -279,3 +279,176 @@ pub fn run_values(
       Err(run_error_to_jqx_error(err, filter_input=filter, json_input=input))
   }
 }
+
+///|
+/// Incremental JSON-text execution session used by the JS/TS streaming lane.
+/// Feed chunks with `stream_feed` and signal end of input with `stream_finish`.
+pub struct JsonTextStreamSession {
+  filter : @core.Filter
+  reader : @core.JsonReader
+  reads_input : Bool
+  buffered : StringBuilder
+  mut failed : JqxError?
+  mut finished : Bool
+}
+
+///|
+fn make_stream_session(filter : @core.Filter) -> JsonTextStreamSession {
+  {
+    filter,
+    reader: @core.JsonReader::new(mode=@core.JsonReadMode::Values),
+    reads_input: @core.filter_reads_input(filter),
+    buffered: StringBuilder(),
+    failed: None,
+    finished: false,
+  }
+}
+
+///|
+#export_name("stream_new")
+pub fn stream_new(filter : String) -> Result[JsonTextStreamSession, JqxError] {
+  let compiled = @core.compile(filter) catch {
+    err => return Err(filter_error_to_jqx_error(filter, err))
+  }
+  Ok(make_stream_session(compiled))
+}
+
+///|
+#export_name("stream_new_compiled")
+pub fn stream_new_compiled(filter : @core.Filter) -> JsonTextStreamSession {
+  make_stream_session(filter)
+}
+
+///|
+fn pull_stream_value(reader : @core.JsonReader) -> Result[@core.Value?, String] {
+  let mut result : Result[@core.Value?, String] = Ok(None)
+  let mut done = false
+  while !done {
+    match reader.next() {
+      Some(@core.JsonReadItem::Value(value)) => {
+        result = Ok(Some(value))
+        done = true
+      }
+      Some(@core.JsonReadItem::Warning(_)) => ()
+      Some(@core.JsonReadItem::Fatal(message)) => {
+        result = Err(message)
+        done = true
+      }
+      None => done = true
+    }
+  }
+  result
+}
+
+///|
+fn drain_stream_reader(
+  session : JsonTextStreamSession,
+  outputs : Array[String],
+) -> JqxError? {
+  while true {
+    match session.reader.next() {
+      Some(@core.JsonReadItem::Value(value)) => {
+        let values = @core.execute(session.filter, value) catch {
+          err => return Some(eval_error_to_jqx_error(err))
+        }
+        for out in values {
+          outputs.push(out.to_json_string())
+        }
+      }
+      Some(@core.JsonReadItem::Warning(_)) => ()
+      Some(@core.JsonReadItem::Fatal(message)) =>
+        return Some(jqx_error("parse_invalid_json", message))
+      None => return None
+    }
+  }
+  None
+}
+
+///|
+#export_name("stream_feed")
+pub fn stream_feed(
+  session : JsonTextStreamSession,
+  chunk : String,
+) -> Result[FixedArray[String], JqxError] {
+  match session.failed {
+    Some(err) => return Err(err)
+    None => ()
+  }
+  if session.finished {
+    return Err(jqx_error("stream_closed", "stream session already finished"))
+  }
+  if session.reads_input {
+    session.buffered.write_string(chunk)
+    return Ok(FixedArray::make(0, ""))
+  }
+  session.reader.feed(chunk)
+  let outputs : Array[String] = []
+  match drain_stream_reader(session, outputs) {
+    Some(err) => {
+      session.failed = Some(err)
+      return Err(err)
+    }
+    None => ()
+  }
+  Ok(FixedArray::from_iter(outputs.iter()))
+}
+
+///|
+#export_name("stream_finish")
+pub fn stream_finish(
+  session : JsonTextStreamSession,
+) -> Result[FixedArray[String], JqxError] {
+  match session.failed {
+    Some(err) => return Err(err)
+    None => ()
+  }
+  if session.finished {
+    return Err(jqx_error("stream_closed", "stream session already finished"))
+  }
+  session.finished = true
+  let outputs : Array[String] = []
+  if session.reads_input {
+    session.reader.feed(session.buffered.to_string())
+    session.reader.finish()
+    let mut done = false
+    while !done {
+      match pull_stream_value(session.reader) {
+        Ok(Some(value)) => {
+          let next_input = fn() -> Result[@core.Value?, String] {
+            pull_stream_value(session.reader)
+          }
+          let values = @core.execute_with_input(
+            session.filter,
+            value,
+            next_input,
+          ) catch {
+            err => {
+              let error = eval_error_to_jqx_error(err)
+              session.failed = Some(error)
+              return Err(error)
+            }
+          }
+          for out in values {
+            outputs.push(out.to_json_string())
+          }
+        }
+        Ok(None) => done = true
+        Err(message) => {
+          let error = jqx_error("parse_invalid_json", message)
+          session.failed = Some(error)
+          return Err(error)
+        }
+      }
+    }
+  } else {
+    session.reader.finish()
+    match drain_stream_reader(session, outputs) {
+      Some(err) => {
+        session.failed = Some(err)
+        return Err(err)
+      }
+      None => ()
+    }
+  }
+  Ok(FixedArray::from_iter(outputs.iter()))
+}

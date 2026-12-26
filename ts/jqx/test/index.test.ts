@@ -231,6 +231,63 @@ test("bindRuntime runJsonTextStream falls back to runJsonText", async () => {
   ]);
 });
 
+test("bindRuntime runJsonTextStream buffers async iterable input for text-only backends", async () => {
+  const runtime: JqxJsonTextRuntime = {
+    runJsonText(filter, input) {
+      assert.equal(filter, ".");
+      assert.equal(input, '{"x":1}\n{"x":2}');
+      return { ok: true as const, value: ['{"x":1}', '{"x":2}'] };
+    },
+  };
+  const jqx = bindRuntime(runtime);
+  async function* chunks() {
+    yield '{"x":';
+    yield '1}\n{"x":2}';
+  }
+  const items = await collectStream(jqx.runJsonTextStream(".", chunks()));
+  assert.deepEqual(items, [
+    { ok: true, value: '{"x":1}' },
+    { ok: true, value: '{"x":2}' },
+  ]);
+});
+
+test("bindRuntime runJsonTextStream prefers runtime pull lane for async iterable input", async () => {
+  const runtime: JqxJsonTextRuntime & {
+    runJsonTextPull(
+      filter: string,
+      input: AsyncIterable<string>,
+    ): {
+      ok: true;
+      value: AsyncIterable<string>;
+    };
+  } = {
+    runJsonText() {
+      assert.fail("runJsonText should not be called when runJsonTextPull exists");
+    },
+    runJsonTextPull(filter, input) {
+      assert.equal(filter, ".");
+      return {
+        ok: true as const,
+        value: (async function* () {
+          for await (const chunk of input) {
+            yield chunk;
+          }
+        })(),
+      };
+    },
+  };
+  const jqx = bindRuntime(runtime);
+  async function* chunks() {
+    yield "a";
+    yield "b";
+  }
+  const items = await collectStream(jqx.runJsonTextStream(".", chunks()));
+  assert.deepEqual(items, [
+    { ok: true, value: "a" },
+    { ok: true, value: "b" },
+  ]);
+});
+
 test("bindRuntime runJsonTextStream prefers runtime streaming lane", async () => {
   const runtime: JqxJsonTextRuntime & {
     runJsonTextStream(

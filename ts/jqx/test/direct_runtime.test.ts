@@ -8,6 +8,7 @@ import {
   parseJson,
   run,
   runJsonText,
+  runJsonTextStream,
   field,
   index,
   query,
@@ -17,10 +18,22 @@ import {
   toAst,
   type Json,
   type QueryAst,
+  type JqxResult,
+  type JqxRuntimeError,
 } from "../src/index.js";
 
 function nestedJsonArrayText(depth: number, leaf: string): string {
   return "[".repeat(depth) + leaf + "]".repeat(depth);
+}
+
+async function collectDirectStream(
+  stream: AsyncIterable<JqxResult<string, JqxRuntimeError>>,
+): Promise<Array<JqxResult<string, JqxRuntimeError>>> {
+  const items: Array<JqxResult<string, JqxRuntimeError>> = [];
+  for await (const item of stream) {
+    items.push(item);
+  }
+  return items;
 }
 
 test("root package exposes the canonical direct runtime entrypoints", () => {
@@ -251,4 +264,74 @@ test("runtime and queryRuntime remain available for adapter integration", () => 
 
   const queryResult = queryRuntime.query(toAst(field("foo")), { foo: 1 });
   assert.deepEqual(queryResult, { ok: true, value: [1] });
+});
+
+test("runJsonTextStream yields outputs for string input", async () => {
+  const items = await collectDirectStream(
+    runJsonTextStream(".[]", '{"a":1}\n[23]'),
+  );
+  assert.deepEqual(items, [
+    { ok: true, value: "1" },
+    { ok: true, value: "23" },
+  ]);
+});
+
+test("runJsonTextStream consumes chunked async iterable input", async () => {
+  async function* chunks() {
+    yield '{"a":';
+    yield "1}\n[2";
+    yield "3]";
+  }
+  const items = await collectDirectStream(runJsonTextStream(".[]", chunks()));
+  assert.deepEqual(items, [
+    { ok: true, value: "1" },
+    { ok: true, value: "23" },
+  ]);
+});
+
+test("runJsonTextStream shares pull input between input and inputs", async () => {
+  async function* chunks() {
+    yield "1\n";
+    yield "2\n3\n";
+  }
+  const items = await collectDirectStream(
+    runJsonTextStream("[., input, inputs]", chunks()),
+  );
+  assert.deepEqual(items, [{ ok: true, value: "[1,2,3]" }]);
+});
+
+test("compiled filter runJsonTextStream consumes async iterable input", async () => {
+  const compiled = compile(".[]");
+  assert.equal(compiled.ok, true);
+  if (!compiled.ok) {
+    return;
+  }
+  async function* chunks() {
+    yield "[1,";
+    yield "2]";
+  }
+  const items = await collectDirectStream(compiled.value.runJsonTextStream(chunks()));
+  assert.deepEqual(items, [
+    { ok: true, value: "1" },
+    { ok: true, value: "2" },
+  ]);
+});
+
+test("runJsonTextStream yields parse and filter errors", async () => {
+  async function* badJson() {
+    yield "{bad}";
+  }
+  const parseItems = await collectDirectStream(runJsonTextStream(".", badJson()));
+  assert.equal(parseItems.length, 1);
+  assert.equal(parseItems[0]?.ok, false);
+  if (parseItems[0] && !parseItems[0].ok) {
+    assert.equal(parseItems[0].error.kind, "backend_runtime");
+  }
+
+  async function* validJson() {
+    yield "1";
+  }
+  const filterItems = await collectDirectStream(runJsonTextStream("[", validJson()));
+  assert.equal(filterItems.length, 1);
+  assert.equal(filterItems[0]?.ok, false);
 });

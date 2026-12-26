@@ -31,6 +31,10 @@ using @js {
   run_json_text,
   run_values,
   select,
+  stream_feed,
+  stream_finish,
+  stream_new,
+  stream_new_compiled,
   try_catch,
   try_compile,
   try_execute,
@@ -209,4 +213,58 @@ test "js run_json_text follows jq 1.8.2 print depth beyond old limit" {
   let out = run_json_text(".", beyond_old_limit)
   guard out is Ok(values) else { fail("expected Ok") }
   @debug.assert_eq(values, [beyond_old_limit])
+}
+
+///|
+test "js stream session emits values incrementally across chunks" {
+  let created = stream_new(".[]")
+  guard created is Ok(session) else { fail("expected Ok session") }
+  let first = stream_feed(session, "{\"a\":1}\n[2")
+  guard first is Ok(values) else { fail("expected Ok feed") }
+  @debug.assert_eq(values, ["1"])
+  let second = stream_feed(session, "3]")
+  guard second is Ok(values) else { fail("expected Ok feed") }
+  @debug.assert_eq(values, ["23"])
+  let done = stream_finish(session)
+  guard done is Ok(values) else { fail("expected Ok finish") }
+  @debug.assert_eq(values, [])
+}
+
+///|
+test "js stream session buffers chunks for filters that read input" {
+  let created = stream_new("[., input, inputs]")
+  guard created is Ok(session) else { fail("expected Ok session") }
+  let first = stream_feed(session, "1\n")
+  guard first is Ok(values) else { fail("expected Ok feed") }
+  @debug.assert_eq(values, [])
+  let second = stream_feed(session, "2\n3\n")
+  guard second is Ok(values) else { fail("expected Ok feed") }
+  @debug.assert_eq(values, [])
+  let done = stream_finish(session)
+  guard done is Ok(values) else { fail("expected Ok finish") }
+  @debug.assert_eq(values, ["[1,2,3]"])
+}
+
+///|
+test "js stream session reports parse errors" {
+  let created = stream_new(".")
+  guard created is Ok(session) else { fail("expected Ok session") }
+  let feed = stream_feed(session, "{bad}")
+  guard feed is Err(err) else { fail("expected Err") }
+  @debug.assert_eq(err.code, "parse_invalid_json")
+  let done = stream_finish(session)
+  guard done is Err(err) else { fail("expected Err") }
+  @debug.assert_eq(err.code, "parse_invalid_json")
+}
+
+///|
+test "js stream session runs compiled filters and reports eval errors" {
+  let filter = compile(". + 1")
+  let session = stream_new_compiled(filter)
+  let feed = stream_feed(session, "\"x\"")
+  guard feed is Err(err) else { fail("expected Err") }
+  @debug.assert_eq(err.code, "eval_type_error")
+  let invalid = stream_new("[")
+  guard invalid is Err(err) else { fail("expected Err") }
+  @debug.assert_eq(err.code, "filter_invalid_eof")
 }

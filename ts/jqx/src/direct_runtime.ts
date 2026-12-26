@@ -13,6 +13,7 @@ import type {
   Json,
   JqxQueryRuntime,
   JqxResult,
+  JqxResultStream,
   JqxRuntime,
   JqxRuntimeError,
   QueryAst,
@@ -30,6 +31,10 @@ type MoonBitExports = {
   run_json_text(filter: string, input: string): MoonBitRuntimeResult<string[], unknown>;
   try_compile(filter: string): MoonBitRuntimeResult<unknown, unknown>;
   run_compiled_json_text(filter: unknown, input: string): MoonBitRuntimeResult<string[], unknown>;
+  stream_new(filter: string): MoonBitRuntimeResult<unknown, unknown>;
+  stream_new_compiled(filter: unknown): unknown;
+  stream_feed(session: unknown, chunk: string): MoonBitRuntimeResult<string[], unknown>;
+  stream_finish(session: unknown): MoonBitRuntimeResult<string[], unknown>;
   try_parse_json(input: string): MoonBitRuntimeResult<unknown, unknown>;
   is_valid_json(input: string): boolean;
   identity(): unknown;
@@ -241,6 +246,68 @@ function runCompiledJsonTextInternal(
   }
 }
 
+function fromMoonBitStringStream(
+  session: unknown,
+  input: AsyncIterable<string>,
+): JqxResultStream<string, JqxRuntimeError> {
+  return (async function* () {
+    try {
+      for await (const chunk of input) {
+        if (typeof chunk !== "string") {
+          yield {
+            ok: false,
+            error: {
+              kind: "backend_runtime",
+              message: "Stream input must contain strings",
+            },
+          };
+          return;
+        }
+        const fed = fromMoonBitResult<string[], string[]>(
+          moonbit.stream_feed(session, chunk),
+          (value) => value,
+          "stream_feed",
+        );
+        if (!fed.ok) {
+          yield fed;
+          return;
+        }
+        for (const value of fed.value) {
+          yield { ok: true, value };
+        }
+      }
+      const finished = fromMoonBitResult<string[], string[]>(
+        moonbit.stream_finish(session),
+        (value) => value,
+        "stream_finish",
+      );
+      if (!finished.ok) {
+        yield finished;
+        return;
+      }
+      for (const value of finished.value) {
+        yield { ok: true, value };
+      }
+    } catch (error) {
+      yield {
+        ok: false,
+        error: normalizeRuntimeError(error, "run_json_text_stream failed"),
+      };
+    }
+  })();
+}
+
+function toAsyncChunks(
+  input: string | AsyncIterable<string>,
+): AsyncIterable<string> {
+  if (typeof input === "string") {
+    return (async function* () {
+      yield input;
+    })();
+  }
+  return input;
+}
+
 function runCompiledInternal(
   filter: CompiledFilter,
   input: Json,
@@ -272,6 +339,25 @@ export class CompiledFilter<Filter extends string = string> {
   runJsonText(input: string): JqxResult<string[], JqxRuntimeError> {
     return runCompiledJsonTextInternal(this, input);
   }
+
+  runJsonTextStream(
+    input: string | AsyncIterable<string>,
+  ): JqxResultStream<string, JqxRuntimeError> {
+    const filter = this;
+    return (async function* () {
+      let session: unknown;
+      try {
+        session = moonbit.stream_new_compiled(unwrapCompiledFilter(filter));
+      } catch (error) {
+        yield {
+          ok: false,
+          error: normalizeRuntimeError(error, "stream_new_compiled failed"),
+        };
+        return;
+      }
+      yield* fromMoonBitStringStream(session, toAsyncChunks(input));
+    })();
+  }
 }
 
 function unwrapCompiledFilter(filter: CompiledFilter): unknown {
@@ -284,6 +370,10 @@ function unwrapCompiledFilter(filter: CompiledFilter): unknown {
 
 export interface JqxDirectRuntime extends JqxRuntime {
   runJsonText(filter: string, input: string): JqxResult<string[], JqxRuntimeError>;
+  runJsonTextStream(
+    filter: string,
+    input: string | AsyncIterable<string>,
+  ): JqxResultStream<string, JqxRuntimeError>;
   compile<Filter extends string>(
     filter: Filter,
   ): JqxResult<CompiledFilter<Filter>, JqxRuntimeError>;
@@ -303,6 +393,34 @@ export function runJsonText(filter: string, input: string): JqxResult<string[], 
     (value) => value,
     "run_json_text",
   );
+}
+
+export function runJsonTextStream(
+  filter: string,
+  input: string | AsyncIterable<string>,
+): JqxResultStream<string, JqxRuntimeError> {
+  return (async function* () {
+    let session: unknown;
+    try {
+      const created = fromMoonBitResult<unknown, unknown>(
+        moonbit.stream_new(filter),
+        (value) => value,
+        "stream_new",
+      );
+      if (!created.ok) {
+        yield created;
+        return;
+      }
+      session = created.value;
+    } catch (error) {
+      yield {
+        ok: false,
+        error: normalizeRuntimeError(error, "stream_new failed"),
+      };
+      return;
+    }
+    yield* fromMoonBitStringStream(session, toAsyncChunks(input));
+  })();
 }
 
 export function run<Input extends Json, Filter extends string>(
@@ -347,6 +465,7 @@ export function isValidJson(input: string): boolean {
 export const runtime: JqxDirectRuntime = {
   run,
   runJsonText,
+  runJsonTextStream,
   compile,
   parseJson,
   isValidJson,

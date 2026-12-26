@@ -45,6 +45,8 @@ pub fn execute_with_input(Filter, Value, () -> Result[Value?, String], input_ori
 
 pub fn execute_with_input_host(Filter, Value, () -> Result[Value?, String], RuntimeHost, input_origin? : () -> (Value, Int32)) -> Array[Value] raise EvalError
 
+pub fn filter_reads_input(Filter) -> Bool
+
 pub fn parse(StringView, max_nesting_depth? : Int32) -> Value raise ParseError
 
 pub fn parse_json(StringView, max_nesting_depth? : Int32) -> @json.Json raise ParseError

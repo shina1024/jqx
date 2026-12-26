@@ -122,6 +122,29 @@ test "moonbit compile and run through a compiled filter" {
 
 Compiled filters expose `run(...)` for the value lane and `run_json_text(...)` for the compatibility lane.
 
+Compiled filters also accept a pull-based input source shared by `input` and `inputs`:
+
+```mbt nocheck
+///|
+test "moonbit pull input with input and inputs" {
+  let filter = @jqx.compile("[., input, inputs]") catch {
+    err => fail(err.to_string())
+  }
+  let reader = @jqx.JsonReader::new()
+  reader.feed("2\n3\n")
+  reader.finish()
+  let next : () -> Json? raise @jqx.JsonReadError = fn() { reader.next() }
+  let outputs = filter.run_with_input(Json::number(1.0), next) catch {
+    err => fail(err.to_string())
+  }
+  assert_eq(outputs[0].stringify(), "[1,2,3]")
+}
+```
+
+`@jqx.JsonReader` is the pull-based JSON text reader behind `input` and `inputs`.
+Feed chunks with `feed(...)`, signal end of input with `finish()`, and pull the
+next value with `next()`.
+
 Compatibility lane:
 
 ```mbt nocheck

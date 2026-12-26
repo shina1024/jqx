@@ -77,3 +77,73 @@ pub fn CompiledFilter::run_json_text(
     err => raise compiled_json_text_run_error_from_core(err)
   }
 }
+
+///|
+/// Pull-based JSON text reader that yields standard `Json` values.
+/// Feed chunks with `feed`, signal end of input with `finish`, and pull
+/// values with `next`.
+struct JsonReader {
+  inner : @core.JsonReader
+}
+
+///|
+pub fn JsonReader::new() -> JsonReader {
+  { inner: @core.JsonReader::new(mode=@core.JsonReadMode::Values), }
+}
+
+///|
+pub fn JsonReader::feed(self : JsonReader, chunk : StringView) -> Unit {
+  self.inner.feed(chunk)
+}
+
+///|
+pub fn JsonReader::finish(self : JsonReader) -> Unit {
+  self.inner.finish()
+}
+
+///|
+pub fn JsonReader::next(self : JsonReader) -> Json? raise JsonReadError {
+  let mut result : Json? = None
+  let mut done = false
+  while !done {
+    match self.inner.next() {
+      Some(@core.JsonReadItem::Value(value)) => {
+        result = Some(@core.Value::to_json(value))
+        done = true
+      }
+      Some(@core.JsonReadItem::Fatal(message)) => raise JsonReadMessage(message)
+      Some(@core.JsonReadItem::Warning(_)) => ()
+      None => done = true
+    }
+  }
+  result
+}
+
+///|
+/// Executes a compiled filter with a pull-based input source shared by
+/// `input` and `inputs`. The callback returns the next input value, or `None`
+/// at EOF.
+pub fn CompiledFilter::run_with_input(
+  self : CompiledFilter,
+  input : Json,
+  next_input : () -> Json? raise JsonReadError,
+) -> Array[Json] raise RuntimeError {
+  let read_next = fn() -> Result[@core.Value?, String] {
+    Ok(
+      match next_input() {
+        Some(value) => Some(@core.Value::from_json(value))
+        None => None
+      },
+    ) catch {
+      JsonReadMessage(message) => Err(message)
+    }
+  }
+  let values = @core.execute_with_input(
+    self.filter,
+    @core.Value::from_json(input),
+    read_next,
+  ) catch {
+    err => raise runtime_error_from_core(err)
+  }
+  @core.values_to_json(values)
+}

@@ -191,6 +191,19 @@ pub impl Show for CompiledJsonTextRunError with fn output(self, logger) {
 }
 
 ///|
+#derive(Eq)
+pub suberror JsonReadError {
+  JsonReadMessage(String)
+}
+
+///|
+pub impl Show for JsonReadError with fn output(self, logger) {
+  match self {
+    JsonReadMessage(message) => logger.write_string(message)
+  }
+}
+
+///|
 fn compiled_json_text_run_error_from_core(
   input : @core.RunError,
 ) -> CompiledJsonTextRunError {
