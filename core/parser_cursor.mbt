@@ -49,6 +49,23 @@ fn FilterCursor::make_with_compile_context(
 }
 
 ///|
+fn FilterCursor::make_with_range(
+  input : StringView,
+  compile_context : CompileContext,
+  start : Int32,
+  end : Int32,
+) -> FilterCursor {
+  {
+    offset: start,
+    input,
+    end_offset: end,
+    gensym: 0,
+    compile_context,
+    nesting_depth: 0,
+  }
+}
+
+///|
 fn filter_offset_to_position(input : StringView, offset : Int32) -> Position {
   let mut line = 1
   let mut column = 1
@@ -64,6 +81,133 @@ fn filter_offset_to_position(input : StringView, offset : Int32) -> Position {
 }
 
 ///|
+fn filter_position_to_offset(input : StringView, pos : Position) -> Int32 {
+  let mut offset = 0
+  let mut line = 1
+  let mut column = 1
+  while offset < input.length() {
+    if line == pos.line && column == pos.column {
+      return offset
+    }
+    let ch = input.unsafe_get(offset).to_int().unsafe_to_char()
+    offset += 1
+    if ch == '\n' {
+      line += 1
+      column = 1
+    } else {
+      column += 1
+    }
+  }
+  offset
+}
+
+///|
+fn filter_eof_token_start_offset(input : StringView, len : Int32) -> Int32 {
+  if len <= 0 {
+    return 0
+  }
+  let last = input.unsafe_get(len - 1).to_int().unsafe_to_char()
+  if len >= 3 {
+    let a = input.unsafe_get(len - 3).to_int().unsafe_to_char()
+    let b = input.unsafe_get(len - 2).to_int().unsafe_to_char()
+    if a == '/' && b == '/' && last == '=' {
+      return len - 3
+    }
+    if a == '?' && b == '/' && last == '/' {
+      return len - 3
+    }
+  }
+  if len >= 2 {
+    let prev = input.unsafe_get(len - 2).to_int().unsafe_to_char()
+    if last == '=' &&
+      (
+        prev == '=' ||
+        prev == '!' ||
+        prev == '<' ||
+        prev == '>' ||
+        prev == '|' ||
+        prev == '+' ||
+        prev == '-' ||
+        prev == '*' ||
+        prev == '/' ||
+        prev == '%'
+      ) {
+      return len - 2
+    }
+    if last == '/' && prev == '/' {
+      return len - 2
+    }
+  }
+  if last is ('0'..<='9') {
+    let mut start = len - 1
+    while start > 0 {
+      let prev = input.unsafe_get(start - 1).to_int().unsafe_to_char()
+      if prev is ('0'..<='9' | '.') {
+        start -= 1
+      } else {
+        break
+      }
+    }
+    if start > 0 {
+      let prev = input.unsafe_get(start - 1).to_int().unsafe_to_char()
+      if prev == '+' || prev == '-' {
+        if start >= 2 {
+          let before = input.unsafe_get(start - 2).to_int().unsafe_to_char()
+          if before == 'e' || before == 'E' {
+            start -= 2
+            while start > 0 {
+              let digit = input.unsafe_get(start - 1).to_int().unsafe_to_char()
+              if digit is ('0'..<='9' | '.') {
+                start -= 1
+              } else {
+                break
+              }
+            }
+          }
+        }
+      } else if prev == 'e' || prev == 'E' {
+        start -= 1
+        while start > 0 {
+          let digit = input.unsafe_get(start - 1).to_int().unsafe_to_char()
+          if digit is ('0'..<='9' | '.') {
+            start -= 1
+          } else {
+            break
+          }
+        }
+      }
+    }
+    return start
+  }
+  if last == '"' {
+    return len - 1
+  }
+  if last is ('a'..<='z' | 'A'..<='Z' | '_') {
+    let mut start = len - 1
+    while start > 0 {
+      let prev = input.unsafe_get(start - 1).to_int().unsafe_to_char()
+      if prev is ('a'..<='z' | 'A'..<='Z' | '0'..<='9' | '_') {
+        start -= 1
+      } else if prev == ':' &&
+        start >= 2 &&
+        input.unsafe_get(start - 2).to_int().unsafe_to_char() == ':' {
+        start -= 2
+      } else {
+        break
+      }
+    }
+    if start > 0 {
+      let prev = input.unsafe_get(start - 1).to_int().unsafe_to_char()
+      if prev == '$' || prev == '.' {
+        start -= 1
+      }
+    }
+    return start
+  }
+  len - 1
+}
+
+///|
 fn filter_eof_position(input : StringView) -> Position {
   let len = input.length()
   if len == 0 {
@@ -76,7 +220,11 @@ fn filter_eof_position(input : StringView) -> Position {
       _ => break
     }
   }
-  let offset = if trimmed < len { trimmed } else { len - 1 }
+  let offset = if trimmed < len {
+    trimmed
+  } else {
+    filter_eof_token_start_offset(input, len)
+  }
   filter_offset_to_position(input, offset)
 }
 
@@ -121,6 +269,145 @@ fn[T] FilterCursor::raise_syntax_error_at(
     None => "syntax error, unexpected " + unexpected
   }
   ctx.raise_diagnostic_at(offset, prefix)
+}
+
+///|
+fn filter_is_ident_start(c : Char) -> Bool {
+  c is ('a'..<='z' | 'A'..<='Z' | '_')
+}
+
+///|
+fn filter_input_starts_with(
+  input : StringView,
+  offset : Int32,
+  token : String,
+) -> Bool {
+  if offset < 0 || offset + token.length() > input.length() {
+    return false
+  }
+  for i in 0..<token.length() {
+    if input.unsafe_get(offset + i).to_int() != token.unsafe_get(i).to_int() {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn filter_unexpected_token_name(input : StringView, offset : Int32) -> String {
+  if offset < 0 || offset >= input.length() {
+    return "INVALID_CHARACTER"
+  }
+  if filter_input_starts_with(input, offset, "//=") {
+    return "//="
+  }
+  if filter_input_starts_with(input, offset, "?//") {
+    return "?//"
+  }
+  for
+    token in ["//", "==", "!=", "<=", ">=", "|=", "+=", "-=", "*=", "/=", "%="] {
+    if filter_input_starts_with(input, offset, token) {
+      return token
+    }
+  }
+  let ch = input.unsafe_get(offset).to_int().unsafe_to_char()
+  if ch is ('0'..<='9') {
+    return "LITERAL"
+  }
+  if ch == '-' {
+    if offset + 1 < input.length() {
+      let next = input.unsafe_get(offset + 1).to_int().unsafe_to_char()
+      if next is ('0'..<='9') {
+        return "LITERAL"
+      }
+    }
+  }
+  if ch == '.' {
+    if offset + 1 < input.length() {
+      let next = input.unsafe_get(offset + 1).to_int().unsafe_to_char()
+      if next is ('0'..<='9') {
+        return "LITERAL"
+      }
+      if filter_is_ident_start(next) {
+        return "FIELD"
+      }
+    }
+    return "'.'"
+  }
+  if filter_is_ident_start(ch) {
+    return "IDENT"
+  }
+  match ch {
+    ')' => "')'"
+    ']' => "']'"
+    '}' => "'}'"
+    ',' => "','"
+    ';' => "';'"
+    ':' => "':'"
+    '|' => "'|'"
+    '(' => "'('"
+    '[' => "'['"
+    '{' => "'{'"
+    '*' => "'*'"
+    '/' => "'/'"
+    '%' => "'%'"
+    '+' => "'+'"
+    '-' => "'-'"
+    '=' => "'='"
+    '<' => "'<'"
+    '>' => "'>'"
+    '?' => "'?'"
+    '"' => "QQSTRING_START"
+    _ => "INVALID_CHARACTER"
+  }
+}
+
+///|
+fn[T] FilterCursor::raise_unexpected_at(
+  ctx : FilterCursor,
+  offset : Int32,
+  expecting? : String,
+) -> T raise FilterError {
+  ctx.raise_syntax_error_at(
+    offset,
+    filter_unexpected_token_name(ctx.input, offset),
+    expecting?,
+  )
+}
+
+///|
+fn[T] FilterCursor::raise_eof_expecting(
+  ctx : FilterCursor,
+  expecting? : String,
+) -> T raise FilterError {
+  let pos = filter_eof_position(ctx.input)
+  match expecting {
+    Some(exp) =>
+      ctx.raise_diagnostic([
+        "syntax error, unexpected end of file, expecting " +
+        exp +
+        " at <top-level>, line " +
+        pos.line.to_string() +
+        ", column " +
+        pos.column.to_string() +
+        ":",
+      ])
+    None => raise InvalidEof(pos)
+  }
+}
+
+///|
+fn filter_last_non_ws_offset(input : StringView, end_offset : Int32) -> Int32? {
+  let mut i = end_offset - 1
+  while i >= 0 {
+    let ch = input.unsafe_get(i).to_int().unsafe_to_char()
+    if ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' {
+      i -= 1
+    } else {
+      return Some(i)
+    }
+  }
+  None
 }
 
 ///|
@@ -343,80 +630,369 @@ fn FilterCursor::parse_optional_int(
 }
 
 ///|
+fn filter_string_ascii_alnum(c : Char) -> Bool {
+  c is ('a'..<='z' | 'A'..<='Z' | '0'..<='9')
+}
+
+///|
+fn filter_hex_nibble(c : Char) -> Int32? {
+  if c is ('0'..<='9') {
+    Some(c.to_int() - '0'.to_int())
+  } else if c is ('a'..<='f') {
+    Some(c.to_int() - 'a'.to_int() + 10)
+  } else if c is ('A'..<='F') {
+    Some(c.to_int() - 'A'.to_int() + 10)
+  } else {
+    None
+  }
+}
+
+///|
+fn filter_parse_hex4(s : String, start : Int32) -> Int32? {
+  if start < 0 || start + 4 > s.length() {
+    return None
+  }
+  let mut value = 0
+  for i in 0..<4 {
+    let ch = s.unsafe_get(start + i).to_int().unsafe_to_char()
+    match filter_hex_nibble(ch) {
+      Some(digit) => value = (value << 4) | digit
+      None => return None
+    }
+  }
+  Some(value)
+}
+
+///|
+fn FilterCursor::scan_string_escape_token(
+  ctx : FilterCursor,
+) -> (Int32, String) {
+  let start = ctx.offset
+  let mut end = start
+  let input = ctx.input
+  while end < ctx.end_offset {
+    let ch = input.unsafe_get(end).to_int().unsafe_to_char()
+    if ch != '\\' {
+      break
+    }
+    if end + 1 >= ctx.end_offset {
+      break
+    }
+    let next = input.unsafe_get(end + 1).to_int().unsafe_to_char()
+    if next == '(' {
+      break
+    }
+    if next == 'u' {
+      end += 2
+      let mut count = 0
+      while end < ctx.end_offset && count < 4 {
+        let digit = input.unsafe_get(end).to_int().unsafe_to_char()
+        if filter_string_ascii_alnum(digit) {
+          end += 1
+          count += 1
+        } else {
+          break
+        }
+      }
+    } else {
+      end += 2
+    }
+  }
+  (start, input.exact_view(start~, end~).to_owned())
+}
+
+///|
+fn FilterCursor::string_escape_error_line(
+  ctx : FilterCursor,
+  backslash_offset : Int32,
+  snippet : String,
+  message : String,
+) -> String {
+  let prefix = message +
+    " at line 1, column " +
+    snippet.length().to_string() +
+    " (while parsing '" +
+    snippet +
+    "')"
+  prefix + " " + filter_position_suffix(ctx.input, backslash_offset)
+}
+
+///|
+fn FilterCursor::decode_string_escape_token(
+  ctx : FilterCursor,
+  token : String,
+  backslash_offset : Int32,
+) -> (String, Array[String]) {
+  let snippet = "\"" + token + "\""
+  let errors : Array[String] = []
+  let buf = StringBuilder()
+  let mut i = 0
+  while i < token.length() {
+    if token.unsafe_get(i).to_int().unsafe_to_char() != '\\' {
+      buf.write_char(token.unsafe_get(i).to_int().unsafe_to_char())
+      i += 1
+      continue
+    }
+    if i + 1 >= token.length() {
+      errors.push(
+        ctx.string_escape_error_line(
+          backslash_offset, snippet, "Invalid escape",
+        ),
+      )
+      return (buf.to_string(), errors)
+    }
+    let ch = token.unsafe_get(i + 1).to_int().unsafe_to_char()
+    match ch {
+      'b' => {
+        buf.write_char('\b')
+        i += 2
+      }
+      'f' => {
+        buf.write_char('\u{0C}')
+        i += 2
+      }
+      'n' => {
+        buf.write_char('\n')
+        i += 2
+      }
+      'r' => {
+        buf.write_char('\r')
+        i += 2
+      }
+      't' => {
+        buf.write_char('\t')
+        i += 2
+      }
+      '"' => {
+        buf.write_char('"')
+        i += 2
+      }
+      '\\' => {
+        buf.write_char('\\')
+        i += 2
+      }
+      '/' => {
+        buf.write_char('/')
+        i += 2
+      }
+      'u' => {
+        if i + 6 > token.length() {
+          errors.push(
+            ctx.string_escape_error_line(
+              backslash_offset, snippet, "Invalid \\uXXXX escape",
+            ),
+          )
+          return (buf.to_string(), errors)
+        }
+        let code = match filter_parse_hex4(token, i + 2) {
+          Some(value) => value
+          None => {
+            errors.push(
+              ctx.string_escape_error_line(
+                backslash_offset, snippet, "Invalid characters in \\uXXXX escape",
+              ),
+            )
+            return (buf.to_string(), errors)
+          }
+        }
+        i += 6
+        let mut codepoint = code
+        if code >= 0xD800 && code <= 0xDBFF {
+          if i + 6 > token.length() ||
+            token.unsafe_get(i).to_int().unsafe_to_char() != '\\' ||
+            token.unsafe_get(i + 1).to_int().unsafe_to_char() != 'u' {
+            errors.push(
+              ctx.string_escape_error_line(
+                backslash_offset, snippet, "Invalid \\uXXXX\\uXXXX surrogate pair escape",
+              ),
+            )
+            return (buf.to_string(), errors)
+          }
+          let low = match filter_parse_hex4(token, i + 2) {
+            Some(value) => value
+            None => {
+              errors.push(
+                ctx.string_escape_error_line(
+                  backslash_offset, snippet, "Invalid \\uXXXX\\uXXXX surrogate pair escape",
+                ),
+              )
+              return (buf.to_string(), errors)
+            }
+          }
+          if low < 0xDC00 || low > 0xDFFF {
+            errors.push(
+              ctx.string_escape_error_line(
+                backslash_offset, snippet, "Invalid \\uXXXX\\uXXXX surrogate pair escape",
+              ),
+            )
+            return (buf.to_string(), errors)
+          }
+          codepoint = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00)
+          i += 6
+        }
+        if codepoint > 0x10FFFF || (codepoint >= 0xDC00 && codepoint <= 0xDFFF) {
+          codepoint = 0xFFFD
+        }
+        buf.write_char(codepoint.unsafe_to_char())
+      }
+      _ => {
+        errors.push(
+          ctx.string_escape_error_line(
+            backslash_offset, snippet, "Invalid escape",
+          ),
+        )
+        return (buf.to_string(), errors)
+      }
+    }
+  }
+  (buf.to_string(), errors)
+}
+
+///|
+fn[T] FilterCursor::raise_string_content_eof(
+  ctx : FilterCursor,
+  segment_start : Int32,
+  errors : Array[String],
+) -> T raise FilterError {
+  let line = "syntax error, unexpected end of file, expecting QQSTRING_TEXT or QQSTRING_INTERP_START or QQSTRING_END " +
+    filter_position_suffix(ctx.input, segment_start)
+  if errors.length() > 0 {
+    errors.push(line)
+    raise Diagnostics(errors)
+  }
+  raise Diagnostics([line])
+}
+
+///|
+fn filter_interpolation_expecting_after(c : Char) -> String? {
+  match c {
+    '|'
+    | ','
+    | '+'
+    | '-'
+    | '*'
+    | '/'
+    | '%'
+    | '<'
+    | '>'
+    | '='
+    | '!'
+    | '('
+    | '['
+    | '{'
+    | ';'
+    | ':' => None
+    _ => Some("QQSTRING_INTERP_END or '|' or ','")
+  }
+}
+
+///|
+fn[T] FilterCursor::raise_interpolation_eof(
+  ctx : FilterCursor,
+  backslash_offset : Int32,
+  expr_start : Int32,
+) -> T raise FilterError {
+  if ctx.offset <= expr_start {
+    return ctx.raise_syntax_error_at(backslash_offset, "end of file")
+  }
+  match filter_last_non_ws_offset(ctx.input, ctx.offset) {
+    None => ctx.raise_syntax_error_at(backslash_offset, "end of file")
+    Some(last) => {
+      let has_trailing_ws = last + 1 < ctx.offset
+      let offset = if has_trailing_ws { last + 1 } else { last }
+      let ch = ctx.input.unsafe_get(last).to_int().unsafe_to_char()
+      ctx.raise_syntax_error_at(
+        offset,
+        "end of file",
+        expecting?=filter_interpolation_expecting_after(ch),
+      )
+    }
+  }
+}
+
+///|
 fn FilterCursor::parse_string_literal(
   ctx : FilterCursor,
 ) -> String raise FilterError {
   ctx.skip_ws()
+  let quote_offset = ctx.offset
   match ctx.read_char() {
-    Some('\"') => ()
+    Some('"') => ()
     Some(_) => ctx.invalid_char(shift=-1)
     None => raise InvalidEof(filter_offset_to_position(ctx.input, ctx.offset))
   }
   let buf = StringBuilder()
-  let mut start = ctx.offset
-  fn flush(end : Int32) {
-    if start > 0 && end > start {
-      buf.write_view(ctx.input.exact_view(start~, end~))
-    }
-  }
-
+  let errors : Array[String] = []
+  let mut segment_start = quote_offset
   let mut closed = false
   while !closed {
-    match ctx.read_char() {
-      Some('\"') => {
-        flush(ctx.offset - 1)
-        closed = true
+    let run_start = ctx.offset
+    while ctx.offset < ctx.end_offset {
+      let ch = ctx.input.unsafe_get(ctx.offset).to_int().unsafe_to_char()
+      if ch == '\\' || ch == '"' {
+        break
       }
-      Some('\n' | '\r') => ctx.invalid_char(shift=-1)
-      Some('\\') => {
-        flush(ctx.offset - 1)
-        let escape_offset = ctx.offset - 1
-        match ctx.read_char() {
-          Some('b') => buf.write_char('\b')
-          Some('f') => buf.write_char('\u{0C}')
-          Some('n') => buf.write_char('\n')
-          Some('r') => buf.write_char('\r')
-          Some('t') => buf.write_char('\t')
-          Some('\"') => buf.write_char('\"')
-          Some('\\') => buf.write_char('\\')
-          Some('/') => buf.write_char('/')
-          Some('u') => {
-            let c = ctx.parse_hex_digits(4)
-            buf.write_char(c.unsafe_to_char())
-          }
-          Some(ch) => ctx.raise_invalid_escape_at(escape_offset, ch)
-          None =>
-            raise InvalidEof(filter_offset_to_position(ctx.input, ctx.offset))
-        }
-        start = ctx.offset
-      }
-      Some(ch) =>
-        if ch.to_int() < 32 {
-          ctx.invalid_char(shift=-1)
-        } else {
-          continue
-        }
-      None => raise InvalidEof(filter_offset_to_position(ctx.input, ctx.offset))
+      ctx.offset += 1
     }
+    if ctx.offset > run_start {
+      buf.write_view(ctx.input.exact_view(start=run_start, end=ctx.offset))
+      segment_start = run_start
+    }
+    if ctx.offset >= ctx.end_offset {
+      ctx.raise_string_content_eof(segment_start, errors)
+    }
+    let ch = ctx.input.unsafe_get(ctx.offset).to_int().unsafe_to_char()
+    if ch == '"' {
+      ctx.offset += 1
+      closed = true
+      continue
+    }
+    let backslash_offset = ctx.offset
+    ctx.offset += 1
+    match ctx.peek_char() {
+      None =>
+        ctx.raise_syntax_error_at(
+          backslash_offset,
+          "INVALID_CHARACTER",
+          expecting="QQSTRING_TEXT or QQSTRING_INTERP_START or QQSTRING_END",
+        )
+      Some('(') => ctx.raise_invalid_escape_at(backslash_offset, '(')
+      Some(_) => {
+        ctx.offset = backslash_offset
+        let (_, token) = ctx.scan_string_escape_token()
+        ctx.offset += token.length()
+        let (decoded, escape_errors) = ctx.decode_string_escape_token(
+          token, backslash_offset,
+        )
+        for line in escape_errors {
+          errors.push(line)
+        }
+        buf.write_string(decoded)
+        segment_start = backslash_offset
+      }
+    }
+  }
+  if errors.length() > 0 {
+    raise Diagnostics(errors)
   }
   buf.to_string()
 }
 
 ///|
-/// Parse jq string expression.
-/// Supports interpolation `\(... )` by lowering to string concatenation.
-fn FilterCursor::parse_string_expr(
+fn FilterCursor::parse_string_parts(
   ctx : FilterCursor,
+  format_filter_name : String?,
 ) -> Filter raise FilterError {
   ctx.skip_ws()
+  let quote_offset = ctx.offset
   match ctx.read_char() {
-    Some('\"') => ()
+    Some('"') => ()
     Some(_) => ctx.invalid_char(shift=-1)
     None => raise InvalidEof(filter_offset_to_position(ctx.input, ctx.offset))
   }
-
-  let mut text = StringBuilder()
   let parts = []
+  let mut text = StringBuilder()
+  let errors : Array[String] = []
   fn flush_text() {
     let s = text.to_string()
     if s.length() > 0 {
@@ -424,59 +1000,109 @@ fn FilterCursor::parse_string_expr(
       text = StringBuilder()
     }
   }
-
+  let mut segment_start = quote_offset
   let mut closed = false
   while !closed {
-    match ctx.read_char() {
-      Some('\"') => {
-        flush_text()
-        closed = true
+    let run_start = ctx.offset
+    while ctx.offset < ctx.end_offset {
+      let ch = ctx.input.unsafe_get(ctx.offset).to_int().unsafe_to_char()
+      if ch == '\\' || ch == '"' {
+        break
       }
-      Some('\n' | '\r') => ctx.invalid_char(shift=-1)
-      Some('\\') => {
-        let escape_offset = ctx.offset - 1
-        match ctx.read_char() {
-          Some('(') => {
+      ctx.offset += 1
+    }
+    if ctx.offset > run_start {
+      text.write_view(ctx.input.exact_view(start=run_start, end=ctx.offset))
+      segment_start = run_start
+    }
+    if ctx.offset >= ctx.end_offset {
+      ctx.raise_string_content_eof(segment_start, errors)
+    }
+    let ch = ctx.input.unsafe_get(ctx.offset).to_int().unsafe_to_char()
+    if ch == '"' {
+      ctx.offset += 1
+      closed = true
+      continue
+    }
+    let backslash_offset = ctx.offset
+    ctx.offset += 1
+    match ctx.peek_char() {
+      None =>
+        ctx.raise_syntax_error_at(
+          backslash_offset,
+          "INVALID_CHARACTER",
+          expecting="QQSTRING_TEXT or QQSTRING_INTERP_START or QQSTRING_END",
+        )
+      Some('(') => {
+        ctx.offset += 1
+        let expr_start = ctx.offset
+        ctx.skip_ws()
+        if ctx.offset >= ctx.end_offset {
+          ctx.raise_interpolation_eof(backslash_offset, expr_start)
+        }
+        let inner_result : Result[Filter, FilterError] = try
+          ctx.parse_comma()
+        catch {
+          err => Err(err)
+        } noraise {
+          value => Ok(value)
+        }
+        let inner = match inner_result {
+          Ok(value) => value
+          Err(InvalidEof(_)) =>
+            ctx.raise_interpolation_eof(backslash_offset, expr_start)
+          Err(InvalidChar(pos, _)) => {
+            let offset = filter_position_to_offset(ctx.input, pos)
+            ctx.raise_unexpected_at(
+              offset,
+              expecting="QQSTRING_INTERP_END or '|' or ','",
+            )
+          }
+          Err(other) => raise other
+        }
+        ctx.skip_ws()
+        if ctx.offset >= ctx.end_offset {
+          ctx.raise_interpolation_eof(backslash_offset, expr_start)
+        }
+        match ctx.peek_char() {
+          Some(')') => {
+            let close_offset = ctx.offset
+            ctx.offset += 1
             flush_text()
-            let inner = ctx.parse_comma()
-            ctx.skip_ws()
-            match ctx.read_char() {
-              Some(')') => ()
-              Some(_) => ctx.invalid_char(shift=-1)
-              None =>
-                raise InvalidEof(
-                  filter_offset_to_position(ctx.input, ctx.offset),
-                )
+            let filter = match format_filter_name {
+              Some(name) => Filter::builtin(name)
+              None => Filter::builtin("tostring")
             }
-            parts.push(Filter::pipe(inner, Filter::builtin("tostring")))
+            parts.push(Filter::pipe(inner, filter))
+            segment_start = close_offset
           }
-          Some('b') => text.write_char('\b')
-          Some('f') => text.write_char('\u{0C}')
-          Some('n') => text.write_char('\n')
-          Some('r') => text.write_char('\r')
-          Some('t') => text.write_char('\t')
-          Some('\"') => text.write_char('\"')
-          Some('\\') => text.write_char('\\')
-          Some('/') => text.write_char('/')
-          Some('u') => {
-            let c = ctx.parse_hex_digits(4)
-            text.write_char(c.unsafe_to_char())
-          }
-          Some(ch) => ctx.raise_invalid_escape_at(escape_offset, ch)
-          None =>
-            raise InvalidEof(filter_offset_to_position(ctx.input, ctx.offset))
+          Some(_) =>
+            ctx.raise_unexpected_at(
+              ctx.offset,
+              expecting="QQSTRING_INTERP_END or '|' or ','",
+            )
+          None => ()
         }
       }
-      Some(ch) =>
-        if ch.to_int() < 32 {
-          ctx.invalid_char(shift=-1)
-        } else {
-          text.write_char(ch)
+      Some(_) => {
+        ctx.offset = backslash_offset
+        let (_, token) = ctx.scan_string_escape_token()
+        ctx.offset += token.length()
+        let (decoded, escape_errors) = ctx.decode_string_escape_token(
+          token, backslash_offset,
+        )
+        for line in escape_errors {
+          errors.push(line)
         }
-      None => raise InvalidEof(filter_offset_to_position(ctx.input, ctx.offset))
+        text.write_string(decoded)
+        segment_start = backslash_offset
+      }
     }
   }
-
+  if errors.length() > 0 {
+    raise Diagnostics(errors)
+  }
+  flush_text()
   if parts.length() == 0 {
     return Filter::literal(Value::string(""))
   }
@@ -488,88 +1114,23 @@ fn FilterCursor::parse_string_expr(
 }
 
 ///|
+/// Parse jq string expression.
+/// Supports interpolation `\\(... )` by lowering to string concatenation.
+fn FilterCursor::parse_string_expr(
+  ctx : FilterCursor,
+) -> Filter raise FilterError {
+  ctx.parse_string_parts(None)
+}
+
+///|
 /// Parse jq format-string expression used by `@name "..."`.
-/// Literal segments are kept raw; only interpolated `\(... )` segments
+/// Literal segments are kept raw; only interpolated `\\(... )` segments
 /// are piped through the selected format filter.
 fn FilterCursor::parse_format_string_expr(
   ctx : FilterCursor,
   format_filter_name : String,
 ) -> Filter raise FilterError {
-  ctx.skip_ws()
-  match ctx.read_char() {
-    Some('\"') => ()
-    Some(_) => ctx.invalid_char(shift=-1)
-    None => raise InvalidEof(filter_offset_to_position(ctx.input, ctx.offset))
-  }
-
-  let mut text = StringBuilder()
-  let parts = []
-  fn flush_text() {
-    let s = text.to_string()
-    if s.length() > 0 {
-      parts.push(Filter::literal(Value::string(s)))
-      text = StringBuilder()
-    }
-  }
-
-  let mut closed = false
-  while !closed {
-    match ctx.read_char() {
-      Some('\"') => {
-        flush_text()
-        closed = true
-      }
-      Some('\n' | '\r') => ctx.invalid_char(shift=-1)
-      Some('\\') =>
-        match ctx.read_char() {
-          Some('(') => {
-            flush_text()
-            let inner = ctx.parse_comma()
-            ctx.skip_ws()
-            match ctx.read_char() {
-              Some(')') => ()
-              Some(_) => ctx.invalid_char(shift=-1)
-              None =>
-                raise InvalidEof(
-                  filter_offset_to_position(ctx.input, ctx.offset),
-                )
-            }
-            parts.push(Filter::pipe(inner, Filter::builtin(format_filter_name)))
-          }
-          Some('b') => text.write_char('\b')
-          Some('f') => text.write_char('\u{0C}')
-          Some('n') => text.write_char('\n')
-          Some('r') => text.write_char('\r')
-          Some('t') => text.write_char('\t')
-          Some('\"') => text.write_char('\"')
-          Some('\\') => text.write_char('\\')
-          Some('/') => text.write_char('/')
-          Some('u') => {
-            let c = ctx.parse_hex_digits(4)
-            text.write_char(c.unsafe_to_char())
-          }
-          Some(_) => ctx.invalid_char(shift=-1)
-          None =>
-            raise InvalidEof(filter_offset_to_position(ctx.input, ctx.offset))
-        }
-      Some(ch) =>
-        if ch.to_int() < 32 {
-          ctx.invalid_char(shift=-1)
-        } else {
-          text.write_char(ch)
-        }
-      None => raise InvalidEof(filter_offset_to_position(ctx.input, ctx.offset))
-    }
-  }
-
-  if parts.length() == 0 {
-    return Filter::literal(Value::string(""))
-  }
-  let mut out = parts[0]
-  for i in 1..<parts.length() {
-    out = Filter::add(out, parts[i])
-  }
-  out
+  ctx.parse_string_parts(Some(format_filter_name))
 }
 
 ///|
@@ -578,38 +1139,6 @@ fn filter_string_literal_value(filter : Filter) -> String? {
     Literal(String(s)) => Some(s)
     _ => None
   }
-}
-
-///|
-fn FilterCursor::parse_hex_digits(
-  ctx : FilterCursor,
-  n : Int32,
-) -> Int32 raise FilterError {
-  let mut r = 0
-  let mut digits_read = 0
-  while digits_read < n {
-    match ctx.read_char() {
-      Some(c) =>
-        if c >= 'A' {
-          let d = (c.to_int() & (32).lnot()) - 'A'.to_int() + 10
-          if d > 15 {
-            ctx.invalid_char(shift=-1)
-          }
-          r = (r << 4) | d
-        } else if c >= '0' {
-          let d = c.to_int() - '0'.to_int()
-          if d > 9 {
-            ctx.invalid_char(shift=-1)
-          }
-          r = (r << 4) | d
-        } else {
-          ctx.invalid_char(shift=-1)
-        }
-      None => raise InvalidEof(filter_offset_to_position(ctx.input, ctx.offset))
-    }
-    digits_read += 1
-  }
-  r
 }
 
 ///|

@@ -1000,10 +1000,15 @@ test "execute format filter compatibility" {
 
 ///|
 test "execute io-control minimal compatibility" {
-  @debug.assert_eq(must_execute(compile("debug"), must_parse("1")), [
-    Value::number(1.0),
-    Value::array([Value::string("DEBUG:"), Value::number(1.0)]),
-  ])
+  let stderr_chunks = []
+  let host = RuntimeHost::default().with_stderr(fn(chunk) {
+    stderr_chunks.push(chunk)
+  })
+  let debug_out = execute_with_host(compile("debug"), must_parse("1"), host) catch {
+    err => fail("execute_with_host failed: " + err.to_string())
+  }
+  @debug.assert_eq(debug_out, [Value::number(1.0)])
+  @debug.assert_eq(stderr_chunks, ["[\"DEBUG:\",1]\n"])
   @debug.assert_eq(
     must_execute(compile("try input catch ."), must_parse("null")),
     [Value::string("break")],
@@ -2919,7 +2924,14 @@ test "execute compare order and logical" {
     Value::boolean(false),
   ])
   @debug.assert_eq(must_execute(compile(".a and .b"), j), [Value::boolean(true)])
-  @debug.assert_eq(must_execute(compile("not .b"), j), [Value::boolean(false)])
+  @debug.assert_eq(must_execute(compile("not"), j), [Value::boolean(false)])
+  guard (try execute(compile("not .b"), j) catch {
+    err => err.to_string() == "Cannot index boolean with string (\"b\")"
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected not .b to index boolean result")
+  }
   @debug.assert_eq(must_execute(compile(".a or .b"), j), [Value::boolean(true)])
   let n = must_parse("null")
   @debug.assert_eq(must_execute(compile("(true, false) or false"), n), [
@@ -2932,7 +2944,7 @@ test "execute compare order and logical" {
     Value::boolean(true),
     Value::boolean(false),
   ])
-  @debug.assert_eq(must_execute(compile("not (true,false)"), n), [
+  @debug.assert_eq(must_execute(compile("(true,false) | not"), n), [
     Value::boolean(false),
     Value::boolean(true),
   ])
@@ -4189,28 +4201,28 @@ test "execute numeric/meta builtins errors" {
     fail("expected toboolean to reject embedded NUL suffix")
   }
   guard (try execute(compile("sqrt"), must_parse("\"x\"")) catch {
-    err => err.to_string() == "string (\"x\") only numbers have sqrt"
+    err => err.to_string() == "string (\"x\") number required"
   } noraise {
     _ => false
   }) else {
     fail("expected sqrt type error")
   }
   guard (try execute(compile("floor"), must_parse("true")) catch {
-    err => err.to_string() == "boolean (true) only numbers have floor"
+    err => err.to_string() == "boolean (true) number required"
   } noraise {
     _ => false
   }) else {
     fail("expected floor type error")
   }
   guard (try execute(compile("pow(\"x\";2)"), must_parse("null")) catch {
-    err => err.to_string() == "pow() requires numeric arguments"
+    err => err.to_string() == "string (\"x\") number required"
   } noraise {
     _ => false
   }) else {
     fail("expected pow type error")
   }
   guard (try execute(compile("log2"), must_parse("\"x\"")) catch {
-    err => err.to_string() == "string (\"x\") only numbers have log2"
+    err => err.to_string() == "string (\"x\") number required"
   } noraise {
     _ => false
   }) else {
@@ -4257,7 +4269,7 @@ test "execute abs/fabs/isempty errors" {
     fail("expected abs boolean type error")
   }
   guard (try execute(compile("fabs"), must_parse("\"x\"")) catch {
-    err => err.to_string() == "string (\"x\") cannot be negated"
+    err => err.to_string() == "string (\"x\") number required"
   } noraise {
     _ => false
   }) else {
@@ -4378,4 +4390,51 @@ test "execute fromjson accepts leading BOM" {
     must_execute(compile("fromjson"), Value::string("\u{FEFF}{\"a\":1}")),
     [Value::object({ "a": Value::number(1.0) })],
   )
+}
+
+///|
+test "execute builtins matches jq 1.8.2 signatures" {
+  let out = must_execute(compile("builtins"), Value::null())
+  @debug.assert_eq(out.length(), 1)
+  guard out[0] is Array(items) else { fail("expected builtins array") }
+  @debug.assert_eq(items.length(), 226)
+  @debug.assert_eq(items[0], Value::string("have_literal_numbers/0"))
+  @debug.assert_eq(items[225], Value::string("builtins/0"))
+  let required = [
+    "format/1", "INDEX/1", "JOIN/4", "not/0", "empty/0", "debug/0", "stderr/0", "fma/3",
+  ]
+  for name in required {
+    let mut found = false
+    for item in items {
+      if item == Value::string(name) {
+        found = true
+      }
+    }
+    guard found else { fail("missing builtin " + name) }
+  }
+}
+
+///|
+test "execute added math builtins match jq" {
+  let expr = "[pow(2;3), atan2(0;1), hypot(3;4), fma(2;3;4), copysign(3;-1), fdim(5;3), fmax(1;2), fmin(1;2), fmod(5;2), remainder(5;2), ldexp(1;3), scalbln(1;3), (8|cbrt), (0|log1p), (0|expm1), (0|erf), (0|erfc), (1.5|nearbyint), (8|logb), (8|frexp), (1.5|modf)]"
+  @debug.assert_eq(must_execute(compile(expr), Value::null()), [
+    must_parse("[8,0,5,10,-3,2,2,1,1,1,8,8,2,0,0,0,1,2,3,[0.5,4],[0.5,1]]"),
+  ])
+}
+
+///|
+test "execute format and normals compatibility" {
+  @debug.assert_eq(
+    must_execute(compile("format(\"csv\")"), must_parse("[1,\"a,b\",null]")),
+    [Value::string("1,\"a,b\",")],
+  )
+  @debug.assert_eq(
+    must_execute(compile("format(\"html\")"), must_parse("\"<a>&\"")),
+    [Value::string("&lt;a&gt;&amp;")],
+  )
+  @debug.assert_eq(must_execute(compile("normals"), must_parse("1")), [
+    Value::number(1.0),
+  ])
+  @debug.assert_eq(must_execute(compile("normals"), must_parse("0")), [])
+  @debug.assert_eq(must_execute(compile("normals"), must_parse("1e-320")), [])
 }

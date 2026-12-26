@@ -1,27 +1,240 @@
 ///|
-fn builtin_list() -> Array[Value] {
-  let names = [
-    "@base64/0", "@base64d/0", "@csv/0", "@html/0", "@json/0", "@sh/0", "@text/0",
-    "@tsv/0", "@uri/0", "@urid/0", "abs/0", "add/0", "all/0", "any/0", "ascii_downcase/0",
-    "ascii_upcase/0", "atan/0", "builtins/0", "capture/1", "capture/2", "combinations/0",
-    "cos/0", "debug/0", "endswith/1", "env/0", "error/0", "error/1", "explode/0",
-    "fabs/0", "finites/0", "first/0", "flatten/0", "floor/0", "from_entries/0", "fromdate/0",
-    "fromdateiso8601/0", "fromjson/0", "gmtime/0", "group_by/1", "gsub/2", "gsub/3",
-    "halt/0", "halt_error/0", "halt_error/1", "implode/0", "infinite/0", "input/0",
-    "input_filename/0", "input_line_number/0", "inputs/0", "inside/1", "isfinite/0",
-    "isinfinite/0", "isempty/0", "isnan/0", "join/1", "keys/0", "last/0", "length/0",
-    "localtime/0", "log2/0", "ltrim/0", "map/1", "map_values/1", "match/1", "match/2",
-    "max/0", "min/0", "mktime/0", "modulemeta/0", "nan/0", "now/0", "paths/0", "pow/2",
-    "reverse/0", "round/0", "rtrim/0", "scan/1", "scan/2", "sin/0", "sort/0", "split/1",
-    "split/2", "splits/1", "splits/2", "sqrt/0", "startswith/1", "strflocaltime/1",
-    "strftime/1", "strptime/1", "sub/2", "sub/3", "test/1", "test/2", "to_entries/0",
-    "toboolean/0", "todate/0", "todateiso8601/0", "tojson/0", "tonumber/0", "tostream/0",
-    "tostring/0", "utf8bytelength/0", "transpose/0", "trim/0", "type/0", "unique/0",
-    "until/2", "values/0", "walk/1", "while/2", "recurse/0", "recurse/1", "recurse/2",
+fn builtin_public_signatures() -> Array[(String, Int32)] {
+  [
+    ("have_literal_numbers", 0),
+    ("have_decnum", 0),
+    ("input_line_number", 0),
+    ("input_filename", 0),
+    ("now", 0),
+    ("localtime", 0),
+    ("gmtime", 0),
+    ("mktime", 0),
+    ("strflocaltime", 1),
+    ("strftime", 1),
+    ("strptime", 1),
+    ("stderr", 0),
+    ("debug", 0),
+    ("input", 0),
+    ("modulemeta", 0),
+    ("get_jq_origin", 0),
+    ("get_prog_origin", 0),
+    ("get_search_list", 0),
+    ("halt_error", 1),
+    ("halt", 0),
+    ("env", 0),
+    ("format", 1),
+    ("error", 0),
+    ("max", 0),
+    ("min", 0),
+    ("bsearch", 1),
+    ("unique", 0),
+    ("sort", 0),
+    ("nan", 0),
+    ("infinite", 0),
+    ("isnormal", 0),
+    ("isnan", 0),
+    ("isinfinite", 0),
+    ("type", 0),
+    ("utf8bytelength", 0),
+    ("length", 0),
+    ("contains", 1),
+    ("has", 1),
+    ("delpaths", 1),
+    ("getpath", 1),
+    ("setpath", 2),
+    ("rtrim", 0),
+    ("ltrim", 0),
+    ("trim", 0),
+    ("implode", 0),
+    ("explode", 0),
+    ("split", 1),
+    ("endswith", 1),
+    ("startswith", 1),
+    ("keys_unsorted", 0),
+    ("keys", 0),
+    ("tostring", 0),
+    ("toboolean", 0),
+    ("tonumber", 0),
+    ("fromjson", 0),
+    ("tojson", 0),
+    ("lgamma_r", 0),
+    ("frexp", 0),
+    ("modf", 0),
+    ("ldexp", 2),
+    ("trunc", 0),
+    ("significand", 0),
+    ("scalbln", 2),
+    ("scalb", 2),
+    ("round", 0),
+    ("rint", 0),
+    ("nexttoward", 2),
+    ("nextafter", 2),
+    ("nearbyint", 0),
+    ("logb", 0),
+    ("log1p", 0),
+    ("lgamma", 0),
+    ("gamma", 0),
+    ("fmod", 2),
+    ("fmin", 2),
+    ("fmax", 2),
+    ("fma", 3),
+    ("fdim", 2),
+    ("fabs", 0),
+    ("expm1", 0),
+    ("exp10", 0),
+    ("erfc", 0),
+    ("erf", 0),
+    ("drem", 2),
+    ("copysign", 2),
+    ("ceil", 0),
+    ("yn", 2),
+    ("jn", 2),
+    ("y1", 0),
+    ("y0", 0),
+    ("tgamma", 0),
+    ("tanh", 0),
+    ("tan", 0),
+    ("sqrt", 0),
+    ("sinh", 0),
+    ("sin", 0),
+    ("remainder", 2),
+    ("pow", 2),
+    ("log2", 0),
+    ("log10", 0),
+    ("log", 0),
+    ("j1", 0),
+    ("j0", 0),
+    ("hypot", 2),
+    ("floor", 0),
+    ("exp2", 0),
+    ("exp", 0),
+    ("cosh", 0),
+    ("cos", 0),
+    ("cbrt", 0),
+    ("atanh", 0),
+    ("atan2", 2),
+    ("atan", 0),
+    ("asinh", 0),
+    ("asin", 0),
+    ("acosh", 0),
+    ("acos", 0),
+    ("empty", 0),
+    ("not", 0),
+    ("path", 1),
+    ("last", 1),
+    ("range", 2),
+    ("halt_error", 0),
+    ("error", 1),
+    ("map", 1),
+    ("select", 1),
+    ("sort_by", 1),
+    ("group_by", 1),
+    ("unique_by", 1),
+    ("max_by", 1),
+    ("min_by", 1),
+    ("add", 1),
+    ("add", 0),
+    ("del", 1),
+    ("abs", 0),
+    ("map_values", 1),
+    ("recurse", 1),
+    ("recurse", 2),
+    ("recurse", 0),
+    ("to_entries", 0),
+    ("from_entries", 0),
+    ("with_entries", 1),
+    ("reverse", 0),
+    ("indices", 1),
+    ("index", 1),
+    ("rindex", 1),
+    ("paths", 0),
+    ("paths", 1),
+    ("isfinite", 0),
+    ("arrays", 0),
+    ("objects", 0),
+    ("iterables", 0),
+    ("booleans", 0),
+    ("numbers", 0),
+    ("normals", 0),
+    ("finites", 0),
+    ("strings", 0),
+    ("nulls", 0),
+    ("values", 0),
+    ("scalars", 0),
+    ("join", 1),
+    ("flatten", 1),
+    ("flatten", 0),
+    ("range", 1),
+    ("fromdateiso8601", 0),
+    ("todateiso8601", 0),
+    ("fromdate", 0),
+    ("todate", 0),
+    ("ltrimstr", 1),
+    ("rtrimstr", 1),
+    ("trimstr", 1),
+    ("match", 2),
+    ("match", 1),
+    ("test", 2),
+    ("test", 1),
+    ("capture", 2),
+    ("capture", 1),
+    ("scan", 2),
+    ("scan", 1),
+    ("splits", 2),
+    ("splits", 1),
+    ("split", 2),
+    ("sub", 3),
+    ("sub", 2),
+    ("gsub", 3),
+    ("gsub", 2),
+    ("while", 2),
+    ("until", 2),
+    ("limit", 2),
+    ("skip", 2),
+    ("range", 3),
+    ("first", 1),
+    ("isempty", 1),
+    ("all", 2),
+    ("any", 2),
+    ("all", 1),
+    ("any", 1),
+    ("all", 0),
+    ("any", 0),
+    ("nth", 2),
+    ("first", 0),
+    ("last", 0),
+    ("nth", 1),
+    ("combinations", 0),
+    ("combinations", 1),
+    ("transpose", 0),
+    ("in", 1),
+    ("inside", 1),
+    ("repeat", 1),
+    ("inputs", 0),
+    ("ascii_downcase", 0),
+    ("ascii_upcase", 0),
+    ("truncate_stream", 1),
+    ("fromstream", 1),
+    ("tostream", 0),
+    ("walk", 1),
+    ("pick", 1),
+    ("debug", 1),
+    ("INDEX", 2),
+    ("INDEX", 1),
+    ("JOIN", 2),
+    ("JOIN", 3),
+    ("JOIN", 4),
+    ("IN", 1),
+    ("IN", 2),
+    ("builtins", 0),
   ]
+}
+
+///|
+fn builtin_list() -> Array[Value] {
   let out = []
-  for name in names {
-    out.push(Value::string(name))
+  for sig in builtin_public_signatures() {
+    out.push(Value::string(sig.0 + "/" + sig.1.to_string()))
   }
   out
 }
@@ -34,135 +247,15 @@ fn builtin_signature_supported(name : String, arity : Int32) -> Bool {
   if name.has_prefix("@") {
     return arity == 0
   }
+  for sig in builtin_public_signatures() {
+    if sig.0 == name && sig.1 == arity {
+      return true
+    }
+  }
   match name {
-    "del" | "pick" | "truncate_stream" => arity >= 1
-    "add" => arity >= 0
-    "range" => arity >= 1 && arity <= 3
-    "split" | "splits" | "test" | "scan" | "match" | "capture" =>
-      arity == 1 || arity == 2
-    "IN" | "nth" => arity == 1 || arity == 2
-    "any" | "all" | "recurse" => arity >= 0 && arity <= 2
-    "error"
-    | "halt_error"
-    | "first"
-    | "last"
-    | "flatten"
-    | "combinations"
-    | "paths" => arity == 0 || arity == 1
-    "sub" | "gsub" => arity == 2 || arity == 3
-    "getpath"
-    | "delpaths"
-    | "path"
-    | "startswith"
-    | "endswith"
-    | "ltrimstr"
-    | "trimstr"
-    | "rtrimstr"
-    | "join"
-    | "index"
-    | "rindex"
-    | "indices"
-    | "_strindices"
-    | "contains"
-    | "inside"
-    | "has"
-    | "in"
-    | "sort_by"
-    | "group_by"
-    | "min_by"
-    | "max_by"
-    | "unique_by"
-    | "bsearch"
-    | "__neg"
-    | "strftime"
-    | "strflocaltime"
-    | "strptime"
-    | "select"
-    | "map"
-    | "map_values"
-    | "repeat"
-    | "walk"
-    | "isempty"
-    | "with_entries"
-    | "fromstream" => arity == 1
-    "setpath"
-    | "pow"
-    | "INDEX"
-    | "JOIN"
-    | "limit"
-    | "skip"
-    | "while"
-    | "until"
-    | "_slice" => arity == 2
+    "_strindices" | "__neg" => arity == 1
+    "_slice" => arity == 2
     "_set_slice" => arity == 3
-    "abs"
-    | "ascii_downcase"
-    | "ascii_upcase"
-    | "atan"
-    | "builtins"
-    | "cos"
-    | "debug"
-    | "env"
-    | "explode"
-    | "fabs"
-    | "finites"
-    | "floor"
-    | "from_entries"
-    | "fromdate"
-    | "fromdateiso8601"
-    | "fromjson"
-    | "gmtime"
-    | "halt"
-    | "have_decnum"
-    | "implode"
-    | "infinite"
-    | "input"
-    | "input_filename"
-    | "input_line_number"
-    | "inputs"
-    | "isfinite"
-    | "isinfinite"
-    | "isnan"
-    | "keys"
-    | "keys_unsorted"
-    | "length"
-    | "localtime"
-    | "log2"
-    | "ltrim"
-    | "max"
-    | "min"
-    | "mktime"
-    | "modulemeta"
-    | "nan"
-    | "now"
-    | "nulls"
-    | "numbers"
-    | "objects"
-    | "reverse"
-    | "round"
-    | "rtrim"
-    | "scalars"
-    | "sin"
-    | "sort"
-    | "sqrt"
-    | "strings"
-    | "to_entries"
-    | "toboolean"
-    | "todate"
-    | "todateiso8601"
-    | "tojson"
-    | "tonumber"
-    | "tostream"
-    | "tostring"
-    | "transpose"
-    | "trim"
-    | "type"
-    | "unique"
-    | "utf8bytelength"
-    | "values"
-    | "booleans"
-    | "arrays"
-    | "iterables" => arity == 0
     _ => false
   }
 }

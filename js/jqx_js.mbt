@@ -82,7 +82,17 @@ fn parse_error_to_jqx_error(input : String, err : @core.ParseError) -> JqxError 
         column~,
         offset=offset_from_line_column(input, line, column),
       )
-    InvalidEof => jqx_error("parse_invalid_eof", err.to_string())
+    ExpectedJsonValue => jqx_error("parse_invalid_eof", err.to_string())
+    UnfinishedJsonTermAtEof({ line, column, }) =>
+      jqx_error(
+        "parse_invalid_eof",
+        err.to_string(),
+        line~,
+        column~,
+        offset=offset_from_line_column(input, line, column),
+      )
+    UnexpectedExtraJsonValues =>
+      jqx_error("parse_unexpected_extra_json_values", err.to_string())
     DepthLimitExceeded =>
       jqx_error("parse_depth_limit_exceeded", err.to_string())
     InvalidNumericLiteral({ line, column, }) =>
@@ -101,6 +111,22 @@ fn parse_error_to_jqx_error(input : String, err : @core.ParseError) -> JqxError 
         column~,
         offset=offset_from_line_column(input, line, column),
       )
+    InvalidLiteral({ line, column, }) =>
+      jqx_error(
+        "parse_invalid_literal",
+        err.to_string(),
+        line~,
+        column~,
+        offset=offset_from_line_column(input, line, column),
+      )
+    InvalidLiteralAtEof({ line, column, }) =>
+      jqx_error(
+        "parse_invalid_literal_at_eof",
+        err.to_string(),
+        line~,
+        column~,
+        offset=offset_from_line_column(input, line, column),
+      )
     InvalidStringLiteral({ line, column, }) =>
       jqx_error(
         "parse_invalid_string_literal",
@@ -110,6 +136,54 @@ fn parse_error_to_jqx_error(input : String, err : @core.ParseError) -> JqxError 
         offset=offset_from_line_column(input, line, column),
       )
     InvalidStringLiteralAtEof({ line, column, }) =>
+      jqx_error(
+        "parse_invalid_string_literal_at_eof",
+        err.to_string(),
+        line~,
+        column~,
+        offset=offset_from_line_column(input, line, column),
+      )
+    InvalidEscape({ line, column, }) =>
+      jqx_error(
+        "parse_invalid_string_literal",
+        err.to_string(),
+        line~,
+        column~,
+        offset=offset_from_line_column(input, line, column),
+      )
+    InvalidUnicodeEscape({ line, column, }) =>
+      jqx_error(
+        "parse_invalid_string_literal",
+        err.to_string(),
+        line~,
+        column~,
+        offset=offset_from_line_column(input, line, column),
+      )
+    InvalidUnicodeEscapeCharacters({ line, column, }) =>
+      jqx_error(
+        "parse_invalid_string_literal",
+        err.to_string(),
+        line~,
+        column~,
+        offset=offset_from_line_column(input, line, column),
+      )
+    InvalidSurrogateEscape({ line, column, }) =>
+      jqx_error(
+        "parse_invalid_string_literal",
+        err.to_string(),
+        line~,
+        column~,
+        offset=offset_from_line_column(input, line, column),
+      )
+    InvalidStringControl({ line, column, }) =>
+      jqx_error(
+        "parse_invalid_string_literal",
+        err.to_string(),
+        line~,
+        column~,
+        offset=offset_from_line_column(input, line, column),
+      )
+    UnfinishedString({ line, column, }) =>
       jqx_error(
         "parse_invalid_string_literal_at_eof",
         err.to_string(),

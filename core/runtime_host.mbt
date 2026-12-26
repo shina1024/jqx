@@ -39,6 +39,10 @@ pub struct RuntimeHost {
   local_datetime : ((Double) -> LocalDateTime?)?
   max_call_depth : Int32
   max_value_depth : Int32
+  jq_origin : String
+  prog_origin : String
+  search_list : Array[String]
+  stderr_write : (String) -> Unit
 }
 
 ///|
@@ -68,6 +72,10 @@ pub fn RuntimeHost::default() -> RuntimeHost {
     local_datetime: None,
     max_call_depth: DEFAULT_MAX_CALL_DEPTH,
     max_value_depth: MAX_VALUE_DEPTH,
+    jq_origin: ".",
+    prog_origin: ".",
+    search_list: ["~/.jq", "$ORIGIN/../lib/jq", "$ORIGIN/../lib"],
+    stderr_write: fn(_text) { () },
   }
 }
 
@@ -83,6 +91,10 @@ pub fn RuntimeHost::with_env(
     local_datetime: self.local_datetime,
     max_call_depth: self.max_call_depth,
     max_value_depth: self.max_value_depth,
+    jq_origin: self.jq_origin,
+    prog_origin: self.prog_origin,
+    search_list: self.search_list.copy(),
+    stderr_write: self.stderr_write,
   }
 }
 
@@ -98,6 +110,10 @@ pub fn RuntimeHost::with_initial_vars(
     local_datetime: self.local_datetime,
     max_call_depth: self.max_call_depth,
     max_value_depth: self.max_value_depth,
+    jq_origin: self.jq_origin,
+    prog_origin: self.prog_origin,
+    search_list: self.search_list.copy(),
+    stderr_write: self.stderr_write,
   }
 }
 
@@ -124,6 +140,10 @@ pub fn RuntimeHost::with_now_millis(
     local_datetime: self.local_datetime,
     max_call_depth: self.max_call_depth,
     max_value_depth: self.max_value_depth,
+    jq_origin: self.jq_origin,
+    prog_origin: self.prog_origin,
+    search_list: self.search_list.copy(),
+    stderr_write: self.stderr_write,
   }
 }
 
@@ -139,6 +159,10 @@ pub fn RuntimeHost::with_local_datetime(
     local_datetime: Some(local_datetime),
     max_call_depth: self.max_call_depth,
     max_value_depth: self.max_value_depth,
+    jq_origin: self.jq_origin,
+    prog_origin: self.prog_origin,
+    search_list: self.search_list.copy(),
+    stderr_write: self.stderr_write,
   }
 }
 
@@ -155,6 +179,86 @@ pub fn RuntimeHost::with_limits(
     local_datetime: self.local_datetime,
     max_call_depth,
     max_value_depth,
+    jq_origin: self.jq_origin,
+    prog_origin: self.prog_origin,
+    search_list: self.search_list.copy(),
+    stderr_write: self.stderr_write,
+  }
+}
+
+///|
+pub fn RuntimeHost::with_jq_origin(
+  self : RuntimeHost,
+  jq_origin : String,
+) -> RuntimeHost {
+  {
+    env: clone_string_env(self.env),
+    initial_vars: clone_value_env(self.initial_vars),
+    now_millis: self.now_millis,
+    local_datetime: self.local_datetime,
+    max_call_depth: self.max_call_depth,
+    max_value_depth: self.max_value_depth,
+    jq_origin,
+    prog_origin: self.prog_origin,
+    search_list: self.search_list.copy(),
+    stderr_write: self.stderr_write,
+  }
+}
+
+///|
+pub fn RuntimeHost::with_prog_origin(
+  self : RuntimeHost,
+  prog_origin : String,
+) -> RuntimeHost {
+  {
+    env: clone_string_env(self.env),
+    initial_vars: clone_value_env(self.initial_vars),
+    now_millis: self.now_millis,
+    local_datetime: self.local_datetime,
+    max_call_depth: self.max_call_depth,
+    max_value_depth: self.max_value_depth,
+    jq_origin: self.jq_origin,
+    prog_origin,
+    search_list: self.search_list.copy(),
+    stderr_write: self.stderr_write,
+  }
+}
+
+///|
+pub fn RuntimeHost::with_search_list(
+  self : RuntimeHost,
+  search_list : Array[String],
+) -> RuntimeHost {
+  {
+    env: clone_string_env(self.env),
+    initial_vars: clone_value_env(self.initial_vars),
+    now_millis: self.now_millis,
+    local_datetime: self.local_datetime,
+    max_call_depth: self.max_call_depth,
+    max_value_depth: self.max_value_depth,
+    jq_origin: self.jq_origin,
+    prog_origin: self.prog_origin,
+    search_list: search_list.copy(),
+    stderr_write: self.stderr_write,
+  }
+}
+
+///|
+pub fn RuntimeHost::with_stderr(
+  self : RuntimeHost,
+  stderr_write : (String) -> Unit,
+) -> RuntimeHost {
+  {
+    env: clone_string_env(self.env),
+    initial_vars: clone_value_env(self.initial_vars),
+    now_millis: self.now_millis,
+    local_datetime: self.local_datetime,
+    max_call_depth: self.max_call_depth,
+    max_value_depth: self.max_value_depth,
+    jq_origin: self.jq_origin,
+    prog_origin: self.prog_origin,
+    search_list: self.search_list.copy(),
+    stderr_write,
   }
 }
 
@@ -183,6 +287,20 @@ fn RuntimeHost::local_datetime_for(
     Some(local_datetime) => local_datetime(seconds)
     None => None
   }
+}
+
+///|
+fn RuntimeHost::search_list_value(self : RuntimeHost) -> Value {
+  let values = []
+  for path in self.search_list {
+    values.push(Value::string(path))
+  }
+  Value::array(values)
+}
+
+///|
+fn RuntimeHost::write_stderr(self : RuntimeHost, text : String) -> Unit {
+  (self.stderr_write)(text)
 }
 
 ///|

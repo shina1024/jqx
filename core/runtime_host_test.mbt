@@ -113,3 +113,36 @@ test "runtime host limits value depth" {
     fail("expected configured value depth error")
   }
 }
+
+///|
+test "runtime host exposes module origins and search list" {
+  let host = RuntimeHost::default()
+    .with_jq_origin("C:\\bin")
+    .with_prog_origin("C:\\work\\filters")
+    .with_search_list(["~/.jq", "$ORIGIN/../lib/jq"])
+  let out = execute_with_host(
+    compile("[get_jq_origin, get_prog_origin, get_search_list]"),
+    Value::null(),
+    host,
+  ) catch {
+    err => fail("execute_with_host failed: " + err.to_string())
+  }
+  @debug.assert_eq(out, [
+    Value::array([
+      Value::string("C:\\bin"),
+      Value::string("C:\\work\\filters"),
+      Value::array([Value::string("~/.jq"), Value::string("$ORIGIN/../lib/jq")]),
+    ]),
+  ])
+}
+
+///|
+test "runtime host writes stderr chunks" {
+  let chunks = []
+  let host = RuntimeHost::default().with_stderr(fn(chunk) { chunks.push(chunk) })
+  let out = execute_with_host(compile("\"hi\" | stderr"), Value::null(), host) catch {
+    err => fail("execute_with_host failed: " + err.to_string())
+  }
+  @debug.assert_eq(out, [Value::string("hi")])
+  @debug.assert_eq(chunks, ["hi"])
+}

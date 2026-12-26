@@ -129,16 +129,24 @@ fn cli_args_value(
 
 ///|
 fn cli_runtime_host(
+  cfg : CliArgs,
+  argv0 : String,
   named : Array[(String, @lib.Value)],
   positional : Array[@lib.Value],
+  stderr_write : (String) -> Unit,
 ) -> @lib.RuntimeHost {
   let vars = Map([])
   for kv in named {
     vars[kv.0] = kv.1
   }
   vars["ARGS"] = cli_args_value(positional, named)
+  let cwd = cli_cwd_internal()
   @lib.RuntimeHost::default()
   .with_env(@env.get_env_vars())
   .with_initial_vars(vars)
   .with_local_datetime(cli_local_datetime_internal)
+  .with_jq_origin(cli_normalize_drive_path(module_origin_dir(argv0)))
+  .with_prog_origin(cli_prog_origin(cfg, cwd))
+  .with_search_list(cli_jq_search_list(cfg, cwd))
+  .with_stderr(stderr_write)
 }

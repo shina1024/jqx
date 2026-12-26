@@ -80,3 +80,27 @@ test "json reader seq warns and resyncs after parse errors" {
   ])
   @debug.assert_eq(warnings.length(), 1)
 }
+
+///|
+test "json reader matches jq scalar delimiter and container errors" {
+  let (comma, _) = read_all(JsonReadMode::Values, "1,2")
+  @debug.assert_eq(comma, [
+    Value::string("FATAL:Expected value before ',' at line 1, column 2"),
+  ])
+  let (close_array, _) = read_all(JsonReadMode::Values, "1]")
+  @debug.assert_eq(close_array, [
+    Value::string("FATAL:Unmatched ']' at line 1, column 2"),
+  ])
+  let (object_value, _) = read_all(JsonReadMode::Values, "{\"a\":}")
+  @debug.assert_eq(object_value, [
+    Value::string("FATAL:Unmatched '}' at line 1, column 6"),
+  ])
+  let (missing_colon, _) = read_all(JsonReadMode::Values, "{\"a\" 1}")
+  @debug.assert_eq(missing_colon, [
+    Value::string("FATAL:Expected separator between values at line 1, column 7"),
+  ])
+  let (array_comma, _) = read_all(JsonReadMode::Values, "[,1]")
+  @debug.assert_eq(array_comma, [
+    Value::string("FATAL:Expected value before ',' at line 1, column 2"),
+  ])
+}

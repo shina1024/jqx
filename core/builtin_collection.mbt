@@ -12,6 +12,59 @@ fn by_key_from_values(values : Array[Value]) -> Value {
 }
 
 ///|
+fn collection_iter_values(input : Value) -> Array[Value] raise EvalError {
+  match input {
+    Array(items) => items
+    Object(obj) => {
+      let out = []
+      for kv in object_entries_sorted(obj) {
+        out.push(kv.1)
+      }
+      out
+    }
+    _ => raise TypeError("Cannot iterate over " + json_type_with_value(input))
+  }
+}
+
+///|
+fn index_rows_by_filter(
+  runtime : RuntimeContext,
+  rows : Array[Value],
+  key_filter : Filter,
+  env : Map[String, Value],
+) -> Value raise EvalError {
+  let out = Map([])
+  let out_order = []
+  for row in rows {
+    let keys = execute_with_runtime(runtime, key_filter, row, env)
+    for key in keys {
+      let object_key = index_object_key(key)
+      if !out.contains(object_key) {
+        out_order.push(object_key)
+      }
+      out[object_key] = row
+    }
+  }
+  Value::object_with_order(out, out_order)
+}
+
+///|
+fn join_index_lookup(index_value : Value, key : Value) -> Value raise EvalError {
+  match index_value {
+    Object(obj) =>
+      match key {
+        String(name) =>
+          match obj.get(name) {
+            Some(value) => value
+            None => Value::null()
+          }
+        _ => index_type_error(index_value, key)
+      }
+    _ => index_type_error(index_value, key)
+  }
+}
+
+///|
 fn dispatch_collection_builtin(
   runtime : RuntimeContext,
   name : String,
@@ -125,56 +178,57 @@ fn dispatch_collection_builtin(
         raise UnknownFunction("IN")
       }
     "INDEX" =>
-      if args.length() != 2 {
+      if args.length() == 1 {
+        let rows = collection_iter_values(input)
+        Some([index_rows_by_filter(runtime, rows, args[0], env)])
+      } else if args.length() != 2 {
         raise UnknownFunction("INDEX")
       } else {
         let values = execute_with_runtime(runtime, args[0], input, env)
-        let out = Map([])
-        let out_order = []
-        for value in values {
-          let keys = execute_with_runtime(runtime, args[1], value, env)
-          for key in keys {
-            let object_key = index_object_key(key)
-            if !out.contains(object_key) {
-              out_order.push(object_key)
-            }
-            out[object_key] = value
-          }
-        }
-        Some([Value::object_with_order(out, out_order)])
+        Some([index_rows_by_filter(runtime, values, args[1], env)])
       }
     "JOIN" =>
-      if args.length() != 2 {
-        raise UnknownFunction("JOIN")
-      } else {
+      if args.length() == 2 {
         let indices = execute_with_runtime(runtime, args[0], input, env)
-        let rows = match input {
-          Array(items) => items
-          _ => [input]
-        }
+        let rows = collection_iter_values(input)
         let key_filter = args[1]
         let out = []
         for index_value in indices {
-          match index_value {
-            Object(index_obj) => {
-              let joined = []
-              for row in rows {
-                let keys = execute_with_runtime(runtime, key_filter, row, env)
-                for key in keys {
-                  let object_key = index_object_key(key)
-                  let value = match index_obj.get(object_key) {
-                    Some(v) => v
-                    None => Value::null()
-                  }
-                  joined.push(Value::array([row, value]))
-                }
-              }
-              out.push(Value::array(joined))
+          let joined = []
+          for row in rows {
+            let keys = execute_with_runtime(runtime, key_filter, row, env)
+            for key in keys {
+              let value = join_index_lookup(index_value, key)
+              joined.push(Value::array([row, value]))
             }
-            _ => raise TypeError("JOIN/2 index must be an object")
+          }
+          out.push(Value::array(joined))
+        }
+        Some(out)
+      } else if args.length() == 3 || args.length() == 4 {
+        let indices = execute_with_runtime(runtime, args[0], input, env)
+        let rows = execute_with_runtime(runtime, args[1], input, env)
+        let key_filter = args[2]
+        let join_filter = if args.length() == 4 { Some(args[3]) } else { None }
+        let out = []
+        for index_value in indices {
+          for row in rows {
+            let keys = execute_with_runtime(runtime, key_filter, row, env)
+            for key in keys {
+              let pair = Value::array([row, join_index_lookup(index_value, key)])
+              match join_filter {
+                Some(filter) =>
+                  for value in execute_with_runtime(runtime, filter, pair, env) {
+                    out.push(value)
+                  }
+                None => out.push(pair)
+              }
+            }
           }
         }
         Some(out)
+      } else {
+        raise UnknownFunction("JOIN")
       }
     "sort_by" =>
       if args.length() != 1 {

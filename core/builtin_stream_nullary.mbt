@@ -6,6 +6,10 @@ fn dispatch_nullary_stream_builtin(
 ) -> Array[Value]? raise EvalError {
   let out = match name {
     "have_decnum" => [Value::boolean(true)]
+    "have_literal_numbers" => [Value::boolean(true)]
+    "get_jq_origin" => [Value::string(runtime.host.jq_origin)]
+    "get_prog_origin" => [Value::string(runtime.host.prog_origin)]
+    "get_search_list" => [runtime.host.search_list_value()]
     "modulemeta" =>
       match input {
         String(name) => raise TypeError("module not found: " + name)
@@ -22,7 +26,17 @@ fn dispatch_nullary_stream_builtin(
     "error" => raise Thrown(input)
     "halt" => raise HaltSignal(0, Value::null(), [])
     "halt_error" => raise HaltSignal(5, input, [])
-    "debug" => [input, Value::array([Value::string("DEBUG:"), input])]
+    "debug" => {
+      let line = Value::array([Value::string("DEBUG:"), input]).to_json_string()
+      runtime.host.write_stderr(line + "\n")
+      [input]
+    }
+    "stderr" => {
+      runtime.host.write_stderr(format_filter_input_string(input))
+      [input]
+    }
+    "not" => [Value::boolean(!is_truthy(input))]
+    "empty" => []
     "input" =>
       match runtime.input_next {
         Some(next) =>

@@ -1,9 +1,63 @@
 ///|
-fn call_require_number(name : String, value : Value) -> Double raise EvalError {
+fn call_require_number(_name : String, value : Value) -> Double raise EvalError {
   match value {
     Number(n, _) => n
-    _ => raise TypeError(name + "() requires numeric arguments")
+    _ => raise TypeError(json_type_with_value(value) + " number required")
   }
+}
+
+///|
+fn execute_binary_math_builtin(
+  runtime : RuntimeContext,
+  name : String,
+  args : Array[Filter],
+  input : Value,
+  env : Map[String, Value],
+  apply : (Double, Double) -> Double,
+) -> Array[Value] raise EvalError {
+  if args.length() != 2 {
+    raise UnknownFunction(name)
+  }
+  let firsts = execute_with_runtime(runtime, args[0], input, env)
+  let seconds = execute_with_runtime(runtime, args[1], input, env)
+  let out = []
+  for second_value in seconds {
+    for first_value in firsts {
+      let a = call_require_number(name, first_value)
+      let b = call_require_number(name, second_value)
+      out.push(json_number_value(apply(a, b)))
+    }
+  }
+  out
+}
+
+///|
+fn execute_ternary_math_builtin(
+  runtime : RuntimeContext,
+  name : String,
+  args : Array[Filter],
+  input : Value,
+  env : Map[String, Value],
+  apply : (Double, Double, Double) -> Double,
+) -> Array[Value] raise EvalError {
+  if args.length() != 3 {
+    raise UnknownFunction(name)
+  }
+  let firsts = execute_with_runtime(runtime, args[0], input, env)
+  let seconds = execute_with_runtime(runtime, args[1], input, env)
+  let thirds = execute_with_runtime(runtime, args[2], input, env)
+  let out = []
+  for third_value in thirds {
+    for second_value in seconds {
+      for first_value in firsts {
+        let a = call_require_number(name, first_value)
+        let b = call_require_number(name, second_value)
+        let c = call_require_number(name, third_value)
+        out.push(json_number_value(apply(a, b, c)))
+      }
+    }
+  }
+  out
 }
 
 ///|
@@ -906,21 +960,159 @@ fn dispatch_numeric_builtin(
         Some(out)
       }
     "pow" =>
-      if args.length() != 2 {
-        raise UnknownFunction("pow")
-      } else {
-        let bases = execute_with_runtime(runtime, args[0], input, env)
-        let exponents = execute_with_runtime(runtime, args[1], input, env)
-        let out = []
-        for base_value in bases {
-          let base = call_require_number("pow", base_value)
-          for exponent_value in exponents {
-            let exponent = call_require_number("pow", exponent_value)
-            out.push(json_number_value(@math.pow(base, exponent)))
-          }
-        }
-        Some(out)
-      }
+      Some(
+        execute_binary_math_builtin(runtime, "pow", args, input, env, fn(a, b) {
+          @math.pow(a, b)
+        }),
+      )
+    "atan2" =>
+      Some(
+        execute_binary_math_builtin(runtime, "atan2", args, input, env, fn(
+          a,
+          b,
+        ) {
+          @math.atan2(a, b)
+        }),
+      )
+    "hypot" =>
+      Some(
+        execute_binary_math_builtin(runtime, "hypot", args, input, env, fn(
+          a,
+          b,
+        ) {
+          @math.hypot(a, b)
+        }),
+      )
+    "copysign" =>
+      Some(
+        execute_binary_math_builtin(runtime, "copysign", args, input, env, fn(
+          a,
+          b,
+        ) {
+          math_extra_copysign(a, b)
+        }),
+      )
+    "drem" =>
+      Some(
+        execute_binary_math_builtin(runtime, "drem", args, input, env, fn(
+          a,
+          b,
+        ) {
+          math_extra_drem(a, b)
+        }),
+      )
+    "fdim" =>
+      Some(
+        execute_binary_math_builtin(runtime, "fdim", args, input, env, fn(
+          a,
+          b,
+        ) {
+          math_extra_fdim(a, b)
+        }),
+      )
+    "fmax" =>
+      Some(
+        execute_binary_math_builtin(runtime, "fmax", args, input, env, fn(
+          a,
+          b,
+        ) {
+          math_extra_fmax(a, b)
+        }),
+      )
+    "fmin" =>
+      Some(
+        execute_binary_math_builtin(runtime, "fmin", args, input, env, fn(
+          a,
+          b,
+        ) {
+          math_extra_fmin(a, b)
+        }),
+      )
+    "fmod" =>
+      Some(
+        execute_binary_math_builtin(runtime, "fmod", args, input, env, fn(
+          a,
+          b,
+        ) {
+          math_extra_fmod(a, b)
+        }),
+      )
+    "jn" =>
+      Some(
+        execute_binary_math_builtin(runtime, "jn", args, input, env, fn(a, b) {
+          math_extra_jn(a, b)
+        }),
+      )
+    "ldexp" =>
+      Some(
+        execute_binary_math_builtin(runtime, "ldexp", args, input, env, fn(
+          a,
+          b,
+        ) {
+          math_extra_ldexp(a, b)
+        }),
+      )
+    "nextafter" =>
+      Some(
+        execute_binary_math_builtin(runtime, "nextafter", args, input, env, fn(
+          a,
+          b,
+        ) {
+          math_extra_nextafter(a, b)
+        }),
+      )
+    "nexttoward" =>
+      Some(
+        execute_binary_math_builtin(runtime, "nexttoward", args, input, env, fn(
+          a,
+          b,
+        ) {
+          math_extra_nexttoward(a, b)
+        }),
+      )
+    "remainder" =>
+      Some(
+        execute_binary_math_builtin(runtime, "remainder", args, input, env, fn(
+          a,
+          b,
+        ) {
+          math_extra_remainder(a, b)
+        }),
+      )
+    "scalb" =>
+      Some(
+        execute_binary_math_builtin(runtime, "scalb", args, input, env, fn(
+          a,
+          b,
+        ) {
+          math_extra_scalb(a, b)
+        }),
+      )
+    "scalbln" =>
+      Some(
+        execute_binary_math_builtin(runtime, "scalbln", args, input, env, fn(
+          a,
+          b,
+        ) {
+          math_extra_scalbln(a, b)
+        }),
+      )
+    "yn" =>
+      Some(
+        execute_binary_math_builtin(runtime, "yn", args, input, env, fn(a, b) {
+          math_extra_yn(a, b)
+        }),
+      )
+    "fma" =>
+      Some(
+        execute_ternary_math_builtin(runtime, "fma", args, input, env, fn(
+          a,
+          b,
+          c,
+        ) {
+          math_extra_fma(a, b, c)
+        }),
+      )
     "strftime" =>
       if args.length() != 1 {
         raise UnknownFunction("strftime")

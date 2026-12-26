@@ -244,44 +244,24 @@ fn JsonReader::error_at(
 
 ///|
 fn parse_error_message_for_token(token : String, err : ParseError) -> String {
-  if token.length() > 0 {
-    let first = token.unsafe_get(0).to_int().unsafe_to_char()
-    if first == '"' {
-      return "Invalid string literal; expected \", but got '"
-    }
-    if first == 't' ||
-      first == 'f' ||
-      (
-        token.length() > 1 &&
-        first == 'n' &&
-        token.unsafe_get(1).to_int().unsafe_to_char() == 'u'
-      ) {
-      return "Invalid literal"
-    }
-    if first != '{' && first != '[' {
-      return "Invalid numeric literal"
-    }
-  }
+  ignore(token)
   match err {
     InvalidNumericLiteral(_) | InvalidNumericLiteralAtEof(_) =>
-      if token.length() > 0 &&
-        (
-          token.unsafe_get(0).to_int().unsafe_to_char() == 't' ||
-          token.unsafe_get(0).to_int().unsafe_to_char() == 'f' ||
-          (
-            token.length() > 1 &&
-            token.unsafe_get(0).to_int().unsafe_to_char() == 'n' &&
-            token.unsafe_get(1).to_int().unsafe_to_char() == 'u'
-          )
-        ) {
-        "Invalid literal"
-      } else {
-        "Invalid numeric literal"
-      }
+      "Invalid numeric literal"
+    InvalidLiteral(_) | InvalidLiteralAtEof(_) => "Invalid literal"
     InvalidStringLiteral(_) | InvalidStringLiteralAtEof(_) =>
       "Invalid string literal; expected \", but got '"
+    InvalidEscape(_) => "Invalid escape"
+    InvalidUnicodeEscape(_) => "Invalid \\uXXXX escape"
+    InvalidUnicodeEscapeCharacters(_) => "Invalid characters in \\uXXXX escape"
+    InvalidSurrogateEscape(_) => "Invalid \\uXXXX\\uXXXX surrogate pair escape"
+    InvalidStringControl(_) =>
+      "Invalid string: control characters from U+0000 through U+001F must be escaped"
+    UnfinishedString(_) => "Unfinished string at EOF"
+    ExpectedJsonValue => "Expected JSON value"
+    UnfinishedJsonTermAtEof(_) => "Unfinished JSON term at EOF"
+    UnexpectedExtraJsonValues => "Unexpected extra JSON values"
     InvalidChar(_, c) => "Invalid character " + Repr(c).to_string()
-    InvalidEof => "Unexpected end of file"
     DepthLimitExceeded => "Exceeds depth limit for parsing"
   }
 }
@@ -362,7 +342,7 @@ fn JsonReader::finish_scalar(self : JsonReader, value : Value) -> Unit {
   }
   match top.slot {
     Field(_) => {
-      self.error_at("':' not as part of an object", self.current_path())
+      self.error_at("Expected separator between values", self.current_path())
       return
     }
     _ => ()
@@ -392,7 +372,7 @@ fn JsonReader::finish_atom(self : JsonReader, eof : Bool) -> Unit {
 ///|
 fn JsonReader::handle_colon(self : JsonReader) -> Unit {
   if self.levels.length() == 0 {
-    self.error_at("':' not as part of an object", [])
+    self.error_at("Expected string key before ':'", [])
     return
   }
   let top = self.levels[self.levels.length() - 1]
@@ -407,7 +387,11 @@ fn JsonReader::handle_colon(self : JsonReader) -> Unit {
       top.phase = 1
     }
     ValueSlot(_) =>
-      self.error_at("':' not as part of an object", self.current_path())
+      if top.phase == 1 {
+        self.error_at("Expected string key before ':'", self.current_path())
+      } else {
+        self.error_at("':' not as part of an object", self.current_path())
+      }
     Index(_) => abort("unreachable")
   }
 }
@@ -420,11 +404,7 @@ fn JsonReader::handle_comma(self : JsonReader) -> Unit {
   }
   let top = self.levels[self.levels.length() - 1]
   if top.phase != 2 {
-    if top.is_array {
-      self.error_at("Expected another array element", self.current_path())
-    } else {
-      self.error_at("Expected another key-value pair", self.current_path())
-    }
+    self.error_at("Expected value before ','", self.current_path())
     return
   }
   top.slot = match top.slot {
@@ -453,7 +433,10 @@ fn JsonReader::open_container(self : JsonReader, array : Bool) -> Unit {
           return
         }
         Field(_) => {
-          self.error_at("':' not as part of an object", self.current_path())
+          self.error_at(
+            "Expected separator between values",
+            self.current_path(),
+          )
           return
         }
         _ => ()
@@ -521,7 +504,17 @@ fn JsonReader::close_container(self : JsonReader, array : Bool) -> Unit {
     if array {
       self.error_at("Expected another array element", self.current_path())
     } else {
-      self.error_at("Expected another key-value pair", self.current_path())
+      match top.slot {
+        ValueSlot(_) => self.error_at("Unmatched '}'", self.current_path())
+        Field(_) =>
+          self.error_at(
+            "Objects must consist of key:value pairs",
+            self.current_path(),
+          )
+        Key =>
+          self.error_at("Expected another key-value pair", self.current_path())
+        Index(_) => abort("unreachable")
+      }
     }
     return
   }
@@ -744,6 +737,15 @@ pub fn JsonReader::next(self : JsonReader) -> JsonReadItem? {
           self.finish_atom(false)
           if self.lex_state is LexNormal && self.fatal is None && !self.done {
             self.process_normal_char(ch)
+          }
+          if self.levels.length() == 0 &&
+            (ch == ',' || ch == ']' || ch == '}' || ch == ':') &&
+            self.fatal is Some(_) &&
+            self.pending.length() > 0 {
+            match self.pending[self.pending.length() - 1].0 {
+              Value(_) => ignore(self.pending.pop())
+              _ => ()
+            }
           }
         } else {
           self.token.write_char(ch)

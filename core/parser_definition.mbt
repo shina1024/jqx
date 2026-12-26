@@ -435,9 +435,7 @@ fn lower_definition_sequence(
 }
 
 ///|
-fn FilterCursor::read_until_top_level_semicolon(
-  ctx : FilterCursor,
-) -> StringView raise FilterError {
+fn FilterCursor::read_until_top_level_semicolon(ctx : FilterCursor) -> Int32? {
   ctx.skip_ws()
   let start = ctx.offset
   let mut paren_depth = 0
@@ -522,17 +520,17 @@ fn FilterCursor::read_until_top_level_semicolon(
                   nested_def_depth -= 1
                 } else {
                   let end = ctx.offset - 1
-                  return ctx.input.exact_view(start~, end~)
+                  return Some(end)
                 }
               }
             _ => ()
           }
           continue
         }
-      None => raise InvalidEof(filter_eof_position(ctx.input))
+      None => return None
     }
   }
-  raise InvalidEof(filter_eof_position(ctx.input))
+  None
 }
 
 ///|
@@ -586,14 +584,58 @@ fn FilterCursor::parse_definition_prefix(
     let name = ctx.parse_identifier()
     let params = parse_params()
     ctx.expect_char(':')
-    let body_source = ctx.read_until_top_level_semicolon()
-    defs.push(
-      (
-        name,
-        params,
-        parse_filter_ast_with_compile_context(body_source, ctx.compile_context),
-      ),
+    ctx.skip_ws()
+    let body_start = ctx.offset
+    let body_end_opt = ctx.read_until_top_level_semicolon()
+    let body_end = match body_end_opt {
+      Some(end) => end
+      None => ctx.end_offset
+    }
+    let probe = FilterCursor::make_with_range(
+      ctx.input,
+      ctx.compile_context,
+      body_start,
+      if body_end_opt is Some(_) {
+        body_end + 1
+      } else {
+        ctx.end_offset
+      },
     )
+    let body_result : Result[Filter, FilterError] = try
+      probe.parse_scoped()
+    catch {
+      err => Err(err)
+    } noraise {
+      value => Ok(value)
+    }
+    let body_filter = match body_result {
+      Ok(value) => value
+      Err(InvalidChar(pos, ch)) if ch == ';' =>
+        probe.raise_syntax_error_at(
+          filter_position_to_offset(probe.input, pos),
+          "';'",
+        )
+      Err(other) => raise other
+    }
+    probe.skip_ws()
+    match body_end_opt {
+      Some(end) => {
+        if probe.offset < end {
+          probe.raise_unexpected_at(probe.offset, expecting="'|' or ',' or ';'")
+        }
+        if probe.offset > end {
+          probe.raise_syntax_error_at(end, "';'")
+        }
+        ctx.offset = end + 1
+      }
+      None => {
+        if probe.offset < probe.end_offset {
+          probe.raise_unexpected_at(probe.offset, expecting="'|' or ',' or ';'")
+        }
+        ctx.raise_eof_expecting(expecting="'|' or ',' or ';'")
+      }
+    }
+    defs.push((name, params, body_filter))
     ctx.skip_ws()
   }
   defs

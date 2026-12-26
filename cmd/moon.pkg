@@ -15,6 +15,7 @@ options(
     "windows_utf8_args.c",
     "file_input_native.c",
     "local_datetime_native.c",
+    "cwd_native.c",
   ],
   targets: {
     "args_native.mbt": [ "native", "llvm" ],
@@ -23,6 +24,8 @@ options(
     "exit_wasm.mbt": [ "wasm", "wasm-gc" ],
     "file_input_native.mbt": [ "native", "llvm" ],
     "file_input_wasm.mbt": [ "wasm", "wasm-gc" ],
+    "cwd_native.mbt": [ "native", "llvm" ],
+    "cwd_wasm.mbt": [ "wasm", "wasm-gc" ],
     "local_datetime_native.mbt": [ "native", "llvm" ],
     "local_datetime_wasm.mbt": [ "wasm", "wasm-gc" ],
     "main_native_wbtest.mbt": [ "native", "llvm" ],

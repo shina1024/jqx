@@ -1,6 +1,12 @@
 ///|
 
 ///|
+priv enum BracketItem {
+  BracketKey(Filter)
+  BracketSlice(Filter?, Filter?)
+}
+
+///|
 fn bracket_static_selector_from_filter(filter : Filter) -> Filter? {
   match filter {
     Literal(String(name)) => Some(Filter::field(name))
@@ -204,6 +210,62 @@ fn FilterCursor::lower_bracket_slice_on_base(
 }
 
 ///|
+fn FilterCursor::lower_bracket_items_on_base(
+  ctx : FilterCursor,
+  base : Filter,
+  items : Array[BracketItem],
+  optional : Bool,
+) -> Filter raise FilterError {
+  let mut has_slice = false
+  for item in items {
+    if item is BracketSlice(_, _) {
+      has_slice = true
+    }
+  }
+  if !has_slice {
+    let keys = []
+    for item in items {
+      match item {
+        BracketKey(key) => keys.push(key)
+        BracketSlice(_, _) => ()
+      }
+    }
+    return ctx.lower_bracket_keys_on_base(base, keys, optional)
+  }
+  if items.length() == 1 {
+    match items[0] {
+      BracketSlice(start, end) =>
+        return ctx.lower_bracket_slice_on_base(base, start, end, optional)
+      BracketKey(key) =>
+        return ctx.lower_bracket_keys_on_base(base, [key], optional)
+    }
+  }
+  let base_tmp = ctx.fresh_as_tmp()
+  let base_var = Filter::var_(base_tmp)
+  let mut combined : Filter? = None
+  for item in items {
+    let current = match item {
+      BracketKey(key) =>
+        match bracket_static_selector_from_filter(key) {
+          Some(selector) =>
+            Filter::pipe(base_var, apply_optional_suffix(selector, optional))
+          None => ctx.lower_bracket_dynamic_on_bound(base_var, key, optional)
+        }
+      BracketSlice(start, end) =>
+        ctx.lower_bracket_slice_on_base(base_var, start, end, optional)
+    }
+    combined = match combined {
+      Some(prev) => Some(Filter::comma(prev, current))
+      None => Some(current)
+    }
+  }
+  match combined {
+    Some(body) => Filter::as_(base, base_tmp, body)
+    None => abort("unreachable")
+  }
+}
+
+///|
 fn FilterCursor::parse_bracket_postfix(
   ctx : FilterCursor,
   base : Filter,
@@ -221,53 +283,101 @@ fn FilterCursor::parse_bracket_postfix(
     }
     return Filter::pipe(base, apply_optional_suffix(Filter::iter(), optional))
   }
-
-  let first = if ctx.peek_char() is Some(':') {
-    None
-  } else {
-    Some(ctx.parse_pipe_no_comma(allow_as=false))
-  }
-  ctx.skip_ws()
-
-  if ctx.peek_char() is Some(':') {
-    ctx.read_char() |> ignore
-    ctx.skip_ws()
-    let end_expr = if ctx.peek_char() is Some(']') {
-      None
-    } else {
-      Some(ctx.parse_pipe_no_comma(allow_as=false))
-    }
-    ctx.skip_ws()
-    ctx.expect_char(']')
-    ctx.skip_ws()
-    let optional = if ctx.peek_char() is Some('?') {
-      ctx.read_char() |> ignore
-      true
-    } else {
-      false
-    }
-    return ctx.lower_bracket_slice_on_base(base, first, end_expr, optional)
-  }
-
-  let keys = []
-  match first {
-    Some(v) => keys.push(v)
-    None => ctx.invalid_char()
-  }
+  let items : Array[BracketItem] = []
   let mut closed = false
   while !closed {
     ctx.skip_ws()
     match ctx.peek_char() {
-      Some(',') => {
-        ctx.read_char() |> ignore
-        keys.push(ctx.parse_pipe_no_comma(allow_as=false))
+      None => ctx.raise_eof_expecting()
+      Some(']') => ctx.raise_unexpected_at(ctx.offset)
+      Some(',') => ctx.raise_unexpected_at(ctx.offset)
+      _ => ()
+    }
+    let item_start = if ctx.peek_char() is Some(':') {
+      None
+    } else {
+      let expr_result : Result[Filter, FilterError] = try
+        ctx.parse_pipe_no_comma(allow_as=false)
+      catch {
+        err => Err(err)
+      } noraise {
+        value => Ok(value)
       }
-      Some(']') => {
+      let expr = match expr_result {
+        Ok(value) => value
+        Err(InvalidChar(pos, ch)) if ch == ']' =>
+          ctx.raise_syntax_error_at(
+            filter_position_to_offset(ctx.input, pos),
+            "']'",
+          )
+        Err(other) => raise other
+      }
+      Some(expr)
+    }
+    ctx.skip_ws()
+    if ctx.peek_char() is Some(':') {
+      ctx.read_char() |> ignore
+      ctx.skip_ws()
+      if ctx.peek_char() is None {
+        ctx.raise_eof_expecting()
+      }
+      let end_expr = if ctx.peek_char() is Some(']') {
+        None
+      } else {
+        let expr_result : Result[Filter, FilterError] = try
+          ctx.parse_comma(allow_as=false)
+        catch {
+          err => Err(err)
+        } noraise {
+          value => Ok(value)
+        }
+        let expr = match expr_result {
+          Ok(value) => value
+          Err(InvalidChar(pos, ch)) if ch == ']' =>
+            ctx.raise_syntax_error_at(
+              filter_position_to_offset(ctx.input, pos),
+              "']'",
+            )
+          Err(other) => raise other
+        }
+        Some(expr)
+      }
+      if item_start is None && end_expr is None {
+        ctx.raise_unexpected_at(ctx.offset)
+      }
+      items.push(BracketSlice(item_start, end_expr))
+      ctx.skip_ws()
+      if ctx.peek_char() is None {
+        ctx.raise_eof_expecting(expecting="'|' or ',' or ']'")
+      }
+      if ctx.peek_char() is Some(']') {
         ctx.read_char() |> ignore
         closed = true
+      } else {
+        ctx.raise_unexpected_at(ctx.offset, expecting="'|' or ',' or ']'")
       }
-      Some(_) => ctx.invalid_char()
-      None => raise InvalidEof(filter_eof_position(ctx.input))
+    } else {
+      match item_start {
+        Some(expr) => {
+          items.push(BracketKey(expr))
+          ctx.skip_ws()
+          match ctx.peek_char() {
+            Some(',') => ctx.read_char() |> ignore
+            Some(']') => {
+              ctx.read_char() |> ignore
+              closed = true
+            }
+            Some(_) =>
+              ctx.raise_unexpected_at(
+                ctx.offset,
+                expecting="'|' or ',' or ':' or ']'",
+              )
+            None =>
+              ctx.raise_eof_expecting(expecting="'|' or ',' or ':' or ']'")
+          }
+        }
+        None => ctx.raise_unexpected_at(ctx.offset)
+      }
     }
   }
   ctx.skip_ws()
@@ -277,7 +387,7 @@ fn FilterCursor::parse_bracket_postfix(
   } else {
     false
   }
-  ctx.lower_bracket_keys_on_base(base, keys, optional)
+  ctx.lower_bracket_items_on_base(base, items, optional)
 }
 
 ///|
@@ -285,10 +395,13 @@ fn FilterCursor::parse_dot_suffix(
   ctx : FilterCursor,
 ) -> Filter raise FilterError {
   ctx.skip_ws()
+  let mut dynamic_string_key : Filter? = None
   fn parse_index_or_field_item() -> Filter raise FilterError {
     ctx.skip_ws()
     match ctx.peek_char() {
       Some('\"') => Filter::field(ctx.parse_string_literal())
+      Some(']') => ctx.raise_syntax_error_at(ctx.offset, "']'")
+      None => ctx.raise_eof_expecting()
       _ =>
         match ctx.parse_optional_int() {
           Some(idx) => Filter::index(idx)
@@ -345,19 +458,33 @@ fn FilterCursor::parse_dot_suffix(
                       ctx.read_char() |> ignore
                       closed = true
                     }
-                    Some(_) => ctx.invalid_char()
-                    None => raise InvalidEof(filter_eof_position(ctx.input))
+                    Some(_) =>
+                      ctx.raise_unexpected_at(
+                        ctx.offset,
+                        expecting="'|' or ',' or ']'",
+                      )
+                    None =>
+                      ctx.raise_eof_expecting(expecting="'|' or ',' or ']'")
                   }
                 }
                 combined
               }
-              None => ctx.invalid_char()
+              None => ctx.raise_eof_expecting(expecting="'|' or ',' or ']'")
             }
           }
         }
       }
     }
-    Some('\"') => Filter::field(ctx.parse_string_literal())
+    Some('\"') => {
+      let expr = ctx.parse_string_expr()
+      match expr {
+        Literal(String(name)) => Filter::field(name)
+        _ => {
+          dynamic_string_key = Some(expr)
+          Filter::identity()
+        }
+      }
+    }
     Some(c) if c is ('a'..<='z' | 'A'..<='Z' | '_') =>
       Filter::field(ctx.parse_identifier())
     Some('.') => {
@@ -367,18 +494,27 @@ fn FilterCursor::parse_dot_suffix(
     _ => Filter::identity()
   }
   ctx.skip_ws()
-  match ctx.peek_char() {
-    Some('?') => {
-      ctx.read_char() |> ignore
-      match base {
-        Field(name) => Filter::field_opt(name)
-        Index(i) => Filter::index_opt(i)
-        Slice(start, end) => Filter::slice_opt(start, end)
-        Iter => Filter::iter_opt()
-        _ => base
+  let optional = if ctx.peek_char() is Some('?') {
+    ctx.read_char() |> ignore
+    true
+  } else {
+    false
+  }
+  match dynamic_string_key {
+    Some(key) =>
+      ctx.lower_bracket_keys_on_base(Filter::identity(), [key], optional)
+    None =>
+      if optional {
+        match base {
+          Field(name) => Filter::field_opt(name)
+          Index(i) => Filter::index_opt(i)
+          Slice(start, end) => Filter::slice_opt(start, end)
+          Iter => Filter::iter_opt()
+          _ => base
+        }
+      } else {
+        base
       }
-    }
-    _ => base
   }
 }
 
@@ -414,29 +550,62 @@ fn FilterCursor::parse_dot_expr(ctx : FilterCursor) -> Filter raise FilterError 
   while parsing {
     ctx.skip_ws()
     match ctx.peek_char() {
-      Some('.') => {
-        let saved = ctx.offset
-        ctx.read_char() |> ignore
-        match ctx.peek_char() {
-          Some(c) if c is ('0'..<='9') => {
-            ctx.offset = saved
-            parsing = false
-          }
-          _ => {
-            let suffix = ctx.parse_dot_suffix()
+      Some('.') =>
+        match ctx.parse_postfix_dot_suffix() {
+          Some(suffix) =>
             if suffix is Identity {
               ()
             } else {
               current = Filter::pipe(current, suffix)
             }
-          }
+          None => parsing = false
         }
-      }
       Some('[') => current = ctx.parse_bracket_postfix(current)
       _ => parsing = false
     }
   }
   current
+}
+
+///|
+fn FilterCursor::parse_postfix_dot_suffix(
+  ctx : FilterCursor,
+) -> Filter? raise FilterError {
+  let dot_offset = ctx.offset
+  let saved = ctx.offset
+  ctx.read_char() |> ignore
+  match ctx.peek_char() {
+    Some(c) if c is ('0'..<='9') => {
+      ctx.offset = saved
+      None
+    }
+    Some(c) if c is ('a'..<='z' | 'A'..<='Z' | '_' | '[' | '"') =>
+      Some(ctx.parse_dot_suffix())
+    _ => {
+      ctx.skip_ws()
+      let had_ws = ctx.offset > dot_offset + 1
+      match ctx.peek_char() {
+        Some('[' | '"') => Some(ctx.parse_dot_suffix())
+        Some('.') if !had_ws =>
+          ctx.raise_syntax_error_at(dot_offset, "..", expecting="end of file")
+        None => {
+          let pos = filter_offset_to_position(ctx.input, dot_offset)
+          ctx.raise_diagnostic([
+            "syntax error, unexpected end of file, expecting FORMAT or QQSTRING_START or '[' at <top-level>, line " +
+            pos.line.to_string() +
+            ", column " +
+            pos.column.to_string() +
+            ":",
+          ])
+        }
+        Some(_) =>
+          ctx.raise_unexpected_at(
+            ctx.offset,
+            expecting="FORMAT or QQSTRING_START or '['",
+          )
+      }
+    }
+  }
 }
 
 ///|
@@ -450,44 +619,20 @@ fn FilterCursor::parse_primary(ctx : FilterCursor) -> Filter raise FilterError {
       ctx.skip_ws()
       match ctx.peek_char() {
         Some('[') => base = ctx.parse_bracket_postfix(base)
-        Some('.') => {
-          let saved = ctx.offset
-          ctx.read_char() |> ignore
-          match ctx.peek_char() {
-            Some(c) if c is ('0'..<='9') => {
-              ctx.offset = saved
-              parsing = false
-            }
-            _ => {
-              let suffix = ctx.parse_dot_suffix()
+        Some('.') =>
+          match ctx.parse_postfix_dot_suffix() {
+            Some(suffix) =>
               if suffix is Identity {
                 ()
               } else {
                 base = Filter::pipe(base, suffix)
               }
-            }
+            None => parsing = false
           }
-        }
         _ => parsing = false
       }
     }
     base
-  }
-
-  fn parse_not_operand_or_identity() -> Filter raise FilterError {
-    ctx.skip_ws()
-    let saved = ctx.offset
-    if ctx.try_keyword("and") || ctx.try_keyword("or") {
-      ctx.offset = saved
-      return Filter::identity()
-    }
-    ctx.offset = saved
-    match ctx.peek_char() {
-      None => Filter::identity()
-      Some('|' | ',' | ')' | ']' | '}') => Filter::identity()
-      Some('+' | '-' | '*' | '/' | '<' | '>' | '=' | '!') => Filter::identity()
-      _ => ctx.parse_primary()
-    }
   }
 
   fn parse_reduce_like(is_foreach : Bool) -> Filter raise FilterError {
@@ -499,18 +644,35 @@ fn FilterCursor::parse_primary(ctx : FilterCursor) -> Filter raise FilterError {
     ctx.expect_char('(')
     let init = ctx.parse_comma()
     ctx.skip_ws()
-    ctx.expect_char(';')
+    match ctx.peek_char() {
+      Some(';') => ctx.read_char() |> ignore
+      Some(_) =>
+        ctx.raise_unexpected_at(ctx.offset, expecting="'|' or ',' or ';'")
+      None => ctx.raise_eof_expecting(expecting="'|' or ',' or ';'")
+    }
     let update = ctx.parse_comma()
     if is_foreach {
       ctx.skip_ws()
-      let extract = if ctx.peek_char() is Some(';') {
-        ctx.read_char() |> ignore
-        ctx.parse_comma()
-      } else {
-        Filter::identity()
+      let extract = match ctx.peek_char() {
+        Some(';') => {
+          ctx.read_char() |> ignore
+          ctx.parse_comma()
+        }
+        Some(')') => Filter::identity()
+        Some(_) =>
+          ctx.raise_unexpected_at(
+            ctx.offset,
+            expecting="'|' or ',' or ';' or ')'",
+          )
+        None => ctx.raise_eof_expecting(expecting="'|' or ',' or ';' or ')'")
       }
       ctx.skip_ws()
-      ctx.expect_char(')')
+      match ctx.peek_char() {
+        Some(')') => ctx.read_char() |> ignore
+        Some(_) =>
+          ctx.raise_unexpected_at(ctx.offset, expecting="'|' or ',' or ')'")
+        None => ctx.raise_eof_expecting(expecting="'|' or ',' or ')'")
+      }
       match pattern {
         Var(name) => Filter::foreach(source, name, init, update, extract)
         _ => {
@@ -527,7 +689,12 @@ fn FilterCursor::parse_primary(ctx : FilterCursor) -> Filter raise FilterError {
       }
     } else {
       ctx.skip_ws()
-      ctx.expect_char(')')
+      match ctx.peek_char() {
+        Some(')') => ctx.read_char() |> ignore
+        Some(_) =>
+          ctx.raise_unexpected_at(ctx.offset, expecting="'|' or ',' or ')'")
+        None => ctx.raise_eof_expecting(expecting="'|' or ',' or ')'")
+      }
       match pattern {
         Var(name) => Filter::reduce(source, name, init, update)
         _ => {
@@ -549,7 +716,7 @@ fn FilterCursor::parse_primary(ctx : FilterCursor) -> Filter raise FilterError {
     ctx.expect_char('$')
     let name = ctx.parse_identifier()
     ctx.skip_ws()
-    ctx.expect_char('|')
+    ctx.expect_as_pipe()
     let body = ctx.parse_comma()
     Filter::label(name, body)
   }
@@ -561,14 +728,6 @@ fn FilterCursor::parse_primary(ctx : FilterCursor) -> Filter raise FilterError {
   }
 
   let base = match ctx.peek_char() {
-    Some('%') =>
-      ctx.raise_syntax_error_at(primary_offset, "'%'", expecting="end of file")
-    Some('}') =>
-      ctx.raise_syntax_error_at(
-        primary_offset,
-        "INVALID_CHARACTER",
-        expecting="end of file",
-      )
     Some('.') => {
       let saved = ctx.offset
       ctx.read_char() |> ignore
@@ -589,12 +748,17 @@ fn FilterCursor::parse_primary(ctx : FilterCursor) -> Filter raise FilterError {
     }
     Some('@') => {
       ctx.read_char() |> ignore
-      let name = "@" + ctx.parse_identifier()
-      ctx.skip_ws()
-      if ctx.peek_char() is Some('\"') {
-        ctx.parse_format_string_expr(name)
-      } else {
-        Filter::builtin(name)
+      match ctx.peek_char() {
+        Some(c) if c is ('a'..<='z' | 'A'..<='Z' | '_') => {
+          let name = "@" + ctx.parse_identifier()
+          ctx.skip_ws()
+          if ctx.peek_char() is Some('\"') {
+            ctx.parse_format_string_expr(name)
+          } else {
+            Filter::builtin(name)
+          }
+        }
+        _ => ctx.invalid_char(shift=-1)
       }
     }
     Some('\"') => ctx.parse_string_expr()
@@ -606,7 +770,32 @@ fn FilterCursor::parse_primary(ctx : FilterCursor) -> Filter raise FilterError {
         let inner = ctx.parse_unary()
         ctx.skip_ws()
         if ctx.try_keyword("catch") {
-          let handler = ctx.parse_unary()
+          let handler_result : Result[Filter, FilterError] = try
+            ctx.parse_unary()
+          catch {
+            err => Err(err)
+          } noraise {
+            value => Ok(value)
+          }
+          let handler = match handler_result {
+            Ok(value) => value
+            Err(InvalidEof(pos)) => {
+              let try_pos = filter_offset_to_position(ctx.input, primary_offset)
+              ctx.raise_diagnostic([
+                "syntax error, unexpected end of file at <top-level>, line " +
+                pos.line.to_string() +
+                ", column " +
+                pos.column.to_string() +
+                ":",
+                "Possibly unterminated 'try' statement at <top-level>, line " +
+                try_pos.line.to_string() +
+                ", column " +
+                try_pos.column.to_string() +
+                ":",
+              ])
+            }
+            Err(other) => raise other
+          }
           Filter::try_catch(inner, handler)
         } else {
           Filter::try_catch(inner, Filter::empty())
@@ -625,14 +814,6 @@ fn FilterCursor::parse_primary(ctx : FilterCursor) -> Filter raise FilterError {
     Some('n') =>
       if ctx.try_keyword("null") {
         Filter::literal(Value::null())
-      } else if ctx.try_keyword("not") {
-        Filter::not(parse_not_operand_or_identity())
-      } else {
-        ctx.parse_identifier_or_call()
-      }
-    Some('e') =>
-      if ctx.try_keyword("empty") {
-        Filter::empty()
       } else {
         ctx.parse_identifier_or_call()
       }
@@ -715,6 +896,20 @@ fn FilterCursor::parse_primary(ctx : FilterCursor) -> Filter raise FilterError {
     Some('-') | Some('0'..<='9') => Filter::literal(ctx.parse_number_literal())
     Some(c) if c is ('a'..<='z' | 'A'..<='Z' | '_') =>
       ctx.parse_identifier_or_call()
+    Some(c) if c
+      is ('*'
+      | '/'
+      | '%'
+      | '+'
+      | '='
+      | '!'
+      | '<'
+      | '>'
+      | '?'
+      | '|'
+      | ','
+      | ';'
+      | ':') => ctx.raise_unexpected_at(ctx.offset)
     Some(_) => ctx.invalid_char()
     None => raise InvalidEof(filter_eof_position(ctx.input))
   }
@@ -740,30 +935,46 @@ fn FilterCursor::parse_identifier_or_call(
       ctx.read_char() |> ignore
       ctx.skip_ws()
       if ctx.peek_char() is Some(')') {
-        ctx.read_char() |> ignore
-        Filter::call(name, [])
-      } else {
-        let args = []
-        let mut closed = false
-        while !closed {
-          let arg = ctx.parse_comma()
-          args.push(arg)
-          ctx.skip_ws()
-          match ctx.peek_char() {
-            Some(';') => {
-              ctx.read_char() |> ignore
-              ctx.skip_ws()
-            }
-            Some(')') => {
-              ctx.read_char() |> ignore
-              closed = true
-            }
-            Some(_) => ctx.invalid_char()
-            None => raise InvalidEof(filter_eof_position(ctx.input))
-          }
-        }
-        Filter::call(name, args)
+        ctx.raise_syntax_error_at(ctx.offset, "')'")
       }
+      let args = []
+      let mut closed = false
+      while !closed {
+        let arg_result : Result[Filter, FilterError] = try
+          ctx.parse_comma()
+        catch {
+          err => Err(err)
+        } noraise {
+          value => Ok(value)
+        }
+        let arg = match arg_result {
+          Ok(value) => value
+          Err(InvalidChar(pos, ch)) if ch == ')' =>
+            ctx.raise_syntax_error_at(
+              filter_position_to_offset(ctx.input, pos),
+              "')'",
+            )
+          Err(other) => raise other
+        }
+        args.push(arg)
+        ctx.skip_ws()
+        match ctx.peek_char() {
+          Some(';') => {
+            ctx.read_char() |> ignore
+            ctx.skip_ws()
+            if ctx.peek_char() is None {
+              ctx.raise_eof_expecting()
+            }
+          }
+          Some(')') => {
+            ctx.read_char() |> ignore
+            closed = true
+          }
+          Some(_) => ctx.raise_unexpected_at(ctx.offset, expecting="';' or ')'")
+          None => ctx.raise_eof_expecting(expecting="';' or ')'")
+        }
+      }
+      Filter::call(name, args)
     }
     _ => Filter::builtin(name)
   }
@@ -783,8 +994,29 @@ fn FilterCursor::parse_paren_expr(
     ctx.raise_diagnostic_at(ctx.offset, "Filter nesting too deep")
   }
   ctx.expect_char('(')
-  let inner = ctx.parse_scoped()
-  ctx.expect_char(')')
+  let inner_result : Result[Filter, FilterError] = try
+    ctx.parse_scoped()
+  catch {
+    err => Err(err)
+  } noraise {
+    value => Ok(value)
+  }
+  let inner = match inner_result {
+    Ok(value) => value
+    Err(InvalidChar(pos, ch)) if ch == ')' =>
+      ctx.raise_syntax_error_at(
+        filter_position_to_offset(ctx.input, pos),
+        "')'",
+      )
+    Err(other) => raise other
+  }
+  ctx.skip_ws()
+  match ctx.peek_char() {
+    Some(')') => ctx.read_char() |> ignore
+    Some(_) =>
+      ctx.raise_unexpected_at(ctx.offset, expecting="'|' or ',' or ')'")
+    None => ctx.raise_eof_expecting(expecting="'|' or ',' or ')'")
+  }
   ctx.nesting_depth -= 1
   inner
 }
@@ -799,9 +1031,29 @@ fn FilterCursor::parse_array_literal(
     ctx.read_char() |> ignore
     return Array([])
   }
-  let expr = ctx.parse_comma()
+  let expr_result : Result[Filter, FilterError] = try ctx.parse_comma() catch {
+    err => Err(err)
+  } noraise {
+    value => Ok(value)
+  }
+  let expr = match expr_result {
+    Ok(value) => value
+    Err(InvalidChar(pos, ch)) if ch == ']' =>
+      ctx.raise_syntax_error_at(
+        filter_position_to_offset(ctx.input, pos),
+        "']'",
+      )
+    Err(other) => raise other
+  }
   ctx.skip_ws()
-  ctx.expect_char(']')
+  if ctx.peek_char() is None {
+    ctx.raise_eof_expecting(expecting="'|' or ',' or ']'")
+  }
+  if ctx.peek_char() is Some(']') {
+    ctx.read_char() |> ignore
+  } else {
+    ctx.raise_unexpected_at(ctx.offset, expecting="'|' or ',' or ']'")
+  }
   Array([expr])
 }
 
@@ -851,6 +1103,7 @@ fn FilterCursor::parse_object_literal(
   let static_items = []
   let dynamic_items = []
   let mut use_dynamic_lowering = false
+  let mut has_items = false
   let mut closed = false
   while !closed {
     ctx.skip_ws()
@@ -884,8 +1137,18 @@ fn FilterCursor::parse_object_literal(
           "May need parentheses around object key expression " + suffix,
         ])
       }
+      Some(',') =>
+        if has_items {
+          let suffix = filter_position_suffix(ctx.input, ctx.offset)
+          ctx.raise_diagnostic([
+            "syntax error, unexpected ',' " + suffix,
+            "May need parentheses around object key expression " + suffix,
+          ])
+        } else {
+          ctx.raise_syntax_error_at(ctx.offset, "','")
+        }
       Some(_) => ctx.invalid_char()
-      None => raise InvalidEof(filter_eof_position(ctx.input))
+      None => ctx.raise_eof_expecting()
     }
     let mut key_filter = key_filter0
     let mut static_key = filter_string_literal_value(key_filter)
@@ -900,7 +1163,22 @@ fn FilterCursor::parse_object_literal(
         }
         None => ()
       }
-      ctx.parse_pipe_scoped()
+      let value_result : Result[Filter, FilterError] = try
+        ctx.parse_pipe_scoped()
+      catch {
+        err => Err(err)
+      } noraise {
+        value => Ok(value)
+      }
+      match value_result {
+        Ok(value) => value
+        Err(InvalidChar(pos, ch)) if ch == '}' =>
+          ctx.raise_syntax_error_at(
+            filter_position_to_offset(ctx.input, pos),
+            "'}'",
+          )
+        Err(other) => raise other
+      }
     } else {
       match var_key_name {
         Some(name) => Filter::var_(name)
@@ -939,16 +1217,24 @@ fn FilterCursor::parse_object_literal(
         }
       }
     }
+    has_items = true
 
     ctx.skip_ws()
     match ctx.peek_char() {
-      Some(',') => ctx.read_char() |> ignore
+      Some(',') => {
+        ctx.read_char() |> ignore
+        ctx.skip_ws()
+        if ctx.peek_char() is Some('}') {
+          ctx.read_char() |> ignore
+          closed = true
+        }
+      }
       Some('}') => {
         ctx.read_char() |> ignore
         closed = true
       }
-      Some(_) => ctx.invalid_char()
-      None => raise InvalidEof(filter_eof_position(ctx.input))
+      Some(_) => ctx.raise_unexpected_at(ctx.offset, expecting="'}'")
+      None => ctx.raise_eof_expecting(expecting="'}'")
     }
   }
   if !use_dynamic_lowering {

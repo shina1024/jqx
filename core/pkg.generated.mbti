@@ -116,12 +116,22 @@ pub impl Show for FilterError
 #derive(Eq, @debug.Debug)
 pub suberror ParseError {
   InvalidChar(Position, Char)
-  InvalidEof
+  ExpectedJsonValue
+  UnfinishedJsonTermAtEof(Position)
+  UnexpectedExtraJsonValues
   DepthLimitExceeded
   InvalidNumericLiteral(Position)
   InvalidNumericLiteralAtEof(Position)
+  InvalidLiteral(Position)
+  InvalidLiteralAtEof(Position)
   InvalidStringLiteral(Position)
   InvalidStringLiteralAtEof(Position)
+  InvalidEscape(Position)
+  InvalidUnicodeEscape(Position)
+  InvalidUnicodeEscapeCharacters(Position)
+  InvalidSurrogateEscape(Position)
+  InvalidStringControl(Position)
+  UnfinishedString(Position)
 }
 pub fn ParseError::equal(Self, Self) -> Bool
 pub fn ParseError::not_equal(Self, Self) -> Bool
@@ -327,14 +337,22 @@ pub struct RuntimeHost {
   local_datetime : ((Double) -> LocalDateTime?)?
   max_call_depth : Int32
   max_value_depth : Int32
+  jq_origin : String
+  prog_origin : String
+  search_list : Array[String]
+  stderr_write : (String) -> Unit
 }
 pub fn RuntimeHost::default() -> Self
 pub fn RuntimeHost::with_env(Self, Map[String, String]) -> Self
 pub fn RuntimeHost::with_initial_var(Self, String, Value) -> Self
 pub fn RuntimeHost::with_initial_vars(Self, Map[String, Value]) -> Self
+pub fn RuntimeHost::with_jq_origin(Self, String) -> Self
 pub fn RuntimeHost::with_limits(Self, max_call_depth~ : Int32, max_value_depth~ : Int32) -> Self
 pub fn RuntimeHost::with_local_datetime(Self, (Double) -> LocalDateTime?) -> Self
 pub fn RuntimeHost::with_now_millis(Self, () -> UInt64) -> Self
+pub fn RuntimeHost::with_prog_origin(Self, String) -> Self
+pub fn RuntimeHost::with_search_list(Self, Array[String]) -> Self
+pub fn RuntimeHost::with_stderr(Self, (String) -> Unit) -> Self
 
 #derive(@debug.Debug)
 pub enum Value {

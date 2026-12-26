@@ -114,6 +114,100 @@ fn module_origin_dir(argv0 : String) -> String {
 }
 
 ///|
+fn cli_path_is_absolute(path : String) -> Bool {
+  if path.length() == 0 {
+    return false
+  }
+  let first = path.unsafe_get(0).to_int().unsafe_to_char()
+  if first == '/' || first == '\\' {
+    return true
+  }
+  if path.length() >= 2 &&
+    first is ('A'..<='Z' | 'a'..<='z') &&
+    path.unsafe_get(1).to_int().unsafe_to_char() == ':' {
+    return true
+  }
+  false
+}
+
+///|
+fn cli_normalize_drive_path(path : String) -> String {
+  if path.length() < 2 || path.unsafe_get(1).to_int().unsafe_to_char() != ':' {
+    return path
+  }
+  let buf = StringBuilder()
+  for ch in path {
+    if ch == '/' {
+      buf.write_char('\\')
+    } else {
+      buf.write_char(ch)
+    }
+  }
+  buf.to_string()
+}
+
+///|
+fn cli_path_has_backslash(path : String) -> Bool {
+  for ch in path {
+    if ch == '\\' {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn cli_join_path(base : String, relative : String) -> String {
+  let mut rel = relative
+  while rel.has_prefix("./") {
+    rel = rel.exact_view(start=2).to_owned()
+  }
+  if rel == "." || rel.length() == 0 {
+    return base
+  }
+  if base == "." || base.length() == 0 {
+    return rel
+  }
+  if base.has_suffix("/") || base.has_suffix("\\") {
+    base + rel
+  } else {
+    let sep = if cli_path_has_backslash(base) { "\\" } else { "/" }
+    base + sep + rel
+  }
+}
+
+///|
+fn cli_resolve_path(path : String, cwd : String) -> String {
+  if cli_path_is_absolute(path) {
+    cli_normalize_drive_path(path)
+  } else {
+    cli_normalize_drive_path(cli_join_path(cwd, path))
+  }
+}
+
+///|
+fn cli_jq_search_list(cfg : CliArgs, cwd : String) -> Array[String] {
+  if cfg.module_search_paths.length() == 0 {
+    ["~/.jq", "$ORIGIN/../lib/jq", "$ORIGIN/../lib"]
+  } else {
+    let out = []
+    for path in cfg.module_search_paths {
+      out.push(cli_resolve_path(path, cwd))
+    }
+    out
+  }
+}
+
+///|
+fn cli_prog_origin(cfg : CliArgs, cwd : String) -> String {
+  match cfg.filter_file {
+    Some(path) =>
+      cli_normalize_drive_path(module_origin_dir(cli_resolve_path(path, cwd)))
+    None => cwd
+  }
+}
+
+///|
 fn cli_module_search_paths(
   cfg : CliArgs,
   argv0 : String,
@@ -170,6 +264,7 @@ fn execute_cli(
   stdin_text : String,
   emit : (CliArgs, @lib.Value) -> Unit,
   stream_stdin~ : Bool = false,
+  stderr_sink? : (String) -> Unit,
 ) -> CliExecutionResult {
   let parsed = parse_cli_args(args)
   guard parsed is Ok(cfg) else {
@@ -254,7 +349,13 @@ fn execute_cli(
       }
   }
   let argv0 = if args.length() > 0 { args[0] } else { "" }
-  let host = cli_runtime_host(named, positional)
+  let sink = match stderr_sink {
+    Some(write) => write
+    None => fn(_ : String) { () }
+  }
+  let host = cli_runtime_host(cfg, argv0, named, positional, fn(chunk) {
+    sink(chunk)
+  })
   let initial_var_names = []
   for kv in named {
     initial_var_names.push(kv.0)

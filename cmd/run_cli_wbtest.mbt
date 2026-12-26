@@ -6,6 +6,7 @@ priv struct CliRunResult {
   stdout : String
   stdout_lines : Array[String]
   stderr_lines : Array[String]
+  stderr_chunks : Array[String]
   exit_code : Int32?
 }
 
@@ -35,14 +36,22 @@ fn format_output(
 fn run_cli(args : Array[String], stdin_text : String) -> CliRunResult {
   let stdout = StringBuilder()
   let stdout_lines = []
-  let result = execute_cli(args, stdin_text, fn(cfg, value) {
-    let buf = StringBuilder()
-    write_output_with_options(cfg, value, fn(chunk) { buf.write_string(chunk) })
-    let output = buf.to_string()
-    stdout_lines.push(output)
-    stdout.write_string(output)
-    stdout.write_string(output_separator(cfg))
-  })
+  let stderr_chunks = []
+  let result = execute_cli(
+    args,
+    stdin_text,
+    fn(cfg, value) {
+      let buf = StringBuilder()
+      write_output_with_options(cfg, value, fn(chunk) {
+        buf.write_string(chunk)
+      })
+      let output = buf.to_string()
+      stdout_lines.push(output)
+      stdout.write_string(output)
+      stdout.write_string(output_separator(cfg))
+    },
+    stderr_sink=fn(chunk) { stderr_chunks.push(chunk) },
+  )
   match result.stdout_text {
     Some(text) => {
       stdout.write_string(text)
@@ -56,6 +65,7 @@ fn run_cli(args : Array[String], stdin_text : String) -> CliRunResult {
     stdout: stdout.to_string(),
     stdout_lines,
     stderr_lines: result.stderr_lines,
+    stderr_chunks,
     exit_code: result.exit_code,
   }
 }

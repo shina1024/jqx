@@ -405,6 +405,15 @@ fn dispatch_stream_builtin(
   env : Map[String, Value],
 ) -> Array[Value]? raise EvalError {
   match name {
+    "debug" => {
+      guard args.length() == 1 else { raise UnknownFunction(name) }
+      let values = execute_with_runtime(runtime, args[0], input, env)
+      for value in values {
+        let line = Value::array([Value::string("DEBUG:"), value]).to_json_string()
+        runtime.host.write_stderr(line + "\n")
+      }
+      Some([input])
+    }
     "halt_error" => {
       guard args.length() == 1 else { raise UnknownFunction(name) }
       let codes = execute_with_runtime(runtime, args[0], input, env)

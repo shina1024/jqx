@@ -2,6 +2,20 @@
 // Source under test: core/parser_diagnostics.mbt
 
 ///|
+fn first_compile_diagnostic(
+  filter : Filter,
+  vars : Array[String],
+  labels : Array[String],
+) -> CompileDiagnostic? {
+  let entries = compile_collect_entries(filter, vars, labels, [], [], 0, 0)
+  if entries.length() > 0 {
+    Some(entries[0].diagnostic)
+  } else {
+    None
+  }
+}
+
+///|
 fn has_no_compile_diagnostic(diag : CompileDiagnostic?) -> Bool {
   diag is None
 }
@@ -36,29 +50,29 @@ fn is_unknown_function_diagnostic(
 ///|
 test "compile first diagnostic handles unknown variables and labels" {
   guard is_unknown_variable_diagnostic(
-    compile_first_diagnostic(Filter::var_("x"), [], []),
+    first_compile_diagnostic(Filter::var_("x"), [], []),
     "x",
   ) else {
     fail("expected unknown variable diagnostic for direct var")
   }
   guard has_no_compile_diagnostic(
-    compile_first_diagnostic(Filter::var_("ENV"), [], []),
+    first_compile_diagnostic(Filter::var_("ENV"), [], []),
   ) else {
     fail("expected no diagnostic for $ENV")
   }
   guard has_no_compile_diagnostic(
-    compile_first_diagnostic(Filter::var_("__loc__"), [], []),
+    first_compile_diagnostic(Filter::var_("__loc__"), [], []),
   ) else {
     fail("expected no diagnostic for $__loc__")
   }
   guard is_undefined_label_diagnostic(
-    compile_first_diagnostic(Filter::break_("outer"), [], []),
+    first_compile_diagnostic(Filter::break_("outer"), [], []),
     "outer",
   ) else {
     fail("expected undefined label diagnostic")
   }
   guard has_no_compile_diagnostic(
-    compile_first_diagnostic(Filter::break_("outer"), [], ["outer"]),
+    first_compile_diagnostic(Filter::break_("outer"), [], ["outer"]),
   ) else {
     fail("expected no diagnostic for bound label")
   }
@@ -85,16 +99,16 @@ test "compile first diagnostic respects binding scopes" {
     Filter::add(Filter::var_("v"), Filter::literal(Value::number(1.0))),
   )
   guard has_no_compile_diagnostic(
-    compile_first_diagnostic(reduce_filter, [], []),
+    first_compile_diagnostic(reduce_filter, [], []),
   ) else {
     fail("expected reduce binding to resolve")
   }
   guard has_no_compile_diagnostic(
-    compile_first_diagnostic(foreach_filter, [], []),
+    first_compile_diagnostic(foreach_filter, [], []),
   ) else {
     fail("expected foreach binding to resolve")
   }
-  guard has_no_compile_diagnostic(compile_first_diagnostic(as_filter, [], [])) else {
+  guard has_no_compile_diagnostic(first_compile_diagnostic(as_filter, [], [])) else {
     fail("expected as-binding to resolve")
   }
 }
@@ -105,7 +119,7 @@ test "compile first diagnostic handles long flat filters" {
   for _ in 0..<20000 {
     filter = Filter::pipe(filter, Filter::identity())
   }
-  guard has_no_compile_diagnostic(compile_first_diagnostic(filter, [], [])) else {
+  guard has_no_compile_diagnostic(first_compile_diagnostic(filter, [], [])) else {
     fail("expected long flat filter diagnostic traversal to complete")
   }
 }
@@ -117,19 +131,29 @@ test "compile signatures and offsets helpers" {
     ("g", ["x", "y"], Filter::add(Filter::var_("x"), Filter::var_("y"))),
   ]
   @debug.assert_eq(compile_scope_signatures(defs), [("f", 0), ("g", 2)])
-  guard compile_find_variable_offset("$x + $y", "y") is Some(5) else {
-    fail("expected variable offset lookup to return Some(5)")
+  let variable_offsets = compile_find_variable_offsets("$x + $y", "y")
+  guard variable_offsets.length() == 1 && variable_offsets[0] == 5 else {
+    fail("expected variable offset lookup to return 5")
   }
-  guard compile_find_variable_offset("$x + $y", "z") is None else {
-    fail("expected missing variable offset lookup to return None")
+  guard compile_find_variable_offsets("$x + $y", "z").is_empty() else {
+    fail("expected missing variable offset lookup to return empty")
   }
-  guard compile_find_function_offset("def f($x): x; f(1)", "x", 0) is Some(11) else {
+  let value_param_offsets = compile_find_function_offsets(
+    "def f($x): x; f(1)", "x", 0,
+  )
+  guard value_param_offsets.length() == 1 && value_param_offsets[0] == 11 else {
     fail("expected function offset lookup to skip the value parameter")
   }
-  guard compile_find_function_offset("def g(y): y; g(1;2)", "g", 2) is Some(13) else {
+  let function_offsets = compile_find_function_offsets(
+    "def g(y): y; g(1;2)", "g", 2,
+  )
+  guard function_offsets.length() == 1 && function_offsets[0] == 13 else {
     fail("expected function offset lookup to skip the definition name")
   }
-  guard compile_find_label_offset(". as $foo | break $foo", "foo") is Some(12) else {
+  let label_offsets = compile_find_label_offsets(
+    ". as $foo | break $foo", "foo",
+  )
+  guard label_offsets.length() == 1 && label_offsets[0] == 12 else {
     fail("expected label offset lookup to point at break")
   }
   @debug.assert_eq(compile_has_signature([("f", 0), ("g", 1)], "g", 1), true)
@@ -151,7 +175,7 @@ test "compile first diagnostic resolves functions and scopes" {
     ("g", ["y"], Filter::var_("y")),
   ]
   guard is_unknown_function_diagnostic(
-    compile_first_diagnostic(
+    first_compile_diagnostic(
       Filter::scope(defs_forward, Filter::builtin("f")),
       [],
       [],
@@ -162,7 +186,7 @@ test "compile first diagnostic resolves functions and scopes" {
     fail("expected forward reference diagnostic for g/0")
   }
   guard has_no_compile_diagnostic(
-    compile_first_diagnostic(
+    first_compile_diagnostic(
       Filter::scope(defs_ordered, Filter::builtin("f")),
       [],
       [],
@@ -171,7 +195,7 @@ test "compile first diagnostic resolves functions and scopes" {
     fail("expected ordered definitions to resolve")
   }
   guard is_unknown_function_diagnostic(
-    compile_first_diagnostic(
+    first_compile_diagnostic(
       Filter::scope(
         defs_arity,
         Filter::call("f", [Filter::literal(Value::number(1.0))]),
@@ -189,7 +213,7 @@ test "compile first diagnostic resolves functions and scopes" {
     ("map", ["x"], Filter::var_("x")),
   ]
   guard has_no_compile_diagnostic(
-    compile_first_diagnostic(
+    first_compile_diagnostic(
       Filter::scope(builtin_before_local, Filter::builtin("f")),
       [],
       [],
@@ -201,7 +225,7 @@ test "compile first diagnostic resolves functions and scopes" {
     ("f", ["g"], Filter::builtin("g")),
   ]
   guard has_no_compile_diagnostic(
-    compile_first_diagnostic(
+    first_compile_diagnostic(
       Filter::scope(filter_param, Filter::call("f", [Filter::identity()])),
       [],
       [],
@@ -213,7 +237,7 @@ test "compile first diagnostic resolves functions and scopes" {
     ("f", ["g"], Filter::call("g", [Filter::identity()])),
   ]
   guard is_unknown_function_diagnostic(
-    compile_first_diagnostic(
+    first_compile_diagnostic(
       Filter::scope(filter_param_call, Filter::call("f", [Filter::identity()])),
       [],
       [],
@@ -227,7 +251,7 @@ test "compile first diagnostic resolves functions and scopes" {
     ("f", ["$x"], Filter::builtin("x")),
   ]
   guard is_unknown_function_diagnostic(
-    compile_first_diagnostic(
+    first_compile_diagnostic(
       Filter::scope(
         value_param,
         Filter::call("f", [Filter::literal(Value::number(1.0))]),
@@ -339,5 +363,114 @@ test "compile reports blank top-level filters like jq" {
     _ => false
   }) else {
     fail("expected blank filter diagnostic")
+  }
+}
+
+///|
+test "compile reports multiple string EOF diagnostics" {
+  guard (try compile("\"abc\\u12") catch {
+    Diagnostics(lines) =>
+      lines.length() == 2 &&
+      lines[0].contains("Invalid \\uXXXX escape") &&
+      lines[1].contains(
+        "syntax error, unexpected end of file, expecting QQSTRING_TEXT or QQSTRING_INTERP_START or QQSTRING_END",
+      )
+    _ => false
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected invalid escape and string EOF diagnostics")
+  }
+  guard (try compile("\"abc") catch {
+    Diagnostics(lines) =>
+      lines.length() == 1 &&
+      lines[0].contains(
+        "syntax error, unexpected end of file, expecting QQSTRING_TEXT or QQSTRING_INTERP_START or QQSTRING_END",
+      )
+    _ => false
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected unterminated string EOF diagnostic")
+  }
+}
+
+///|
+test "compile reports try, reduce, not, and operator recovery diagnostics" {
+  guard (try compile("try . catch") catch {
+    Diagnostics(lines) =>
+      lines.length() == 2 &&
+      lines[0].contains("syntax error, unexpected end of file") &&
+      lines[1].contains("Possibly unterminated 'try' statement")
+    _ => false
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected unterminated try diagnostics")
+  }
+  guard (try compile("reduce .[] as $x (0)") catch {
+    Diagnostics(lines) =>
+      lines.length() == 1 &&
+      lines[0].contains("unexpected ')', expecting '|' or ',' or ';'")
+    _ => false
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected reduce separator diagnostic")
+  }
+  guard (try compile("not (true,false)") catch {
+    Diagnostics(lines) =>
+      lines.length() == 1 && lines[0].contains("not/1 is not defined")
+    _ => false
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected not/1 unknown function diagnostic")
+  }
+  guard (try compile("1 + * 2") catch {
+    Diagnostics(lines) =>
+      lines.length() == 1 && lines[0].contains("unexpected '*'")
+    _ => false
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected operator token diagnostic")
+  }
+  guard (try compile("...") catch {
+    Diagnostics(lines) =>
+      lines.length() == 1 &&
+      lines[0].contains(
+        "unexpected end of file, expecting FORMAT or QQSTRING_START or '['",
+      )
+    _ => false
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected invalid dot suffix diagnostic")
+  }
+}
+
+///|
+test "compile accepts bracket multi slices" {
+  guard (try compile(".[1:2,3]") catch {
+    _ => false
+  } noraise {
+    _ => true
+  }) else {
+    fail("expected multi slice bracket parse")
+  }
+  guard (try compile(".[1,2:]") catch {
+    _ => false
+  } noraise {
+    _ => true
+  }) else {
+    fail("expected leading slice in multi bracket parse")
+  }
+  guard (try compile(".[1,2:3]") catch {
+    _ => false
+  } noraise {
+    _ => true
+  }) else {
+    fail("expected mixed key and slice bracket parse")
   }
 }

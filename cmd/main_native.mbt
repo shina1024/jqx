@@ -11,6 +11,7 @@ fn main {
       flush_output_if_unbuffered(cfg)
     },
     stream_stdin=true,
+    stderr_sink=write_stderr_chunk,
   )
   match result.stdout_text {
     Some(text) => write_stdout_chunk(text)

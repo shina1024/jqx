@@ -222,7 +222,7 @@ test "run_json_text raises JsonTextRunError compile errors" {
 ///|
 test "parse_json raises public JsonParseError" {
   guard (try parse_json("{") catch {
-    InvalidEof => true
+    UnfinishedJsonTermAtEof(_) => true
     _ => false
   } noraise {
     _ => false

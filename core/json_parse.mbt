@@ -72,12 +72,17 @@ pub fn parse(
   max_nesting_depth~ : Int32 = MAX_PARSE_DEPTH,
 ) -> Value raise ParseError {
   let ctx = ParseContext::make(input, max_nesting_depth)
+  ctx.lex_skip_whitespace()
+  if ctx.offset >= ctx.end_offset {
+    raise ExpectedJsonValue
+  }
   let val = ctx.parse_value()
   ctx.lex_skip_whitespace()
   if ctx.offset >= ctx.end_offset {
     val
   } else {
-    ctx.invalid_char()
+    ignore(ctx.parse_value())
+    raise UnexpectedExtraJsonValues
   }
 }
 
@@ -194,6 +199,46 @@ fn offset_to_position(input : StringView, offset : Int32) -> Position {
 }
 
 ///|
+fn eof_position(input : StringView) -> Position {
+  let mut line = 1
+  let mut column = 0
+  for i in 0..<input.length() {
+    if input.unsafe_get(i) == '\n' {
+      line += 1
+      column = 0
+    } else {
+      column += 1
+    }
+  }
+  { line, column, }
+}
+
+///|
+fn position_after_separator(input : StringView, offset : Int32) -> Position {
+  let pos = offset_to_position(input, offset)
+  if input.unsafe_get(offset) == '\n' {
+    { line: pos.line + 1, column: 0, }
+  } else {
+    pos
+  }
+}
+
+///|
+fn is_json_delimiter(ch : Char) -> Bool {
+  ch == ' ' ||
+  ch == '\t' ||
+  ch == '\r' ||
+  ch == '\n' ||
+  ch == '{' ||
+  ch == '}' ||
+  ch == '[' ||
+  ch == ']' ||
+  ch == ':' ||
+  ch == ',' ||
+  ch == '"'
+}
+
+///|
 fn[T] ParseContext::invalid_char(
   ctx : ParseContext,
   shift~ : Int32 = 0,
@@ -236,11 +281,6 @@ fn ParseContext::peek_char(ctx : ParseContext) -> Char? {
 }
 
 ///|
-fn is_ascii_alpha(c : Char) -> Bool {
-  c is ('a'..<='z' | 'A'..<='Z')
-}
-
-///|
 fn parse_ascii_downcase_char(c : Char) -> Char {
   if c is ('A'..<='Z') {
     (c.to_int() + 32).unsafe_to_char()
@@ -259,57 +299,127 @@ fn parse_ascii_downcase_string(s : String) -> String {
 }
 
 ///|
-fn ParseContext::lex_nonfinite_number(
-  ctx : ParseContext,
-  start~ : Int32,
-) -> Token raise ParseError {
-  let mut ended_at_separator = false
-  while ctx.offset < ctx.end_offset {
-    match ctx.peek_char() {
-      Some(c) if is_ascii_alpha(c) || c is ('0'..<='9') =>
-        ignore(ctx.read_char())
-      Some(_) => {
-        ended_at_separator = true
-        break
-      }
-      None => break
+fn json_number_token_valid(token : StringView) -> Bool {
+  let len = token.length()
+  let mut i = 0
+  if i < len {
+    let first = token.unsafe_get(i).to_int().unsafe_to_char()
+    if first == '+' || first == '-' {
+      i += 1
     }
   }
-  let token = ctx.input.exact_view(start~, end=ctx.offset).to_owned()
-  match parse_ascii_downcase_string(token) {
-    "inf" | "+inf" | "infinity" | "+infinity" => Number(@double.infinity, None)
-    "-inf" | "-infinity" => Number(@double.neg_infinity, None)
-    "nan" | "+nan" | "-nan" => Number(@double.infinity - @double.infinity, None)
-    _ =>
-      if ended_at_separator {
-        raise InvalidNumericLiteral(offset_to_position(ctx.input, ctx.offset))
-      } else {
-        raise InvalidNumericLiteralAtEof(
-          offset_to_position(
-            ctx.input,
-            if ctx.offset > start {
-              ctx.offset - 1
-            } else {
-              start
-            },
-          ),
-        )
+  let mut digits = 0
+  while i < len && is_ascii_digit(token.unsafe_get(i).to_int().unsafe_to_char()) {
+    i += 1
+    digits += 1
+  }
+  if i < len && token.unsafe_get(i).to_int().unsafe_to_char() == '.' {
+    i += 1
+    while i < len &&
+          is_ascii_digit(token.unsafe_get(i).to_int().unsafe_to_char()) {
+      i += 1
+      digits += 1
+    }
+  }
+  if digits == 0 {
+    return false
+  }
+  if i < len {
+    let exp = token.unsafe_get(i).to_int().unsafe_to_char()
+    if exp == 'e' || exp == 'E' {
+      i += 1
+      if i < len {
+        let sign = token.unsafe_get(i).to_int().unsafe_to_char()
+        if sign == '+' || sign == '-' {
+          i += 1
+        }
       }
+      let mut exp_digits = 0
+      while i < len &&
+            is_ascii_digit(token.unsafe_get(i).to_int().unsafe_to_char()) {
+        i += 1
+        exp_digits += 1
+      }
+      if exp_digits == 0 {
+        return false
+      }
+    }
+  }
+  i == len
+}
+
+///|
+fn ParseContext::token_error_position(
+  ctx : ParseContext,
+  delimiter : Int32?,
+) -> Position {
+  match delimiter {
+    Some(offset) => position_after_separator(ctx.input, offset)
+    None => eof_position(ctx.input)
   }
 }
 
 ///|
-
-///|
-fn ParseContext::expect_ascii_char(
-  ctx : ParseContext,
-  c : Byte,
-) -> Unit raise ParseError {
-  guard ctx.offset < ctx.end_offset else { raise InvalidEof }
-  let c1 = ctx.input.unsafe_get(ctx.offset).to_int()
-  ctx.offset += 1
-  if c.to_int() != c1 {
-    ctx.invalid_char(shift=-1)
+fn ParseContext::lex_bare_token(ctx : ParseContext) -> Token raise ParseError {
+  let start = ctx.offset
+  let mut end = ctx.offset
+  while end < ctx.end_offset {
+    let ch = ctx.input.unsafe_get(end).to_int().unsafe_to_char()
+    if is_json_delimiter(ch) {
+      break
+    }
+    end += 1
+  }
+  let delimiter = if end < ctx.end_offset { Some(end) } else { None }
+  ctx.offset = end
+  let token = ctx.input.exact_view(start~, end~)
+  let raw = token.to_owned()
+  if raw == "true" {
+    return True
+  }
+  if raw == "false" {
+    return False
+  }
+  if raw == "null" {
+    return Null
+  }
+  let first = token.unsafe_get(0).to_int().unsafe_to_char()
+  if first == '\'' {
+    ctx.offset = start + 1
+    return ctx.invalid_single_quoted_string()
+  }
+  let literal_token = first == 't' ||
+    first == 'f' ||
+    (
+      first == 'n' &&
+      token.length() > 1 &&
+      token.unsafe_get(1).to_int().unsafe_to_char() == 'u'
+    )
+  if literal_token {
+    let pos = ctx.token_error_position(delimiter)
+    if delimiter is Some(_) {
+      raise InvalidLiteral(pos)
+    } else {
+      raise InvalidLiteralAtEof(pos)
+    }
+  }
+  let lower = parse_ascii_downcase_string(raw)
+  match lower {
+    "inf" | "+inf" | "infinity" | "+infinity" => Number(@double.infinity, None)
+    "-inf" | "-infinity" => Number(@double.neg_infinity, None)
+    "nan" | "+nan" | "-nan" => Number(@double.infinity - @double.infinity, None)
+    _ =>
+      if json_number_token_valid(token) {
+        let (n, repr) = ctx.lex_number_end(start, end)
+        Number(n, repr.map(s => s.to_owned()))
+      } else {
+        let pos = ctx.token_error_position(delimiter)
+        if delimiter is Some(_) {
+          raise InvalidNumericLiteral(pos)
+        } else {
+          raise InvalidNumericLiteralAtEof(pos)
+        }
+      }
   }
 }
 
@@ -336,7 +446,7 @@ fn ParseContext::lex_after_array_value(
     Some(']') => RBracket
     Some(',') => Comma
     Some(_) => ctx.invalid_char(shift=-1)
-    None => raise InvalidEof
+    None => raise UnfinishedJsonTermAtEof(eof_position(ctx.input))
   }
 }
 
@@ -348,7 +458,7 @@ fn ParseContext::lex_after_property_name(
   match ctx.read_char() {
     Some(':') => ()
     Some(_) => ctx.invalid_char(shift=-1)
-    None => raise InvalidEof
+    None => raise UnfinishedJsonTermAtEof(eof_position(ctx.input))
   }
 }
 
@@ -361,7 +471,7 @@ fn ParseContext::lex_after_object_value(
     Some('}') => RBrace
     Some(',') => Comma
     Some(_) => ctx.invalid_char(shift=-1)
-    None => raise InvalidEof
+    None => raise UnfinishedJsonTermAtEof(eof_position(ctx.input))
   }
 }
 
@@ -378,7 +488,7 @@ fn ParseContext::lex_property_name(
       String(s)
     }
     Some(_) => ctx.invalid_char(shift=-1)
-    None => raise InvalidEof
+    None => raise UnfinishedJsonTermAtEof(eof_position(ctx.input))
   }
 }
 
@@ -394,7 +504,7 @@ fn ParseContext::lex_property_name2(
       String(s)
     }
     Some(_) => ctx.invalid_char(shift=-1)
-    None => raise InvalidEof
+    None => raise UnfinishedJsonTermAtEof(eof_position(ctx.input))
   }
 }
 
@@ -413,97 +523,93 @@ fn ParseContext::lex_value(
       } else {
         ctx.invalid_char(shift=-1)
       }
-    Some('n') =>
-      match ctx.peek_char() {
-        Some('u') => {
-          ctx.expect_ascii_char(b'u')
-          ctx.expect_ascii_char(b'l')
-          ctx.expect_ascii_char(b'l')
-          return Null
-        }
-        _ => return ctx.lex_nonfinite_number(start=ctx.offset - 1)
-      }
-    Some('N' | 'i' | 'I') =>
-      return ctx.lex_nonfinite_number(start=ctx.offset - 1)
-    Some('<') => return ctx.lex_nonfinite_number(start=ctx.offset - 1)
-    Some('+') =>
-      match ctx.read_char() {
-        Some('i' | 'I' | 'n' | 'N') =>
-          return ctx.lex_nonfinite_number(start=ctx.offset - 2)
-        Some(_) => ctx.invalid_char(shift=-1)
-        None => raise InvalidEof
-      }
-    Some('t') => {
-      ctx.expect_ascii_char(b'r')
-      ctx.expect_ascii_char(b'u')
-      ctx.expect_ascii_char(b'e')
-      return True
-    }
-    Some('f') => {
-      ctx.expect_ascii_char(b'a')
-      ctx.expect_ascii_char(b'l')
-      ctx.expect_ascii_char(b's')
-      ctx.expect_ascii_char(b'e')
-      return False
-    }
-    Some('-') =>
-      match ctx.read_char() {
-        Some('0') => {
-          let (n, repr) = ctx.lex_zero(start=ctx.offset - 2)
-          return Number(n, repr.map(s => s.to_owned()))
-        }
-        Some(c2) => {
-          if c2 is ('1'..<='9') {
-            let (n, repr) = ctx.lex_decimal_integer(start=ctx.offset - 2)
-            return Number(n, repr.map(s => s.to_owned()))
-          } else if c2 is ('i' | 'I' | 'n' | 'N') {
-            return ctx.lex_nonfinite_number(start=ctx.offset - 2)
-          }
-          ctx.invalid_char(shift=-1)
-        }
-        None => raise InvalidEof
-      }
-    Some('0') => {
-      let (n, repr) = ctx.lex_zero(start=ctx.offset - 1)
-      return Number(n, repr.map(s => s.to_owned()))
-    }
-    Some('1'..<='9') => {
-      let (n, repr) = ctx.lex_decimal_integer(start=ctx.offset - 1)
-      return Number(n, repr.map(s => s.to_owned()))
-    }
     Some('"') => {
       let s = ctx.lex_string()
       return String(s)
     }
-    Some('\'') => ctx.invalid_single_quoted_string()
-    Some(c) => {
-      let shift = -c.utf16_len()
-      ctx.invalid_char(shift~)
+    Some('}') => ctx.invalid_char(shift=-1)
+    Some(',') => ctx.invalid_char(shift=-1)
+    Some(':') => ctx.invalid_char(shift=-1)
+    Some(_) => {
+      ctx.offset -= 1
+      return ctx.lex_bare_token()
     }
-    None => raise InvalidEof
+    None => raise UnfinishedJsonTermAtEof(eof_position(ctx.input))
   }
+}
+
+///|
+fn hex_digit_value(c : Char) -> Int32? {
+  if c >= '0' && c <= '9' {
+    Some(c.to_int() - '0'.to_int())
+  } else if c >= 'a' && c <= 'f' {
+    Some(c.to_int() - 'a'.to_int() + 10)
+  } else if c >= 'A' && c <= 'F' {
+    Some(c.to_int() - 'A'.to_int() + 10)
+  } else {
+    None
+  }
+}
+
+///|
+fn[T] raise_json_string_error(
+  kind : Int32,
+  pos : Position,
+) -> T raise ParseError {
+  match kind {
+    1 => raise InvalidEscape(pos)
+    2 => raise InvalidUnicodeEscape(pos)
+    3 => raise InvalidUnicodeEscapeCharacters(pos)
+    4 => raise InvalidSurrogateEscape(pos)
+    5 => raise InvalidStringControl(pos)
+    _ => raise InvalidStringLiteral(pos)
+  }
+}
+
+///|
+fn ParseContext::read_json_hex4(
+  ctx : ParseContext,
+) -> (Int32, Bool, Bool) raise ParseError {
+  let mut value = 0
+  let mut digits = 0
+  let mut bad = false
+  while digits < 4 {
+    match ctx.read_char() {
+      Some('"') => return (0, false, true)
+      Some(c) =>
+        match hex_digit_value(c) {
+          Some(d) => {
+            value = (value << 4) | d
+            digits += 1
+          }
+          None => {
+            bad = true
+            digits += 1
+          }
+        }
+      None => raise UnfinishedString(eof_position(ctx.input))
+    }
+  }
+  (value, bad, false)
 }
 
 ///|
 fn ParseContext::lex_string(ctx : ParseContext) -> String raise ParseError {
   let buf = StringBuilder()
-  let mut start = ctx.offset
-  fn flush(end : Int32) {
-    if start > 0 && end > start {
-      buf.write_view(ctx.input.exact_view(start~, end~))
-    }
-  }
-
-  let mut closed = false
-  while !closed {
+  let mut error_kind = 0
+  while true {
     match ctx.read_char() {
       Some('"') => {
-        flush(ctx.offset - 1)
-        closed = true
+        let closing = ctx.offset - 1
+        if error_kind != 0 {
+          raise_json_string_error(
+            error_kind,
+            offset_to_position(ctx.input, closing),
+          )
+        }
+        return buf.to_string()
       }
-      Some('\n' | '\r') => ctx.invalid_char(shift=-1)
-      Some('\\') => {
-        flush(ctx.offset - 1)
+      Some('\\') =>
         match ctx.read_char() {
           Some('b') => buf.write_char('\b')
           Some('f') => buf.write_char('\u{0C}')
@@ -514,21 +620,71 @@ fn ParseContext::lex_string(ctx : ParseContext) -> String raise ParseError {
           Some('\\') => buf.write_char('\\')
           Some('/') => buf.write_char('/')
           Some('u') => {
-            let c = ctx.lex_hex_digits(4)
-            buf.write_char(c.unsafe_to_char())
+            let (value, bad, closed_quote) = ctx.read_json_hex4()
+            if closed_quote {
+              let closing = ctx.offset - 1
+              raise_json_string_error(2, offset_to_position(ctx.input, closing))
+            }
+            if bad {
+              if error_kind == 0 {
+                error_kind = 3
+              }
+            } else if value >= 0xD800 && value <= 0xDBFF {
+              let after_first = ctx.offset
+              let mut paired = false
+              if ctx.peek_char() is Some('\\') {
+                ctx.read_char() |> ignore
+                match ctx.read_char() {
+                  Some('u') => {
+                    let (low, low_bad, low_closed) = ctx.read_json_hex4()
+                    if low_closed {
+                      let closing = ctx.offset - 1
+                      raise_json_string_error(
+                        4,
+                        offset_to_position(ctx.input, closing),
+                      )
+                    }
+                    if !low_bad && low >= 0xDC00 && low <= 0xDFFF {
+                      let combined = 0x10000 +
+                        ((value - 0xD800) << 10) +
+                        (low - 0xDC00)
+                      buf.write_char(combined.unsafe_to_char())
+                      paired = true
+                    } else if error_kind == 0 {
+                      error_kind = 4
+                    }
+                  }
+                  _ => {
+                    ctx.offset = after_first
+                    if error_kind == 0 {
+                      error_kind = 4
+                    }
+                  }
+                }
+              } else if error_kind == 0 {
+                error_kind = 4
+              }
+              if !paired && error_kind == 0 {
+                error_kind = 4
+              }
+            } else if value >= 0xDC00 && value <= 0xDFFF {
+              buf.write_char('\u{fffd}')
+            } else {
+              buf.write_char(value.unsafe_to_char())
+            }
           }
-          Some(_) => ctx.invalid_char(shift=-1)
-          None => raise InvalidEof
+          Some(_) => if error_kind == 0 { error_kind = 1 }
+          None => raise UnfinishedString(eof_position(ctx.input))
         }
-        start = ctx.offset
-      }
       Some(ch) =>
         if ch.to_int() < 32 {
-          ctx.invalid_char(shift=-1)
+          if error_kind == 0 {
+            error_kind = 5
+          }
         } else {
-          continue
+          buf.write_char(ch)
         }
-      None => raise InvalidEof
+      None => raise UnfinishedString(eof_position(ctx.input))
     }
   }
   buf.to_string()
@@ -572,178 +728,6 @@ fn[T] ParseContext::invalid_single_quoted_string(
         },
       ),
     )
-  }
-}
-
-///|
-fn ParseContext::lex_hex_digits(
-  ctx : ParseContext,
-  n : Int32,
-) -> Int32 raise ParseError {
-  let mut r = 0
-  let mut digits_read = 0
-  while digits_read < n {
-    match ctx.read_char() {
-      Some(c) =>
-        if c >= 'A' {
-          let d = (c.to_int() & (32).lnot()) - 'A'.to_int() + 10
-          if d > 15 {
-            ctx.invalid_char(shift=-1)
-          }
-          r = (r << 4) | d
-        } else if c >= '0' {
-          let d = c.to_int() - '0'.to_int()
-          if d > 9 {
-            ctx.invalid_char(shift=-1)
-          }
-          r = (r << 4) | d
-        } else {
-          ctx.invalid_char(shift=-1)
-        }
-      None => raise InvalidEof
-    }
-    digits_read += 1
-  }
-  r
-}
-
-///|
-fn ParseContext::lex_decimal_integer(
-  ctx : ParseContext,
-  start~ : Int32,
-) -> (Double, StringView?) raise ParseError {
-  while ctx.offset < ctx.end_offset {
-    match ctx.peek_char() {
-      Some('.') => {
-        ignore(ctx.read_char())
-        return ctx.lex_decimal_point(start~)
-      }
-      Some('e' | 'E') => {
-        ignore(ctx.read_char())
-        return ctx.lex_decimal_exponent(start~)
-      }
-      Some(c) =>
-        if c >= '0' && c <= '9' {
-          ignore(ctx.read_char())
-        } else {
-          return ctx.lex_number_end(start, ctx.offset)
-        }
-      None => break
-    }
-  }
-  ctx.lex_number_end(start, ctx.offset)
-}
-
-///|
-fn ParseContext::lex_decimal_point(
-  ctx : ParseContext,
-  start~ : Int32,
-) -> (Double, StringView?) raise ParseError {
-  match ctx.read_char() {
-    Some(c) =>
-      if c >= '0' && c <= '9' {
-        ctx.lex_decimal_fraction(start~)
-      } else {
-        ctx.invalid_char(shift=-1)
-      }
-    None => raise InvalidEof
-  }
-}
-
-///|
-fn ParseContext::lex_decimal_fraction(
-  ctx : ParseContext,
-  start~ : Int32,
-) -> (Double, StringView?) raise ParseError {
-  while ctx.offset < ctx.end_offset {
-    match ctx.peek_char() {
-      Some('e' | 'E') => {
-        ignore(ctx.read_char())
-        return ctx.lex_decimal_exponent(start~)
-      }
-      Some(c) =>
-        if c >= '0' && c <= '9' {
-          ignore(ctx.read_char())
-        } else {
-          return ctx.lex_number_end(start, ctx.offset)
-        }
-      None => break
-    }
-  }
-  ctx.lex_number_end(start, ctx.offset)
-}
-
-///|
-fn ParseContext::lex_decimal_exponent(
-  ctx : ParseContext,
-  start~ : Int32,
-) -> (Double, StringView?) raise ParseError {
-  match ctx.read_char() {
-    Some('+') | Some('-') => return ctx.lex_decimal_exponent_sign(start~)
-    Some(c) => {
-      if c >= '0' && c <= '9' {
-        return ctx.lex_decimal_exponent_integer(start~)
-      }
-      ctx.offset -= 1
-      ctx.invalid_char()
-    }
-    None => raise InvalidEof
-  }
-}
-
-///|
-fn ParseContext::lex_decimal_exponent_sign(
-  ctx : ParseContext,
-  start~ : Int32,
-) -> (Double, StringView?) raise ParseError {
-  match ctx.read_char() {
-    Some(c) => {
-      if c >= '0' && c <= '9' {
-        return ctx.lex_decimal_exponent_integer(start~)
-      }
-      ctx.offset -= 1
-      ctx.invalid_char()
-    }
-    None => raise InvalidEof
-  }
-}
-
-///|
-fn ParseContext::lex_decimal_exponent_integer(
-  ctx : ParseContext,
-  start~ : Int32,
-) -> (Double, StringView?) {
-  while ctx.offset < ctx.end_offset {
-    match ctx.peek_char() {
-      Some(c) =>
-        if c >= '0' && c <= '9' {
-          ignore(ctx.read_char())
-        } else {
-          return ctx.lex_number_end(start, ctx.offset)
-        }
-      None => break
-    }
-  }
-  ctx.lex_number_end(start, ctx.offset)
-}
-
-///|
-fn ParseContext::lex_zero(
-  ctx : ParseContext,
-  start~ : Int32,
-) -> (Double, StringView?) raise ParseError {
-  match ctx.read_char() {
-    Some('.') => ctx.lex_decimal_point(start~)
-    Some('e' | 'E') => ctx.lex_decimal_exponent(start~)
-    Some(c) => {
-      if c >= '0' && c <= '9' {
-        ctx.offset -= 1
-        ctx.invalid_char()
-      }
-      ctx.offset -= 1
-      return ctx.lex_number_end(start, ctx.offset)
-    }
-    None => return ctx.lex_number_end(start, ctx.offset)
   }
 }
 

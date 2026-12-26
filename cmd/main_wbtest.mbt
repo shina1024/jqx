@@ -1252,3 +1252,84 @@ test "run cli rejects --indent=2 like jq" {
   ])
   @debug.assert_eq(result.exit_code, Some(2))
 }
+
+///|
+test "run cli debug and stderr write through the stderr sink" {
+  let debug = run_cli(["jqx", "-n", "-c", "debug"], "")
+  @debug.assert_eq(debug.stdout_lines, ["null"])
+  @debug.assert_eq(debug.stderr_lines, [])
+  @debug.assert_eq(debug.stderr_chunks, ["[\"DEBUG:\",null]\n"])
+  let text = run_cli(["jqx", "-n", "-c", "\"hi\" | stderr"], "")
+  @debug.assert_eq(text.stdout_lines, ["\"hi\""])
+  @debug.assert_eq(text.stderr_lines, [])
+  @debug.assert_eq(text.stderr_chunks, ["hi"])
+  let object = run_cli(["jqx", "-n", "-c", "{a:1} | stderr"], "")
+  @debug.assert_eq(object.stderr_chunks, ["{\"a\":1}"])
+}
+
+///|
+test "cli runtime host exposes origins and resolved search paths" {
+  @debug.assert_eq(cli_jq_search_list(CliArgs::default(), "C:/work"), [
+    "~/.jq", "$ORIGIN/../lib/jq", "$ORIGIN/../lib",
+  ])
+  let with_paths = {
+    ..CliArgs::default(),
+    module_search_paths: ["foo", "./bar"],
+  }
+  @debug.assert_eq(cli_jq_search_list(with_paths, "C:/work"), [
+    "C:\\work\\foo", "C:\\work\\bar",
+  ])
+  let with_file = {
+    ..CliArgs::default(),
+    filter_file: Some("filters/main.jq"),
+  }
+  @debug.assert_eq(cli_prog_origin(with_file, "C:/work"), "C:\\work\\filters")
+  @debug.assert_eq(cli_prog_origin(CliArgs::default(), "C:/work"), "C:/work")
+  let host = cli_runtime_host(CliArgs::default(), "C:/bin/jqx", [], [], fn(
+    _chunk,
+  ) {
+    ()
+  })
+  @debug.assert_eq(host.jq_origin, "C:\\bin")
+  @debug.assert_eq(host.search_list, [
+    "~/.jq", "$ORIGIN/../lib/jq", "$ORIGIN/../lib",
+  ])
+}
+
+///|
+test "run cli formats string EOF and unterminated try diagnostics" {
+  let string_eof = run_cli(["jqx", "-n", "\"abc\\u12"], "")
+  @debug.assert_eq(string_eof.stdout_lines, [])
+  guard string_eof.stderr_lines.length() == 7 else {
+    fail("expected two string diagnostics and summary")
+  }
+  guard string_eof.stderr_lines[0].contains("Invalid \\uXXXX escape") &&
+    string_eof.stderr_lines[1] == "    \"abc\\u12" &&
+    string_eof.stderr_lines[2] == "        ^^^^" &&
+    string_eof.stderr_lines[3].contains(
+      "syntax error, unexpected end of file, expecting QQSTRING_TEXT or QQSTRING_INTERP_START or QQSTRING_END",
+    ) &&
+    string_eof.stderr_lines[4] == "    \"abc\\u12" &&
+    string_eof.stderr_lines[5] == "        ^^^^" &&
+    string_eof.stderr_lines[6] == "jqx: 2 compile errors" else {
+    fail("unexpected string EOF diagnostics")
+  }
+  @debug.assert_eq(string_eof.exit_code, Some(3))
+  let try_eof = run_cli(["jqx", "-n", "try . catch"], "")
+  @debug.assert_eq(try_eof.stderr_lines, [
+    "jqx: error: syntax error, unexpected end of file at <top-level>, line 1, column 7:",
+    "    try . catch", "          ^^^^^", "jqx: error: Possibly unterminated 'try' statement at <top-level>, line 1, column 1:",
+    "    try . catch", "    ^^^^^^^^^^^", "jqx: 2 compile errors",
+  ])
+  @debug.assert_eq(try_eof.exit_code, Some(3))
+}
+
+///|
+test "run cli drops scalar before an invalid JSON delimiter" {
+  let result = run_cli(["jqx", "."], "1,2")
+  @debug.assert_eq(result.stdout_lines, [])
+  @debug.assert_eq(result.stderr_lines, [
+    "jqx: parse error: Expected value before ',' at line 1, column 2",
+  ])
+  @debug.assert_eq(result.exit_code, Some(5))
+}

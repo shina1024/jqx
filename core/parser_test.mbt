@@ -658,17 +658,17 @@ test "parse logical" {
       #|Or(Pipe(Identity, Field("a")), Pipe(Identity, Field("b")))
     ),
   )
-  inspect(compile("not"), content="Not(Identity)")
+  inspect(compile("not"), content="Builtin(\"not\")")
   inspect(
     compile(".a | not"),
     content=(
-      #|Pipe(Pipe(Identity, Field("a")), Not(Identity))
+      #|Pipe(Pipe(Identity, Field("a")), Builtin("not"))
     ),
   )
   inspect(
     compile("not .a"),
     content=(
-      #|Not(Pipe(Identity, Field("a")))
+      #|Pipe(Builtin("not"), Field("a"))
     ),
   )
 }
@@ -774,7 +774,7 @@ test "parse fallback and empty" {
       #|Fallback(Pipe(Identity, Field("a")), Pipe(Identity, Field("b")))
     ),
   )
-  inspect(compile("empty"), content="Empty")
+  inspect(compile("empty"), content="Builtin(\"empty\")")
 }
 
 ///|

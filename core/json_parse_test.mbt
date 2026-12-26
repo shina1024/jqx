@@ -152,12 +152,12 @@ test "parse whitespace" {
 ///|
 test "parse errors" {
   guard (try parse("") catch {
-    InvalidEof => true
+    ExpectedJsonValue => true
     _ => false
   } noraise {
     _ => false
   }) else {
-    fail("expected InvalidEof for empty input")
+    fail("expected ExpectedJsonValue for empty input")
   }
   guard (try parse("]") catch {
     InvalidChar(_, _) => true
@@ -168,11 +168,71 @@ test "parse errors" {
     fail("expected InvalidChar for unexpected token")
   }
   guard (try parse("{\"a\":1") catch {
-    InvalidEof => true
+    UnfinishedJsonTermAtEof(_) => true
     _ => false
   } noraise {
     _ => false
   }) else {
-    fail("expected InvalidEof for missing closing brace")
+    fail("expected UnfinishedJsonTermAtEof for missing closing brace")
+  }
+}
+
+///|
+test "parse reports jq-compatible string and extra-value errors" {
+  guard (try parse("1 2") catch {
+    UnexpectedExtraJsonValues => true
+    _ => false
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected UnexpectedExtraJsonValues for extra top-level values")
+  }
+  guard (try parse("\"\\q\"") catch {
+    InvalidEscape({ line: 1, column: 4, }) => true
+    _ => false
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected InvalidEscape")
+  }
+  guard (try parse("\"\\u12\"") catch {
+    InvalidUnicodeEscape({ line: 1, column: 6, }) => true
+    _ => false
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected InvalidUnicodeEscape")
+  }
+  guard (try parse("\"\\u123g\"") catch {
+    InvalidUnicodeEscapeCharacters({ line: 1, column: 8, }) => true
+    _ => false
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected InvalidUnicodeEscapeCharacters")
+  }
+  guard (try parse("\"\\uD800\"") catch {
+    InvalidSurrogateEscape({ line: 1, column: 8, }) => true
+    _ => false
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected InvalidSurrogateEscape")
+  }
+  guard (try parse("\"a\nb\"") catch {
+    InvalidStringControl({ line: 2, column: 2, }) => true
+    _ => false
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected InvalidStringControl")
+  }
+  guard (try parse("\"abc") catch {
+    UnfinishedString({ line: 1, column: 4, }) => true
+    _ => false
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected UnfinishedString")
   }
 }

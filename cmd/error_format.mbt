@@ -63,8 +63,39 @@ fn string_char_is_ident(c : Char) -> Bool {
 }
 
 ///|
+fn string_char_is_ascii_alnum(c : Char) -> Bool {
+  c is ('a'..<='z' | 'A'..<='Z' | '0'..<='9')
+}
+
+///|
 fn string_char_is_ws(c : Char) -> Bool {
   c == ' ' || c == '\t' || c == '\r' || c == '\n'
+}
+
+///|
+fn string_starts_with_at(s : String, start : Int32, token : String) -> Bool {
+  if start < 0 || start + token.length() > s.length() {
+    return false
+  }
+  for i in 0..<token.length() {
+    if s.unsafe_get(start + i).to_int() != token.unsafe_get(i).to_int() {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn scan_operator_span(s : String, start : Int32) -> Int32 {
+  for
+    token in [
+      "//=", "?//", "//", "==", "!=", "<=", ">=", "|=", "+=", "-=", "*=", "/=", "%=",
+    ] {
+    if string_starts_with_at(s, start, token) {
+      return token.length()
+    }
+  }
+  1
 }
 
 ///|
@@ -132,6 +163,28 @@ fn scan_word_span(s : String, start : Int32) -> Int32 {
 }
 
 ///|
+fn scan_field_span(s : String, start : Int32) -> Int32 {
+  if string_char_at(s, start) is Some('.') {
+    let len = s.length()
+    let mut i = start + 1
+    while i < len {
+      match string_char_at(s, i) {
+        Some(c) if string_char_is_ident(c) => i += 1
+        _ => break
+      }
+    }
+    let span = i - start
+    if span > 0 {
+      span
+    } else {
+      1
+    }
+  } else {
+    scan_word_span(s, start)
+  }
+}
+
+///|
 fn scan_quoted_span(s : String, start : Int32) -> Int32 {
   if string_char_at(s, start) is Some('"') {
     let len = s.length()
@@ -153,6 +206,44 @@ fn scan_quoted_span(s : String, start : Int32) -> Int32 {
     }
   }
   1
+}
+
+///|
+fn scan_string_escape_token_span(s : String, start : Int32) -> Int32 {
+  let len = s.length()
+  let mut end = start
+  while end < len {
+    if string_char_at(s, end) != Some('\\') {
+      break
+    }
+    if end + 1 >= len {
+      break
+    }
+    match string_char_at(s, end + 1) {
+      Some('(') => break
+      Some('u') => {
+        end += 2
+        let mut count = 0
+        while end < len && count < 4 {
+          match string_char_at(s, end) {
+            Some(c) if string_char_is_ascii_alnum(c) => {
+              end += 1
+              count += 1
+            }
+            _ => break
+          }
+        }
+      }
+      Some(_) => end += 2
+      None => break
+    }
+  }
+  let span = end - start
+  if span > 0 {
+    span
+  } else {
+    1
+  }
 }
 
 ///|
@@ -307,7 +398,11 @@ fn compile_caret_length(
   if message.has_prefix("May need parentheses around object key expression") {
     return scan_object_key_span(line_text, start)
   }
-  if message.has_prefix("Possibly unterminated 'if' statement") {
+  if message.has_prefix("syntax error, unexpected end of file") {
+    let len = line_text.length()
+    return if len > start { len - start } else { 1 }
+  }
+  if message.has_prefix("Possibly unterminated '") {
     let len = line_text.length()
     return if len > start { len - start } else { 1 }
   }
@@ -316,6 +411,9 @@ fn compile_caret_length(
   }
   if message.has_prefix("Import path must be constant") {
     return scan_quoted_span(line_text, start)
+  }
+  if message.contains("\\uXXXX") {
+    return scan_string_escape_token_span(line_text, start)
   }
   if message.has_prefix("Invalid escape") {
     return 2
@@ -332,6 +430,18 @@ fn compile_caret_length(
   }
   if message.has_prefix("syntax error, unexpected LITERAL") {
     return scan_number_span(line_text, start)
+  }
+  if message.has_prefix("syntax error, unexpected ..") {
+    return 2
+  }
+  if message.has_prefix("syntax error, unexpected ") {
+    let span = scan_operator_span(line_text, start)
+    if span > 1 {
+      return span
+    }
+  }
+  if message.has_prefix("syntax error, unexpected FIELD") {
+    return scan_field_span(line_text, start)
   }
   if message.has_prefix("syntax error, unexpected IDENT") {
     return scan_word_span(line_text, start)
@@ -430,8 +540,16 @@ fn render_compile_error(
     }
     InvalidEof({ line, column, }) => {
       error_count = 1
+      let line_text = match source_line_at(source, line) {
+        Some(text) => text
+        None => ""
+      }
+      let caret_length = compile_caret_length(
+        "syntax error, unexpected end of file", line_text, column,
+      )
       render_compile_diagnostic_block(
-        out, "syntax error, unexpected end of file", line, column, 1, source,
+        out, "syntax error, unexpected end of file", line, column, caret_length,
+        source,
       )
     }
     InvalidNumber({ line, column, }, text) => {

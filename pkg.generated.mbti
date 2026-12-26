@@ -44,12 +44,22 @@ pub impl Show for CompiledJsonTextRunError
 #derive(Eq)
 pub suberror JsonParseError {
   InvalidChar(Position, Char)
-  InvalidEof
+  ExpectedJsonValue
+  UnfinishedJsonTermAtEof(Position)
+  UnexpectedExtraJsonValues
   DepthLimitExceeded
   InvalidNumericLiteral(Position)
   InvalidNumericLiteralAtEof(Position)
+  InvalidLiteral(Position)
+  InvalidLiteralAtEof(Position)
   InvalidStringLiteral(Position)
   InvalidStringLiteralAtEof(Position)
+  InvalidEscape(Position)
+  InvalidUnicodeEscape(Position)
+  InvalidUnicodeEscapeCharacters(Position)
+  InvalidSurrogateEscape(Position)
+  InvalidStringControl(Position)
+  UnfinishedString(Position)
 }
 pub fn JsonParseError::equal(Self, Self) -> Bool
 pub fn JsonParseError::not_equal(Self, Self) -> Bool

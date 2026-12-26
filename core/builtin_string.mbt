@@ -94,6 +94,24 @@ fn dispatch_string_builtin(
   env : Map[String, Value],
 ) -> Array[Value]? raise EvalError {
   match name {
+    "format" =>
+      if args.length() != 1 {
+        raise UnknownFunction("format")
+      } else {
+        let formats = execute_with_runtime(runtime, args[0], input, env)
+        let out = []
+        for format_value in formats {
+          match format_value {
+            String(format_name) =>
+              out.push(apply_builtin_format_name(format_name, input))
+            _ =>
+              raise TypeError(
+                json_type_with_value(format_value) + " is not a valid format",
+              )
+          }
+        }
+        Some(out)
+      }
     "startswith" =>
       if args.length() != 1 {
         raise UnknownFunction("startswith")

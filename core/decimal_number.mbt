@@ -253,31 +253,15 @@ fn decimal_canonical_repr(raw : String) -> String? {
         Some((negative, digits_raw, frac_len)) => {
           let sign = if negative { "-" } else { "" }
           let scale = frac_len.to_int64() - exp
-          if scale >= 0L {
-            Some(decimal_normalize_plain(sign, digits_raw, scale))
+          let significant = decimal_trim_leading_zeros(digits_raw)
+          let adjusted_exponent = significant.length().to_int64() - scale - 1L
+          let use_scientific = scale < 0L || adjusted_exponent < -6L
+          if use_scientific {
+            Some(
+              decimal_normalize_scientific(sign, significant, adjusted_exponent),
+            )
           } else {
-            let mut leading = 0
-            while leading < digits_raw.length() &&
-                  digits_raw.unsafe_get(leading).to_int().unsafe_to_char() ==
-                  '0' {
-              leading += 1
-            }
-            if leading >= digits_raw.length() {
-              Some("0")
-            } else {
-              let significant = digits_raw
-                .exact_view(start=leading, end=digits_raw.length())
-                .to_owned()
-              let adjusted_exponent = significant.length().to_int64() -
-                frac_len.to_int64() +
-                exp -
-                1L
-              Some(
-                decimal_normalize_scientific(
-                  sign, significant, adjusted_exponent,
-                ),
-              )
-            }
+            Some(decimal_normalize_plain(sign, digits_raw, scale))
           }
         }
       }

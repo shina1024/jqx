@@ -1,4 +1,14 @@
 ///|
+fn FilterCursor::expect_as_pipe(ctx : FilterCursor) -> Unit raise FilterError {
+  ctx.skip_ws()
+  match ctx.peek_char() {
+    Some('|') => ctx.read_char() |> ignore
+    None => ctx.raise_eof_expecting(expecting="'|'")
+    Some(_) => ctx.raise_unexpected_at(ctx.offset, expecting="'|'")
+  }
+}
+
+///|
 fn FilterCursor::parse_unary(ctx : FilterCursor) -> Filter raise FilterError {
   ctx.skip_ws()
   match ctx.peek_char() {
@@ -124,7 +134,7 @@ fn FilterCursor::parse_pipe_no_comma(
           patterns.push(ctx.parse_as_pattern())
         }
         ctx.skip_ws()
-        ctx.expect_char('|')
+        ctx.expect_as_pipe()
         let body = if ctx.peek_keyword("def") {
           ctx.parse_scoped(allow_as~)
         } else {
@@ -149,7 +159,7 @@ fn FilterCursor::parse_pipe_no_comma(
         branch = lower_with_null_defaults_for_patterns(branch, patterns)
         return Filter::as_(left, source_tmp, branch)
       } else {
-        ctx.expect_char('|')
+        ctx.expect_as_pipe()
         let right = if ctx.peek_keyword("def") {
           ctx.parse_scoped(allow_as~)
         } else {
@@ -181,7 +191,7 @@ fn FilterCursor::parse_pipe_no_comma(
                 patterns.push(ctx.parse_as_pattern())
               }
               ctx.skip_ws()
-              ctx.expect_char('|')
+              ctx.expect_as_pipe()
               let body = if ctx.peek_keyword("def") {
                 ctx.parse_scoped(allow_as~)
               } else {
@@ -206,7 +216,7 @@ fn FilterCursor::parse_pipe_no_comma(
               branch = lower_with_null_defaults_for_patterns(branch, patterns)
               right = Filter::as_(right, source_tmp, branch)
             } else {
-              ctx.expect_char('|')
+              ctx.expect_as_pipe()
               let body = if ctx.peek_keyword("def") {
                 ctx.parse_scoped(allow_as~)
               } else {
@@ -268,7 +278,7 @@ fn FilterCursor::parse_pipe(
           patterns.push(ctx.parse_as_pattern())
         }
         ctx.skip_ws()
-        ctx.expect_char('|')
+        ctx.expect_as_pipe()
         let body = if ctx.peek_keyword("def") {
           ctx.parse_scoped(allow_as~)
         } else {
@@ -293,7 +303,7 @@ fn FilterCursor::parse_pipe(
         branch = lower_with_null_defaults_for_patterns(branch, patterns)
         return Filter::as_(left, source_tmp, branch)
       } else {
-        ctx.expect_char('|')
+        ctx.expect_as_pipe()
         let right = if ctx.peek_keyword("def") {
           ctx.parse_scoped(allow_as~)
         } else {
@@ -325,7 +335,7 @@ fn FilterCursor::parse_pipe(
                 patterns.push(ctx.parse_as_pattern())
               }
               ctx.skip_ws()
-              ctx.expect_char('|')
+              ctx.expect_as_pipe()
               let body = if ctx.peek_keyword("def") {
                 ctx.parse_scoped(allow_as~)
               } else {
@@ -350,7 +360,7 @@ fn FilterCursor::parse_pipe(
               branch = lower_with_null_defaults_for_patterns(branch, patterns)
               right = Filter::as_(right, source_tmp, branch)
             } else {
-              ctx.expect_char('|')
+              ctx.expect_as_pipe()
               let body = if ctx.peek_keyword("def") {
                 ctx.parse_scoped(allow_as~)
               } else {

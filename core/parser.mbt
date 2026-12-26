@@ -61,47 +61,55 @@ fn parse_filter_ast_with_compile_context(
   compile_context : CompileContext,
 ) -> Filter raise FilterError {
   let ctx = FilterCursor::make_with_compile_context(input, compile_context)
+  ctx.skip_ws()
+  match ctx.peek_char() {
+    Some('%') =>
+      ctx.raise_syntax_error_at(ctx.offset, "'%'", expecting="end of file")
+    Some('|') =>
+      ctx.raise_syntax_error_at(ctx.offset, "'|'", expecting="end of file")
+    Some(',') =>
+      ctx.raise_syntax_error_at(ctx.offset, "','", expecting="end of file")
+    Some('}') =>
+      ctx.raise_syntax_error_at(
+        ctx.offset,
+        "INVALID_CHARACTER",
+        expecting="end of file",
+      )
+    _ => ()
+  }
   let filter = ctx.parse_scoped()
   ctx.skip_ws()
   if ctx.offset >= ctx.end_offset {
     filter
   } else {
     let ch = ctx.input.unsafe_get(ctx.offset).to_int().unsafe_to_char()
-    match ch {
-      '%' =>
-        ctx.raise_syntax_error_at(ctx.offset, "'%'", expecting="end of file")
-      '}' =>
-        ctx.raise_syntax_error_at(
-          ctx.offset,
-          "INVALID_CHARACTER",
-          expecting="end of file",
-        )
-      c if c is ('a'..<='z' | 'A'..<='Z' | '_') =>
-        ctx.raise_syntax_error_at(ctx.offset, "IDENT", expecting="end of file")
-      c if c is ('0'..<='9') =>
-        ctx.raise_syntax_error_at(
-          ctx.offset,
-          "LITERAL",
-          expecting="end of file",
-        )
-      '.' => {
+    let unexpected = match ch {
+      c if c is ('a'..<='z' | 'A'..<='Z' | '_') => "IDENT"
+      c if c is ('0'..<='9') => "LITERAL"
+      '$' => "BINDING"
+      '\"' => "QQSTRING_START"
+      '(' => "'('"
+      '{' => "'{'"
+      ':' => "':'"
+      ';' => "';'"
+      '%' => "'%'"
+      '.' =>
         if ctx.offset + 1 < ctx.end_offset {
           let next = ctx.input
             .unsafe_get(ctx.offset + 1)
             .to_int()
             .unsafe_to_char()
           if next is ('0'..<='9') {
-            ctx.raise_syntax_error_at(
-              ctx.offset,
-              "LITERAL",
-              expecting="end of file",
-            )
+            "LITERAL"
+          } else {
+            "INVALID_CHARACTER"
           }
+        } else {
+          "INVALID_CHARACTER"
         }
-        ctx.invalid_char()
-      }
-      _ => ctx.invalid_char()
+      _ => "INVALID_CHARACTER"
     }
+    ctx.raise_syntax_error_at(ctx.offset, unexpected, expecting="end of file")
   }
 }
 
