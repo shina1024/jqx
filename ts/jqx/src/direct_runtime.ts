@@ -343,11 +343,14 @@ export class CompiledFilter<Filter extends string = string> {
   runJsonTextStream(
     input: string | AsyncIterable<string>,
   ): JqxResultStream<string, JqxRuntimeError> {
-    const filter = this;
+    const raw = compiledFilterRaw.get(this);
     return (async function* () {
       let session: unknown;
       try {
-        session = moonbit.stream_new_compiled(unwrapCompiledFilter(filter));
+        if (raw === undefined) {
+          throw new TypeError("Invalid compiled filter");
+        }
+        session = moonbit.stream_new_compiled(raw);
       } catch (error) {
         yield {
           ok: false,

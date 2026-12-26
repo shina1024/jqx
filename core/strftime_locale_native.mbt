@@ -42,7 +42,7 @@ fn strftime_locale_format(
   day_of_week : Int32,
   day_of_year : Int32,
 ) -> String? {
-  let pattern_buf = Buffer(size_hint=pattern.length() * 4)
+  let pattern_buf = Buffer(capacity=pattern.length() * 4)
   pattern_buf.write_string_utf8(pattern)
   let pattern_bytes = pattern_buf.to_bytes()
   let pattern_len = pattern_bytes.length()
@@ -53,7 +53,7 @@ fn strftime_locale_format(
   if size < 0 {
     return None
   }
-  let out = Bytes::new(size)
+  let out = Bytes::make(size, b'\x00')
   let read_len = strftime_locale_into_ffi(
     pattern_bytes, pattern_len, year, month, day, hour, minute, second, day_of_week,
     day_of_year, out, size,

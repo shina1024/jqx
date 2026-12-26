@@ -48,7 +48,7 @@ fn read_cli_args_internal() -> Array[String] {
     if len < 0 {
       return fallback
     }
-    let buf = Bytes::new(len + 1)
+    let buf = Bytes::make(len + 1, b'\x00')
     let copied = c_windows_utf8_arg_copy(i, buf, buf.length())
     if copied != len {
       return fallback

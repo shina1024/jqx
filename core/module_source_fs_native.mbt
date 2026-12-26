@@ -99,7 +99,7 @@ fn module_source_decode_utf8(bytes : Bytes) -> String {
 
 ///|
 fn module_source_read_file(path : String) -> String? {
-  let path_buf = Buffer(size_hint=path.length() * 4)
+  let path_buf = Buffer(capacity=path.length() * 4)
   path_buf.write_string_utf8(path)
   let path_bytes = path_buf.to_bytes()
   let path_len = path_bytes.length()
@@ -107,7 +107,7 @@ fn module_source_read_file(path : String) -> String? {
   if size < 0 {
     return None
   }
-  let out = Bytes::new(size)
+  let out = Bytes::make(size, b'\x00')
   let read_len = module_source_file_read_ffi(path_bytes, path_len, out, size)
   if read_len != size {
     return None
