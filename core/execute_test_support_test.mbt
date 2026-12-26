@@ -5,12 +5,16 @@
 
 ///|
 using @core {
+  type LocalDateTime,
+  type RuntimeHost,
   type Filter,
   type Value,
   clear_module_sources,
   compile,
+  compile_with_initial_vars,
   execute,
   execute_for_cli,
+  execute_with_host,
   execute_with_input,
   parse,
   parse_json,

@@ -237,23 +237,20 @@ priv struct RuntimeContext {
   mut current_filter_closures : RuntimeFilterClosure?
   mut next_filter_closure_id : Int32
   mut call_depth : Int32
+  host : RuntimeHost
   mut input_next : (() -> Value? raise EvalError)?
   mut input_origin : (() -> (Value, Int32))?
   regex_compile_cache : Map[String, CompiledRegexPattern]
 }
 
 ///|
-fn runtime_max_call_depth() -> Int32 {
-  64
-}
-
-///|
-fn RuntimeContext::make() -> RuntimeContext {
+fn RuntimeContext::with_host(host : RuntimeHost) -> RuntimeContext {
   {
     current_definitions: None,
     current_filter_closures: None,
     next_filter_closure_id: 0,
     call_depth: 0,
+    host,
     input_next: None,
     input_origin: None,
     regex_compile_cache: Map([]),
@@ -261,11 +258,12 @@ fn RuntimeContext::make() -> RuntimeContext {
 }
 
 ///|
-fn RuntimeContext::with_input_next(
+fn RuntimeContext::with_input_next_host(
+  host : RuntimeHost,
   next_input : () -> Value? raise EvalError,
   input_origin : (() -> (Value, Int32))?,
 ) -> RuntimeContext {
-  let runtime = RuntimeContext::make()
+  let runtime = RuntimeContext::with_host(host)
   runtime.input_next = Some(next_input)
   runtime.input_origin = input_origin
   runtime
@@ -515,7 +513,7 @@ fn execute_runtime_def_call(
   input : Value,
   env : Map[String, Value],
 ) -> Array[Value] raise EvalError {
-  if runtime.call_depth >= runtime_max_call_depth() {
+  if runtime.call_depth >= runtime.host.max_call_depth {
     raise TypeError("Function call depth exceeded")
   }
   runtime.call_depth += 1
@@ -564,8 +562,17 @@ fn execute_runtime_def_call(
 
 ///|
 pub fn execute(filter : Filter, input : Value) -> Array[Value] raise EvalError {
-  let env = Map([])
-  execute_with_runtime(RuntimeContext::make(), filter, input, env)
+  execute_with_host(filter, input, RuntimeHost::default())
+}
+
+///|
+pub fn execute_with_host(
+  filter : Filter,
+  input : Value,
+  host : RuntimeHost,
+) -> Array[Value] raise EvalError {
+  let runtime = RuntimeContext::with_host(host)
+  execute_with_runtime(runtime, filter, input, initial_env_for_host(host))
 }
 
 ///|
@@ -582,19 +589,37 @@ pub fn execute_with_input(
   next_input : () -> Result[Value?, String],
   input_origin~ : () -> (Value, Int32) = default_input_origin,
 ) -> Array[Value] raise EvalError {
+  execute_with_input_host(
+    filter,
+    input,
+    next_input,
+    RuntimeHost::default(),
+    input_origin~,
+  )
+}
+
+///|
+/// Executes a filter with a host capability object and a pull-based input
+/// source shared by `input` and `inputs`.
+pub fn execute_with_input_host(
+  filter : Filter,
+  input : Value,
+  next_input : () -> Result[Value?, String],
+  host : RuntimeHost,
+  input_origin~ : () -> (Value, Int32) = default_input_origin,
+) -> Array[Value] raise EvalError {
   let read_next = fn() raise EvalError {
     match next_input() {
       Ok(value) => value
       Err(message) => raise TypeError(message)
     }
   }
-  let env = Map([])
-  execute_with_runtime(
-    RuntimeContext::with_input_next(read_next, Some(input_origin)),
-    filter,
-    input,
-    env,
+  let runtime = RuntimeContext::with_input_next_host(
+    host,
+    read_next,
+    Some(input_origin),
   )
+  execute_with_runtime(runtime, filter, input, initial_env_for_host(host))
 }
 
 ///|
@@ -717,7 +742,7 @@ fn execute_with_runtime(
         Some(v) => [v]
         None =>
           if name == "ENV" {
-            [Value::object(Map([]))]
+            [runtime.host.env_value()]
           } else if name == "__loc__" {
             [
               Value::object_from_entries([

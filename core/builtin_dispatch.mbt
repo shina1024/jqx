@@ -12,7 +12,7 @@ fn dispatch_nullary_builtin(
     Some(out) => return out
     None => ()
   }
-  match dispatch_nullary_numeric_builtin(name, input) {
+  match dispatch_nullary_numeric_builtin(runtime, name, input) {
     Some(out) => return out
     None => ()
   }

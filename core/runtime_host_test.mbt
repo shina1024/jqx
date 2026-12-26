@@ -1,0 +1,87 @@
+///|
+// Source under test: core/runtime_host.mbt
+
+///|
+test "runtime host supplies env, ENV, ARGS, and initial variables" {
+  let env : Map[String, String] = { "PAGER": "less", "MODE": "test" }
+  let host = RuntimeHost::default()
+    .with_env(env)
+    .with_initial_var("x", Value::string("bound"))
+  let out = execute_with_host(
+    compile_with_initial_vars("[$ENV.PAGER, env.MODE, $ARGS, $x]", ["x"]),
+    Value::null(),
+    host,
+  ) catch {
+    err => fail("execute_with_host failed: " + err.to_string())
+  }
+  @debug.assert_eq(out, [
+    Value::array([
+      Value::string("less"),
+      Value::string("test"),
+      Value::object_from_entries([
+        ("positional", Value::array([])),
+        ("named", Value::object(Map([]))),
+      ]),
+      Value::string("bound"),
+    ]),
+  ])
+}
+
+///|
+test "runtime host supplies clock and local datetime" {
+  let host = RuntimeHost::default()
+    .with_now_millis(fn() { 1500UL })
+    .with_local_datetime(fn(_seconds) {
+      Some(
+        LocalDateTime::new(
+          year=2024,
+          month=3,
+          day=4,
+          hour=5,
+          minute=6,
+          second=7.0,
+          day_of_week=1,
+          day_of_year=64,
+        ),
+      )
+    })
+  let out = execute_with_host(
+    compile("[now, localtime]"),
+    Value::number(0.0),
+    host,
+  ) catch {
+    err => fail("execute_with_host failed: " + err.to_string())
+  }
+  @debug.assert_eq(out, [
+    Value::array([
+      Value::number(1.5),
+      Value::array([
+        Value::number(2024.0),
+        Value::number(2.0),
+        Value::number(4.0),
+        Value::number(5.0),
+        Value::number(6.0),
+        Value::number(7.0),
+        Value::number(1.0),
+        Value::number(64.0),
+      ]),
+    ]),
+  ])
+}
+
+///|
+test "runtime host limits call depth" {
+  let host = RuntimeHost::default().with_limits(
+    max_call_depth=1,
+    max_value_depth=10000,
+  )
+  guard (try
+    execute_with_host(compile("def f: f; f"), Value::null(), host)
+  catch {
+    err => err.to_string() == "Function call depth exceeded"
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected configured call depth error")
+  }
+}

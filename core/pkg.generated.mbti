@@ -13,6 +13,8 @@ pub fn clear_module_sources() -> Unit
 
 pub fn compile(StringView) -> Filter raise FilterError
 
+pub fn compile_with_initial_vars(StringView, Array[String]) -> Filter raise FilterError
+
 pub fn eval_error_message(EvalError) -> String
 
 pub fn eval_error_outputs(EvalError) -> Array[Value]
@@ -23,7 +25,11 @@ pub fn execute_for_cli(Filter, Value) -> (Array[Value], String?)
 
 pub fn execute_json(Filter, @json.Json) -> Array[@json.Json] raise EvalError
 
+pub fn execute_with_host(Filter, Value, RuntimeHost) -> Array[Value] raise EvalError
+
 pub fn execute_with_input(Filter, Value, () -> Result[Value?, String], input_origin? : () -> (Value, Int32)) -> Array[Value] raise EvalError
+
+pub fn execute_with_input_host(Filter, Value, () -> Result[Value?, String], RuntimeHost, input_origin? : () -> (Value, Int32)) -> Array[Value] raise EvalError
 
 pub fn parse(StringView, max_nesting_depth? : Int32) -> Value raise ParseError
 
@@ -215,6 +221,19 @@ type JsonObject
 pub fn JsonObject::iter(Self) -> Array[(String, Value)]
 pub fn JsonObject::to_repr(Self) -> @debug.Repr
 
+#derive(@debug.Debug)
+pub struct LocalDateTime {
+  year : Int32
+  month : Int32
+  day : Int32
+  hour : Int32
+  minute : Int32
+  second : Double
+  day_of_week : Int32
+  day_of_year : Int32
+}
+pub fn LocalDateTime::new(year~ : Int32, month~ : Int32, day~ : Int32, hour~ : Int32, minute~ : Int32, second~ : Double, day_of_week~ : Int32, day_of_year~ : Int32) -> Self
+
 #derive(Eq, @debug.Debug)
 pub struct Position {
   line : Int32
@@ -223,6 +242,22 @@ pub struct Position {
 pub fn Position::equal(Self, Self) -> Bool
 pub fn Position::not_equal(Self, Self) -> Bool
 pub fn Position::to_repr(Self) -> @debug.Repr
+
+pub struct RuntimeHost {
+  env : Map[String, String]
+  initial_vars : Map[String, Value]
+  now_millis : () -> UInt64
+  local_datetime : ((Double) -> LocalDateTime?)?
+  max_call_depth : Int32
+  max_value_depth : Int32
+}
+pub fn RuntimeHost::default() -> Self
+pub fn RuntimeHost::with_env(Self, Map[String, String]) -> Self
+pub fn RuntimeHost::with_initial_var(Self, String, Value) -> Self
+pub fn RuntimeHost::with_initial_vars(Self, Map[String, Value]) -> Self
+pub fn RuntimeHost::with_limits(Self, max_call_depth~ : Int32, max_value_depth~ : Int32) -> Self
+pub fn RuntimeHost::with_local_datetime(Self, (Double) -> LocalDateTime?) -> Self
+pub fn RuntimeHost::with_now_millis(Self, () -> UInt64) -> Self
 
 #derive(@debug.Debug)
 pub enum Value {

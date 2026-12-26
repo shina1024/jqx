@@ -764,6 +764,57 @@ fn gmtime_json(input : Value) -> Value raise EvalError {
 }
 
 ///|
+fn local_datetime_json(
+  runtime : RuntimeContext,
+  input : Value,
+) -> Value raise EvalError {
+  match input {
+    Number(seconds, _) =>
+      match runtime.host.local_datetime_for(seconds) {
+        Some(dt) =>
+          datetime_components_to_json_array(
+            dt.year,
+            dt.month,
+            dt.day,
+            dt.hour,
+            dt.minute,
+            dt.second,
+            dt.day_of_week,
+            dt.day_of_year,
+          )
+        None => gmtime_json(input)
+      }
+    _ => raise TypeError("localtime requires numeric inputs")
+  }
+}
+
+///|
+fn datetime_input_to_local_format_components(
+  runtime : RuntimeContext,
+  input : Value,
+  fn_name : String,
+) -> (Int32, Int32, Int32, Int32, Int32, Double, Int32, Int32) raise EvalError {
+  match input {
+    Number(seconds, _) =>
+      match runtime.host.local_datetime_for(seconds) {
+        Some(dt) =>
+          (
+            dt.year,
+            dt.month,
+            dt.day,
+            dt.hour,
+            dt.minute,
+            dt.second,
+            dt.day_of_week,
+            dt.day_of_year,
+          )
+        None => epoch_seconds_to_datetime_components(seconds)
+      }
+    _ => datetime_input_to_format_components(input, fn_name)
+  }
+}
+
+///|
 fn todate_iso8601_json(input : Value) -> Value raise EvalError {
   let (year, month, day, hour, minute, second, day_of_week, day_of_year) = datetime_input_to_format_components(
     input, "strftime/1",
@@ -898,8 +949,8 @@ fn dispatch_numeric_builtin(
         raise UnknownFunction("strflocaltime")
       } else {
         let formats = execute_with_runtime(runtime, args[0], input, env)
-        let (year, month, day, hour, minute, second, day_of_week, day_of_year) = datetime_input_to_format_components(
-          input, "strflocaltime/1",
+        let (year, month, day, hour, minute, second, day_of_week, day_of_year) = datetime_input_to_local_format_components(
+          runtime, input, "strflocaltime/1",
         )
         let out = []
         for format_value in formats {

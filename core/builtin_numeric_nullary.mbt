@@ -1,12 +1,13 @@
 ///|
 fn dispatch_nullary_numeric_builtin(
+  runtime : RuntimeContext,
   name : String,
   input : Value,
 ) -> Array[Value]? raise EvalError {
   let out = match name {
-    "now" => [json_number_value(@env.now().to_double() / 1000.0)]
+    "now" => [json_number_value(runtime.host.now_seconds())]
     "gmtime" => [gmtime_json(input)]
-    "localtime" => [gmtime_json(input)]
+    "localtime" => [local_datetime_json(runtime, input)]
     "mktime" => [mktime_json(input)]
     "todate" | "todateiso8601" => [todate_iso8601_json(input)]
     "nan" => [Value::number(@double.infinity - @double.infinity)]

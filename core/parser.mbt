@@ -83,3 +83,16 @@ pub fn compile(input : StringView) -> Filter raise FilterError {
   validate_filter_compile_diagnostics(filter, input)
   filter
 }
+
+///|
+/// Compiles a filter with initial `$name` bindings visible to the diagnostic
+/// pass. Hosts use this for `--arg`, `--argjson`, `--slurpfile`, and
+/// `--rawfile` bindings.
+pub fn compile_with_initial_vars(
+  input : StringView,
+  vars : Array[String],
+) -> Filter raise FilterError {
+  let filter = parse_filter_ast(input)
+  validate_filter_compile_diagnostics_with_vars(filter, input, vars)
+  filter
+}

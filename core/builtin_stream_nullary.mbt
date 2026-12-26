@@ -17,7 +17,7 @@ fn dispatch_nullary_stream_builtin(
             ]),
           ]
       }
-    "env" => [Value::object(Map([]))]
+    "env" => [runtime.host.env_value()]
     "builtins" => [Value::array(builtin_list())]
     "error" => raise Thrown(input)
     "halt" => raise HaltSignal(0, Value::null(), [])

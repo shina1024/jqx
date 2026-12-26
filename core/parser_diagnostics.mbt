@@ -20,7 +20,7 @@ priv struct UnresolvedCallFrame {
 
 ///|
 fn is_compile_special_variable(name : String) -> Bool {
-  name == "ENV" || name == "__loc__"
+  name == "ENV" || name == "ARGS" || name == "__loc__"
 }
 
 ///|
@@ -497,9 +497,10 @@ fn compile_first_forward_ref_in_scope(
 }
 
 ///|
-pub fn validate_filter_compile_diagnostics(
+fn validate_filter_compile_diagnostics_with_vars(
   filter : Filter,
   input : StringView,
+  vars : Array[String],
 ) -> Unit raise FilterError {
   match filter {
     Scope(defs, _) =>
@@ -522,7 +523,7 @@ pub fn validate_filter_compile_diagnostics(
       }
     _ => ()
   }
-  match compile_first_diagnostic(filter, [], []) {
+  match compile_first_diagnostic(filter, vars, []) {
     Some(UnknownVariable(name)) => {
       let token = "$" + name
       let offset = match compile_find_token_offset(input, token) {
@@ -548,4 +549,12 @@ pub fn validate_filter_compile_diagnostics(
     }
     None => ()
   }
+}
+
+///|
+pub fn validate_filter_compile_diagnostics(
+  filter : Filter,
+  input : StringView,
+) -> Unit raise FilterError {
+  validate_filter_compile_diagnostics_with_vars(filter, input, [])
 }
