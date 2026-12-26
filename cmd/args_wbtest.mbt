@@ -245,7 +245,8 @@ test "parse args supports combined short flags and long aliases" {
   @debug.assert_eq(cfg.no_input, true)
   @debug.assert_eq(cfg.raw_input, true)
   @debug.assert_eq(cfg.slurp, true)
-  @debug.assert_eq(cfg.compact, true)
+  // `--tab` after `-c` re-enables pretty output, matching jq 1.8.2.
+  @debug.assert_eq(cfg.compact, false)
   @debug.assert_eq(cfg.raw, true)
   @debug.assert_eq(cfg.ascii_output, true)
   @debug.assert_eq(cfg.sort_keys, true)
@@ -276,6 +277,24 @@ test "parse args --indent validates the jq range" {
   guard parse_cli_args(["jqx", "--indent=2", "."]) is Err(_) else {
     fail("expected Err for --indent=2")
   }
+}
+
+///|
+test "parse args --indent and --tab re-enable pretty output after -c" {
+  guard parse_cli_args(["jqx", "-c", "--indent", "4", "."]) is Ok(cfg) else {
+    fail("expected Ok")
+  }
+  @debug.assert_eq(cfg.compact, false)
+  @debug.assert_eq(cfg.indent, 4)
+  guard parse_cli_args(["jqx", "-c", "--tab", "."]) is Ok(cfg) else {
+    fail("expected Ok")
+  }
+  @debug.assert_eq(cfg.compact, false)
+  @debug.assert_eq(cfg.indent, -1)
+  guard parse_cli_args(["jqx", "--indent", "4", "-c", "."]) is Ok(cfg) else {
+    fail("expected Ok")
+  }
+  @debug.assert_eq(cfg.compact, true)
 }
 
 ///|

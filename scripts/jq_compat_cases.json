@@ -1805,5 +1805,167 @@
     ],
     "expect_status": 4,
     "compat_status": "pass"
+  },
+  {
+    "name": "cli-named-arg",
+    "filter": "[$x, $ARGS.named.x, $ARGS.positional]",
+    "input": "",
+    "jq_args": [
+      "-n",
+      "--arg",
+      "x",
+      "hello"
+    ],
+    "jqx_args": [
+      "-n",
+      "--arg",
+      "x",
+      "hello"
+    ],
+    "compat_status": "pass"
+  },
+  {
+    "name": "cli-argjson",
+    "filter": "$x.a",
+    "input": "",
+    "jq_args": [
+      "-n",
+      "--argjson",
+      "x",
+      "{\"a\":1}"
+    ],
+    "jqx_args": [
+      "-n",
+      "--argjson",
+      "x",
+      "{\"a\":1}"
+    ],
+    "compat_status": "pass"
+  },
+  {
+    "name": "cli-slurpfile",
+    "filter": "$x",
+    "input": "",
+    "jq_args": [
+      "-n",
+      "--slurpfile",
+      "x",
+      "cmd/testdata/first.json"
+    ],
+    "jqx_args": [
+      "-n",
+      "--slurpfile",
+      "x",
+      "cmd/testdata/first.json"
+    ],
+    "compat_status": "pass"
+  },
+  {
+    "name": "cli-rawfile",
+    "filter": "$x",
+    "input": "",
+    "jq_args": [
+      "-n",
+      "--rawfile",
+      "x",
+      "cmd/testdata/first.json"
+    ],
+    "jqx_args": [
+      "-n",
+      "--rawfile",
+      "x",
+      "cmd/testdata/first.json"
+    ],
+    "compat_status": "pass"
+  },
+  {
+    "name": "cli-sort-keys-indent",
+    "filter": ".",
+    "input": "{\"b\":1,\"a\":[1,2]}",
+    "jq_args": [
+      "-S",
+      "--indent",
+      "2"
+    ],
+    "jqx_args": [
+      "-S",
+      "--indent",
+      "2"
+    ],
+    "compat_status": "pass"
+  },
+  {
+    "name": "cli-tab-output",
+    "filter": ".",
+    "input": "{\"a\":1}",
+    "jq_args": [
+      "--tab"
+    ],
+    "jqx_args": [
+      "--tab"
+    ],
+    "compat_status": "pass"
+  },
+  {
+    "name": "cli-ascii-output",
+    "filter": ".",
+    "input": "\"é\"",
+    "jq_args": [
+      "-a"
+    ],
+    "jqx_args": [
+      "-a"
+    ],
+    "compat_status": "pass"
+  },
+  {
+    "name": "cli-join-output",
+    "filter": ".[]",
+    "input": "[\"a\",\"b\"]",
+    "jq_args": [
+      "-j"
+    ],
+    "jqx_args": [
+      "-j"
+    ],
+    "compat_status": "pass"
+  },
+  {
+    "name": "cli-stream-errors",
+    "filter": ".",
+    "input": "[1,bad]",
+    "jq_args": [
+      "--stream-errors"
+    ],
+    "jqx_args": [
+      "--stream-errors"
+    ],
+    "compat_status": "pass"
+  },
+  {
+    "name": "cli-color-output",
+    "filter": ".",
+    "input": "{\"a\":1}",
+    "jq_args": [
+      "-C"
+    ],
+    "jqx_args": [
+      "-C"
+    ],
+    "compat_status": "pass"
+  },
+  {
+    "name": "cli-monochrome-overrides-color",
+    "filter": ".",
+    "input": "{\"a\":1}",
+    "jq_args": [
+      "-C",
+      "-M"
+    ],
+    "jqx_args": [
+      "-C",
+      "-M"
+    ],
+    "compat_status": "pass"
   }
 ]

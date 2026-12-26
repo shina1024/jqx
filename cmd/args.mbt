@@ -143,7 +143,10 @@ fn parse_cli_args(args : Array[String]) -> Result[CliArgs, String] {
         "--sort-keys" => cfg.sort_keys = true
         "--color-output" => cfg.color_output = true
         "--monochrome-output" => cfg.monochrome_output = true
-        "--tab" => cfg.indent = -1
+        "--tab" => {
+          cfg.indent = -1
+          cfg.compact = false
+        }
         "--unbuffered" => cfg.unbuffered = true
         "--stream" => cfg.stream = true
         "--stream-errors" => {
@@ -164,7 +167,10 @@ fn parse_cli_args(args : Array[String]) -> Result[CliArgs, String] {
             return Err("--indent takes one parameter")
           }
           match parse_indent_value(args[idx]) {
-            Ok(value) => cfg.indent = value
+            Ok(value) => {
+              cfg.indent = value
+              cfg.compact = false
+            }
             Err(message) => return Err(message)
           }
         }
