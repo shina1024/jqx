@@ -71,14 +71,14 @@ jobs:
       - name: Create GitHub App token
         id: app-token
         if: steps.detect.outputs.changed == 'true'
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
         with:
           app-id: ${{ secrets.JQX_UPSTREAM_SYNC_APP_ID }}
           private-key: ${{ secrets.JQX_UPSTREAM_SYNC_APP_PRIVATE_KEY }}
 
       - name: Create or update pull request
         if: steps.detect.outputs.changed == 'true'
-        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03
         with:
           token: ${{ steps.app-token.outputs.token }}
           branch: chore/jq-upstream-sync
