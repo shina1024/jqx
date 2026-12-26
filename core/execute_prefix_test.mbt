@@ -250,3 +250,68 @@ test "prefix builtin dispatch respects user definitions and parameters" {
     [Value::number(3.0)],
   )
 }
+
+///|
+test "inputs pipeline keeps per-value input metadata" {
+  let lines = [1, 2, 3]
+  let index = [0]
+  let next = fn() -> Result[Value?, String] {
+    if index[0] >= lines.length() {
+      Ok(None)
+    } else {
+      let line = lines[index[0]]
+      index[0] += 1
+      Ok(Some(Value::number(line.to_double())))
+    }
+  }
+  let origin = fn() {
+    let last = if index[0] == 0 { 0 } else { lines[index[0] - 1] }
+    (Value::string("<stdin>"), last)
+  }
+  let out = execute_with_input(
+    compile("inputs | [input_line_number, .]"),
+    Value::null(),
+    next,
+    input_origin=origin,
+  ) catch {
+    err => fail("execute_with_input failed: " + err.to_string())
+  }
+  @debug.assert_eq(out, [
+    Value::array([Value::number(1.0), Value::number(1.0)]),
+    Value::array([Value::number(2.0), Value::number(2.0)]),
+    Value::array([Value::number(3.0), Value::number(3.0)]),
+  ])
+}
+
+///|
+test "binary operators follow jq right-outer left-inner order" {
+  let null_json = Value::null()
+  @debug.assert_eq(must_execute(compile("(1, 2) + (10, 20, 30)"), null_json), [
+    Value::number(11.0),
+    Value::number(12.0),
+    Value::number(21.0),
+    Value::number(22.0),
+    Value::number(31.0),
+    Value::number(32.0),
+  ])
+  @debug.assert_eq(
+    must_execute(compile("limit(100; (1, 2) == (1, 2))"), null_json),
+    [
+      Value::boolean(true),
+      Value::boolean(false),
+      Value::boolean(false),
+      Value::boolean(true),
+    ],
+  )
+}
+
+///|
+test "binary operator errors preserve earlier outputs" {
+  let (values, message) = execute_for_cli(
+    compile("(1, \"x\") + 1"),
+    Value::null(),
+  )
+  @debug.assert_eq(values, [Value::number(2.0)])
+  guard message is Some(text) else { fail("expected error message") }
+  @debug.assert_eq(text.contains("cannot be added"), true)
+}

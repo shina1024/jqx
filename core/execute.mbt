@@ -635,7 +635,45 @@ pub fn execute_for_cli(
 }
 
 ///|
+/// Runs a filter that pulls from `input` / `inputs` through the streaming
+/// prefix evaluator so each pulled value reaches downstream stages before the
+/// next value is read. This keeps per-value input metadata accurate and
+/// preserves outputs produced before a pull error.
+fn execute_streaming_with_runtime(
+  runtime : RuntimeContext,
+  filter : Filter,
+  input : Value,
+  env : Map[String, Value],
+) -> Array[Value] raise EvalError {
+  let out = []
+  let emit : (Value) -> Bool raise EvalError = fn(value) {
+    out.push(value)
+    false
+  }
+  try ignore(eval_prefix_filter(runtime, filter, input, env, emit)) catch {
+    err => raise_with_prefix(out, err)
+  } noraise {
+    _ => ()
+  }
+  out
+}
+
+///|
 fn execute_with_runtime(
+  runtime : RuntimeContext,
+  filter : Filter,
+  input : Value,
+  env : Map[String, Value],
+) -> Array[Value] raise EvalError {
+  if runtime.input_next is Some(_) && filter_mentions_input(filter) {
+    execute_streaming_with_runtime(runtime, filter, input, env)
+  } else {
+    execute_with_runtime_full(runtime, filter, input, env)
+  }
+}
+
+///|
+fn execute_with_runtime_full(
   runtime : RuntimeContext,
   filter : Filter,
   input : Value,
@@ -1016,11 +1054,14 @@ fn execute_with_runtime(
         let b = r[j]
         for i in 0..<l.length() {
           let a = l[i]
-          out.push(
-            Value::boolean(
-              json_equal_checked(a, b, max_depth=runtime.host.max_value_depth),
-            ),
-          )
+          let equal = json_equal_checked(
+            a,
+            b,
+            max_depth=runtime.host.max_value_depth,
+          ) catch {
+            err => raise_with_prefix(out, err)
+          }
+          out.push(Value::boolean(equal))
         }
       }
       out
@@ -1033,11 +1074,14 @@ fn execute_with_runtime(
         let b = r[j]
         for i in 0..<l.length() {
           let a = l[i]
-          out.push(
-            Value::boolean(
-              !json_equal_checked(a, b, max_depth=runtime.host.max_value_depth),
-            ),
-          )
+          let equal = json_equal_checked(
+            a,
+            b,
+            max_depth=runtime.host.max_value_depth,
+          ) catch {
+            err => raise_with_prefix(out, err)
+          }
+          out.push(Value::boolean(!equal))
         }
       }
       out

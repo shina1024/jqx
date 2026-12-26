@@ -335,3 +335,16 @@ test("runJsonTextStream yields parse and filter errors", async () => {
   assert.equal(filterItems.length, 1);
   assert.equal(filterItems[0]?.ok, false);
 });
+
+test("runJsonTextStream keeps per-value input_line_number", async () => {
+  async function* chunks() {
+    yield '{"a":1}\n{"a":2}\n';
+  }
+  const items = await collectDirectStream(
+    runJsonTextStream("[input_line_number, .a]", chunks()),
+  );
+  assert.deepEqual(items, [
+    { ok: true, value: "[1,1]" },
+    { ok: true, value: "[2,2]" },
+  ]);
+});

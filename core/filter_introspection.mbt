@@ -95,3 +95,85 @@ pub fn filter_reads_input(filter : Filter) -> Bool {
   }
   false
 }
+
+///|
+/// Returns true when `filter` mentions `input` or `inputs` anywhere, ignoring
+/// shadowing. The evaluator uses this as a cheap routing check to decide
+/// whether a filter must run through the streaming prefix evaluator so pulled
+/// values are not materialized before downstream stages.
+fn filter_mentions_input(filter : Filter) -> Bool {
+  match filter {
+    Builtin(name) => name == "input" || name == "inputs"
+    Call(name, args) => {
+      if (name == "input" || name == "inputs") && args.length() == 0 {
+        return true
+      }
+      for arg in args {
+        if filter_mentions_input(arg) {
+          return true
+        }
+      }
+      false
+    }
+    Pipe(left, right)
+    | Comma(left, right)
+    | Eq(left, right)
+    | Neq(left, right)
+    | Lt(left, right)
+    | Lte(left, right)
+    | Gt(left, right)
+    | Gte(left, right)
+    | And(left, right)
+    | Or(left, right)
+    | Add(left, right)
+    | Sub(left, right)
+    | Mul(left, right)
+    | Div(left, right)
+    | Mod(left, right)
+    | Fallback(left, right) =>
+      filter_mentions_input(left) || filter_mentions_input(right)
+    As(value, _, body) =>
+      filter_mentions_input(value) || filter_mentions_input(body)
+    Label(_, body) | Not(body) | Try(body) => filter_mentions_input(body)
+    TryCatch(inner, handler) =>
+      filter_mentions_input(inner) || filter_mentions_input(handler)
+    Reduce(source, _, init, update) =>
+      filter_mentions_input(source) ||
+      filter_mentions_input(init) ||
+      filter_mentions_input(update)
+    Foreach(source, _, init, update, extract) =>
+      filter_mentions_input(source) ||
+      filter_mentions_input(init) ||
+      filter_mentions_input(update) ||
+      filter_mentions_input(extract)
+    IfElse(cond, then_branch, else_branch) =>
+      filter_mentions_input(cond) ||
+      filter_mentions_input(then_branch) ||
+      filter_mentions_input(else_branch)
+    Scope(defs, body) => {
+      for def_ in defs {
+        if filter_mentions_input(def_.2) {
+          return true
+        }
+      }
+      filter_mentions_input(body)
+    }
+    Array(items) => {
+      for item in items {
+        if filter_mentions_input(item) {
+          return true
+        }
+      }
+      false
+    }
+    Object(items) => {
+      for kv in items {
+        if filter_mentions_input(kv.1) {
+          return true
+        }
+      }
+      false
+    }
+    _ => false
+  }
+}

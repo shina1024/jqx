@@ -346,6 +346,35 @@ fn compare_ok(op : String, cmp : Int32) -> Bool {
 }
 
 ///|
+fn json_compare_pair(
+  op : String,
+  a : Value,
+  b : Value,
+  max_depth : Int32,
+) -> Value raise EvalError {
+  match (a, b) {
+    (Number(x, rx), Number(y, ry)) => {
+      let decimal_cmp = match (rx, ry) {
+        (Some(a), Some(b)) => decimal_compare_repr(a, b)
+        _ => None
+      }
+      let ok = match (op, decimal_cmp) {
+        ("<", Some(cmp)) => cmp < 0
+        ("<=", Some(cmp)) => cmp <= 0
+        (">", Some(cmp)) => cmp > 0
+        (_, Some(cmp)) => cmp >= 0
+        ("<", None) => x < y
+        ("<=", None) => x <= y
+        (">", None) => x > y
+        _ => x >= y
+      }
+      Value::boolean(ok)
+    }
+    _ => Value::boolean(compare_ok(op, compare_json(a, b, max_depth~)))
+  }
+}
+
+///|
 fn execute_compare(
   runtime : RuntimeContext,
   op : String,
@@ -360,35 +389,15 @@ fn execute_compare(
   for j in 0..<r.length() {
     let b = r[j]
     for i in 0..<l.length() {
-      let a = l[i]
-      match (a, b) {
-        (Number(x, rx), Number(y, ry)) => {
-          let decimal_cmp = match (rx, ry) {
-            (Some(a), Some(b)) => decimal_compare_repr(a, b)
-            _ => None
-          }
-          let ok = match (op, decimal_cmp) {
-            ("<", Some(cmp)) => cmp < 0
-            ("<=", Some(cmp)) => cmp <= 0
-            (">", Some(cmp)) => cmp > 0
-            (_, Some(cmp)) => cmp >= 0
-            ("<", None) => x < y
-            ("<=", None) => x <= y
-            (">", None) => x > y
-            _ => x >= y
-          }
-          out.push(Value::boolean(ok))
-        }
-        _ =>
-          out.push(
-            Value::boolean(
-              compare_ok(
-                op,
-                compare_json(a, b, max_depth=runtime.host.max_value_depth),
-              ),
-            ),
-          )
+      let compared = json_compare_pair(
+        op,
+        l[i],
+        b,
+        runtime.host.max_value_depth,
+      ) catch {
+        err => raise_with_prefix(out, err)
       }
+      out.push(compared)
     }
   }
   out
@@ -417,6 +426,108 @@ fn arith_type_error_message(op : String, left : Value, right : Value) -> String 
 }
 
 ///|
+fn json_arith_pair(
+  runtime : RuntimeContext,
+  op : String,
+  a : Value,
+  b : Value,
+) -> Value raise EvalError {
+  match (a, b) {
+    (Number(x, _), Number(y, _)) => {
+      fn modulo_operand(n : Double) -> Double {
+        if n == @double.infinity {
+          9223372036854775807.0
+        } else if n == @double.neg_infinity {
+          -9223372036854775808.0
+        } else {
+          n
+        }
+      }
+      let v = match op {
+        "-" => x - y
+        "*" => x * y
+        "%" => {
+          let mx = modulo_operand(x)
+          let my = modulo_operand(y)
+          if my == 0.0 {
+            raise TypeError(
+              json_type_with_value(a) +
+              " and " +
+              json_type_with_value(b) +
+              " cannot be divided (remainder) because the divisor is zero",
+            )
+          } else if x == @double.neg_infinity && y == @double.infinity {
+            -1.0
+          } else {
+            mx.mod(my)
+          }
+        }
+        _ =>
+          if y == 0.0 {
+            raise TypeError(
+              json_type_with_value(a) +
+              " and " +
+              json_type_with_value(b) +
+              " cannot be divided because the divisor is zero",
+            )
+          } else {
+            x / y
+          }
+      }
+      json_number_value(v)
+    }
+    (String(s), String(sep)) =>
+      if op == "/" {
+        Value::array(split_string(s, sep))
+      } else {
+        raise TypeError(arith_type_error_message(op, a, b))
+      }
+    (String(s), Number(n, _)) =>
+      if op == "*" {
+        multiply_string_number(s, n)
+      } else {
+        raise TypeError(arith_type_error_message(op, a, b))
+      }
+    (Number(n, _), String(s)) =>
+      if op == "*" {
+        multiply_string_number(s, n)
+      } else {
+        raise TypeError(arith_type_error_message(op, a, b))
+      }
+    (Object(x), Object(y)) =>
+      if op == "*" {
+        Object(merge_objects_recursive(x, y))
+      } else {
+        raise TypeError(arith_type_error_message(op, a, b))
+      }
+    (Array(x), Array(y)) =>
+      if op == "-" {
+        let filtered = []
+        for xv in x {
+          let mut removed = false
+          for yv in y {
+            if json_equal_checked(
+                xv,
+                yv,
+                max_depth=runtime.host.max_value_depth,
+              ) {
+              removed = true
+              break
+            }
+          }
+          if !removed {
+            filtered.push(xv)
+          }
+        }
+        Value::array(filtered)
+      } else {
+        raise TypeError(arith_type_error_message(op, a, b))
+      }
+    _ => raise TypeError(arith_type_error_message(op, a, b))
+  }
+}
+
+///|
 fn execute_arith(
   runtime : RuntimeContext,
   op : String,
@@ -431,100 +542,10 @@ fn execute_arith(
   for j in 0..<r.length() {
     let b = r[j]
     for i in 0..<l.length() {
-      let a = l[i]
-      match (a, b) {
-        (Number(x, _), Number(y, _)) => {
-          fn modulo_operand(n : Double) -> Double {
-            if n == @double.infinity {
-              9223372036854775807.0
-            } else if n == @double.neg_infinity {
-              -9223372036854775808.0
-            } else {
-              n
-            }
-          }
-          let v = match op {
-            "-" => x - y
-            "*" => x * y
-            "%" => {
-              let mx = modulo_operand(x)
-              let my = modulo_operand(y)
-              if my == 0.0 {
-                raise TypeError(
-                  json_type_with_value(a) +
-                  " and " +
-                  json_type_with_value(b) +
-                  " cannot be divided (remainder) because the divisor is zero",
-                )
-              } else if x == @double.neg_infinity && y == @double.infinity {
-                -1.0
-              } else {
-                mx.mod(my)
-              }
-            }
-            _ =>
-              if y == 0.0 {
-                raise TypeError(
-                  json_type_with_value(a) +
-                  " and " +
-                  json_type_with_value(b) +
-                  " cannot be divided because the divisor is zero",
-                )
-              } else {
-                x / y
-              }
-          }
-          out.push(json_number_value(v))
-        }
-        (String(s), String(sep)) =>
-          if op == "/" {
-            out.push(Value::array(split_string(s, sep)))
-          } else {
-            raise TypeError(arith_type_error_message(op, a, b))
-          }
-        (String(s), Number(n, _)) =>
-          if op == "*" {
-            out.push(multiply_string_number(s, n))
-          } else {
-            raise TypeError(arith_type_error_message(op, a, b))
-          }
-        (Number(n, _), String(s)) =>
-          if op == "*" {
-            out.push(multiply_string_number(s, n))
-          } else {
-            raise TypeError(arith_type_error_message(op, a, b))
-          }
-        (Object(x), Object(y)) =>
-          if op == "*" {
-            out.push(Object(merge_objects_recursive(x, y)))
-          } else {
-            raise TypeError(arith_type_error_message(op, a, b))
-          }
-        (Array(x), Array(y)) =>
-          if op == "-" {
-            let filtered = []
-            for xv in x {
-              let mut removed = false
-              for yv in y {
-                if json_equal_checked(
-                    xv,
-                    yv,
-                    max_depth=runtime.host.max_value_depth,
-                  ) {
-                  removed = true
-                  break
-                }
-              }
-              if !removed {
-                filtered.push(xv)
-              }
-            }
-            out.push(Value::array(filtered))
-          } else {
-            raise TypeError(arith_type_error_message(op, a, b))
-          }
-        _ => raise TypeError(arith_type_error_message(op, a, b))
+      let computed = json_arith_pair(runtime, op, l[i], b) catch {
+        err => raise_with_prefix(out, err)
       }
+      out.push(computed)
     }
   }
   out
@@ -654,7 +675,10 @@ fn execute_add(
     let b = r[j]
     for i in 0..<l.length() {
       let a = l[i]
-      out.push(json_add_pair(a, b))
+      let combined = json_add_pair(a, b) catch {
+        err => raise_with_prefix(out, err)
+      }
+      out.push(combined)
     }
   }
   out

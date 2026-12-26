@@ -61,7 +61,7 @@ fn execute_forward(
   on_value : (Value) -> Bool raise EvalError,
 ) -> Bool raise EvalError {
   let outcome : Result[Array[Value], EvalError] = try
-    Ok(execute_with_runtime(runtime, filter, input, env))
+    Ok(execute_with_runtime_full(runtime, filter, input, env))
   catch {
     err => Err(err)
   } noraise {
@@ -472,6 +472,87 @@ fn eval_prefix_stages(
           })
         }
       })
+    Eq(left, right) =>
+      eval_prefix_binary_op(runtime, left, right, input, env, next, fn(
+        a,
+        b,
+      ) raise EvalError {
+        Value::boolean(
+          json_equal_checked(a, b, max_depth=runtime.host.max_value_depth),
+        )
+      })
+    Neq(left, right) =>
+      eval_prefix_binary_op(runtime, left, right, input, env, next, fn(
+        a,
+        b,
+      ) raise EvalError {
+        Value::boolean(
+          !json_equal_checked(a, b, max_depth=runtime.host.max_value_depth),
+        )
+      })
+    Lt(left, right) =>
+      eval_prefix_binary_op(runtime, left, right, input, env, next, fn(
+        a,
+        b,
+      ) raise EvalError {
+        json_compare_pair("<", a, b, runtime.host.max_value_depth)
+      })
+    Lte(left, right) =>
+      eval_prefix_binary_op(runtime, left, right, input, env, next, fn(
+        a,
+        b,
+      ) raise EvalError {
+        json_compare_pair("<=", a, b, runtime.host.max_value_depth)
+      })
+    Gt(left, right) =>
+      eval_prefix_binary_op(runtime, left, right, input, env, next, fn(
+        a,
+        b,
+      ) raise EvalError {
+        json_compare_pair(">", a, b, runtime.host.max_value_depth)
+      })
+    Gte(left, right) =>
+      eval_prefix_binary_op(runtime, left, right, input, env, next, fn(
+        a,
+        b,
+      ) raise EvalError {
+        json_compare_pair(">=", a, b, runtime.host.max_value_depth)
+      })
+    Add(left, right) =>
+      eval_prefix_binary_op(runtime, left, right, input, env, next, fn(
+        a,
+        b,
+      ) raise EvalError {
+        json_add_pair(a, b)
+      })
+    Sub(left, right) =>
+      eval_prefix_binary_op(runtime, left, right, input, env, next, fn(
+        a,
+        b,
+      ) raise EvalError {
+        json_arith_pair(runtime, "-", a, b)
+      })
+    Mul(left, right) =>
+      eval_prefix_binary_op(runtime, left, right, input, env, next, fn(
+        a,
+        b,
+      ) raise EvalError {
+        json_arith_pair(runtime, "*", a, b)
+      })
+    Div(left, right) =>
+      eval_prefix_binary_op(runtime, left, right, input, env, next, fn(
+        a,
+        b,
+      ) raise EvalError {
+        json_arith_pair(runtime, "/", a, b)
+      })
+    Mod(left, right) =>
+      eval_prefix_binary_op(runtime, left, right, input, env, next, fn(
+        a,
+        b,
+      ) raise EvalError {
+        json_arith_pair(runtime, "%", a, b)
+      })
     Scope(defs, body) => {
       let previous_definitions = runtime.current_definitions
       let lowered_definitions = lower_scope_definitions_with_runtime(
@@ -568,6 +649,31 @@ fn eval_prefix_stages(
       }
     _ => prefix_continue_executed(runtime, stage, input, env, stages, at, emit)
   }
+}
+
+///|
+/// Evaluates binary operators in jq's order: the right operand is the outer
+/// generator and the left operand is re-evaluated for each right output.
+/// Evaluating both operands lazily keeps pulled `input`/`inputs` values from
+/// being materialized before the combination runs.
+fn eval_prefix_binary_op(
+  runtime : RuntimeContext,
+  left : Filter,
+  right : Filter,
+  input : Value,
+  env : Map[String, Value],
+  next : (Value) -> Bool raise EvalError,
+  combine : (Value, Value) -> Value raise EvalError,
+) -> Bool raise EvalError {
+  eval_prefix_filter(runtime, right, input, env, fn(
+    right_value,
+  ) raise EvalError {
+    eval_prefix_filter(runtime, left, input, env, fn(
+      left_value,
+    ) raise EvalError {
+      next(combine(left_value, right_value))
+    })
+  })
 }
 
 ///|

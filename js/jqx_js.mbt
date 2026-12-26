@@ -348,6 +348,16 @@ fn pull_stream_value(reader : @core.JsonReader) -> Result[@core.Value?, String] 
 }
 
 ///|
+fn stream_input_origin(session : JsonTextStreamSession) -> (@core.Value, Int32) {
+  (@core.Value::null(), session.reader.last_line())
+}
+
+///|
+fn stream_no_more_input() -> Result[@core.Value?, String] {
+  Ok(None)
+}
+
+///|
 fn drain_stream_reader(
   session : JsonTextStreamSession,
   outputs : Array[String],
@@ -355,7 +365,12 @@ fn drain_stream_reader(
   while true {
     match session.reader.next() {
       Some(@core.JsonReadItem::Value(value)) => {
-        let values = @core.execute(session.filter, value) catch {
+        let values = @core.execute_with_input(
+          session.filter,
+          value,
+          stream_no_more_input,
+          input_origin=fn() { stream_input_origin(session) },
+        ) catch {
           err => return Some(eval_error_to_jqx_error(err))
         }
         for out in values {
@@ -428,6 +443,7 @@ pub fn stream_finish(
             session.filter,
             value,
             next_input,
+            input_origin=fn() { stream_input_origin(session) },
           ) catch {
             err => {
               let error = eval_error_to_jqx_error(err)
