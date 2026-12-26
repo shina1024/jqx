@@ -28,6 +28,17 @@ test "runtime host supplies env, ENV, ARGS, and initial variables" {
 }
 
 ///|
+test "runtime host keeps $ENV independent from initial variables" {
+  let host = RuntimeHost::default()
+    .with_env({ "PAGER": "less" })
+    .with_initial_var("ENV", Value::string("shadow"))
+  let out = execute_with_host(compile("$ENV.PAGER"), Value::null(), host) catch {
+    err => fail("execute_with_host failed: " + err.to_string())
+  }
+  @debug.assert_eq(out, [Value::string("less")])
+}
+
+///|
 test "runtime host supplies clock and local datetime" {
   let host = RuntimeHost::default()
     .with_now_millis(fn() { 1500UL })

@@ -1967,5 +1967,24 @@
       "-M"
     ],
     "compat_status": "pass"
+  },
+  {
+    "name": "cli-arg-env-does-not-shadow-env",
+    "filter": "[$ENV|type, $ARGS.named.ENV]",
+    "input": "",
+    "jq_args": [
+      "-n",
+      "--arg",
+      "ENV",
+      "x"
+    ],
+    "jqx_args": [
+      "-n",
+      "--arg",
+      "ENV",
+      "x"
+    ],
+    "jqx_use_stdin": true,
+    "compat_status": "pass"
   }
 ]

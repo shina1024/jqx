@@ -196,9 +196,7 @@ fn default_args_value() -> Value {
 ///|
 fn initial_env_for_host(host : RuntimeHost) -> Map[String, Value] {
   let env = clone_value_env(host.initial_vars)
-  if !env.contains("ENV") {
-    env["ENV"] = host.env_value()
-  }
+  env["ENV"] = host.env_value()
   if !env.contains("ARGS") {
     env["ARGS"] = default_args_value()
   }
