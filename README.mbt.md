@@ -41,34 +41,40 @@ echo '{"foo": 1}' | jqx ".foo"
 jqx ".foo" data.json
 jqx -c "." first.json second.json
 jqx -c "." -
-
-# direct input argument (single non-file operand)
-jqx ".foo" '{"foo": 1}'
 ```
 
 Common jq-compatible flags:
 
 ```bash
 # Raw string output (no JSON quotes)
-jqx -r ".foo" '{"foo":"bar"}'
+echo '{"foo":"bar"}' | jqx -r ".foo"
 
 # NUL-terminated raw output (native CLI)
-jqx --raw-output0 ".[]" '["one","two"]'
+echo '["one","two"]' | jqx --raw-output0 ".[]"
 
 # Raw input mode (line-based strings)
-jqx -R "." "a\nb"
+printf 'a\nb' | jqx -R "."
 
 # Raw input slurp
-jqx -R -s "." "a\nb\n"
+printf 'a\nb\n' | jqx -R -s "."
 
 # Null input
 jqx -n "."
 
 # Slurp inputs into one array
-jqx -s "." "1"
+echo '1' | jqx -s "."
 
 # jq -e style exit status
-jqx -e ".ok" '{"ok": false}'
+echo '{"ok": false}' | jqx -e ".ok"
+
+# Named and positional arguments
+jqx -n --arg name value --argjson count 2 '$name, $count, $ARGS'
+jqx -n --args '$ARGS.positional' one two
+
+# Output formatting
+echo '{"b":1,"a":[1,2]}' | jqx -S --indent 4 "."
+echo '"é"' | jqx -a "."
+echo '{"a":1}' | jqx -C "."
 ```
 
 The CLI stays on the shared jq-compatible core. Use it when you want the release artifact surface rather than an embedded library API.

@@ -4,7 +4,6 @@
 /// the outer command iteration as well.
 priv enum CliInputSpec {
   Stdin
-  Direct(String)
   File(String)
 }
 
@@ -38,10 +37,6 @@ fn CliInputFeed::make(cfg : CliArgs, stdin_text : String) -> CliInputFeed {
   let specs = []
   if cfg.inputs.length() == 0 {
     specs.push(Stdin)
-  } else if cfg.inputs.length() == 1 &&
-    cfg.inputs[0] != "-" &&
-    !cli_path_exists(cfg.inputs[0]) {
-    specs.push(Direct(cfg.inputs[0]))
   } else {
     for path in cfg.inputs {
       if path == "-" {
@@ -115,7 +110,6 @@ fn CliInputFeed::load_next_source(self : CliInputFeed) -> Bool {
   self.spec_index += 1
   let text = match spec {
     Stdin => self.stdin_text
-    Direct(input) => input
     File(path) =>
       match read_cli_file(path) {
         Ok(input) => input
@@ -129,7 +123,7 @@ fn CliInputFeed::load_next_source(self : CliInputFeed) -> Bool {
       }
   }
   let filename = match spec {
-    Stdin | Direct(_) => "<stdin>"
+    Stdin => "<stdin>"
     File(path) => path
   }
   self.text = text

@@ -230,6 +230,15 @@ pub fn Filter::try_catch(Self, Self) -> Self
 pub fn Filter::var_(String) -> Self
 pub impl Show for Filter
 
+pub struct JsonFormatOptions {
+  pretty : Bool
+  indent : Int32
+  sort_keys : Bool
+  ascii_only : Bool
+  color : Bool
+}
+pub fn JsonFormatOptions::new(pretty? : Bool, indent? : Int32, sort_keys? : Bool, ascii_only? : Bool, color? : Bool) -> Self
+
 #derive(@debug.Debug)
 type JsonObject
 pub fn JsonObject::iter(Self) -> Array[(String, Value)]
@@ -316,9 +325,11 @@ pub fn Value::string(String) -> Self
 pub fn Value::to_json(Self) -> @json.Json
 pub fn Value::to_json_string(Self) -> String
 pub fn Value::to_json_string_pretty(Self) -> String
+pub fn Value::to_json_string_with_options(Self, JsonFormatOptions) -> String
 pub fn Value::to_repr(Self) -> @debug.Repr
 pub fn Value::to_string(Self) -> String
 pub fn Value::write_json_chunks(Self, Bool, (String) -> Unit) -> Unit
+pub fn Value::write_json_chunks_with_options(Self, JsonFormatOptions, (String) -> Unit) -> Unit
 pub impl Eq for Value
 pub impl Show for Value
 

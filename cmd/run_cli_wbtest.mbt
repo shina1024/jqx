@@ -3,6 +3,7 @@
 
 ///|
 priv struct CliRunResult {
+  stdout : String
   stdout_lines : Array[String]
   stderr_lines : Array[String]
   exit_code : Int32?
@@ -16,19 +17,61 @@ fn format_output(
   seq~ : Bool = false,
 ) -> String {
   let buf = StringBuilder()
-  write_output(raw, compact, value, fn(chunk) { buf.write_string(chunk) }, seq~)
+  if raw && value is String(s) {
+    buf.write_string(s)
+  } else {
+    if seq {
+      buf.write_string("\u{001E}")
+    }
+    value.write_json_chunks_with_options(
+      @lib.JsonFormatOptions::new(pretty=!compact),
+      fn(chunk) { buf.write_string(chunk) },
+    )
+  }
   buf.to_string()
 }
 
 ///|
 fn run_cli(args : Array[String], stdin_text : String) -> CliRunResult {
+  let stdout = StringBuilder()
   let stdout_lines = []
   let result = execute_cli(args, stdin_text, fn(cfg, value) {
-    stdout_lines.push(format_output(cfg.raw, cfg.compact, value, seq=cfg.seq))
+    let buf = StringBuilder()
+    write_output_with_options(cfg, value, fn(chunk) { buf.write_string(chunk) })
+    let output = buf.to_string()
+    stdout_lines.push(output)
+    stdout.write_string(output)
+    stdout.write_string(output_separator(cfg))
   })
+  match result.stdout_text {
+    Some(text) => {
+      stdout.write_string(text)
+      for line in split_stdout_lines(text) {
+        stdout_lines.push(line)
+      }
+    }
+    None => ()
+  }
   {
+    stdout: stdout.to_string(),
     stdout_lines,
     stderr_lines: result.stderr_lines,
     exit_code: result.exit_code,
   }
+}
+
+///|
+fn split_stdout_lines(text : String) -> Array[String] {
+  let out = []
+  let mut start = 0
+  for i in 0..<text.length() {
+    if text.unsafe_get(i).to_int().unsafe_to_char() == '\n' {
+      out.push(text.exact_view(start~, end=i).to_owned())
+      start = i + 1
+    }
+  }
+  if start < text.length() {
+    out.push(text.exact_view(start~).to_owned())
+  }
+  out
 }

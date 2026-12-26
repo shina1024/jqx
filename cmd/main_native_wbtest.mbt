@@ -127,3 +127,40 @@ test "run cli native file operands report missing files lazily" {
   @debug.assert_eq(unused.stderr_lines, [])
   @debug.assert_eq(unused.exit_code, None)
 }
+
+///|
+test "run cli native file-backed options load filters and named files" {
+  let from_file = run_cli(["jqx", "-f", "cmd/testdata/add_ten.jq"], "1\n2\n")
+  @debug.assert_eq(from_file.stdout_lines, ["11", "12"])
+  @debug.assert_eq(from_file.stderr_lines, [])
+  @debug.assert_eq(from_file.exit_code, None)
+  let named = run_cli(
+    [
+      "jqx", "-n", "-c", "--slurpfile", "s", "cmd/testdata/first.json", "--rawfile",
+      "r", "cmd/testdata/second.json", "$s, $r, $ARGS.named",
+    ],
+    "",
+  )
+  @debug.assert_eq(named.stdout_lines, [
+    "[1,2]", "\"3\\n\"", "{\"s\":[1,2],\"r\":\"3\\n\"}",
+  ])
+  @debug.assert_eq(named.stderr_lines, [])
+  @debug.assert_eq(named.exit_code, None)
+  let missing_filter = run_cli(["jqx", "-f", "cmd/testdata/missing.jq"], "1\n")
+  @debug.assert_eq(missing_filter.stdout_lines, [])
+  @debug.assert_eq(missing_filter.stderr_lines, [
+    "jqx: error: Could not open file cmd/testdata/missing.jq: No such file or directory",
+  ])
+  @debug.assert_eq(missing_filter.exit_code, Some(2))
+  let missing_slurpfile = run_cli(
+    ["jqx", "-n", "--slurpfile", "s", "cmd/testdata/missing.json", "$s"],
+    "",
+  )
+  @debug.assert_eq(missing_slurpfile.exit_code, Some(2))
+  guard missing_slurpfile.stderr_lines.length() == 1 &&
+    missing_slurpfile.stderr_lines[0].has_prefix(
+      "jqx: error: Bad JSON in --slurpfile s cmd/testdata/missing.json:",
+    ) else {
+    fail("expected slurpfile open error")
+  }
+}

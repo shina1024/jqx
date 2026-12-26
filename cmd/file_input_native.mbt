@@ -1,9 +1,5 @@
 ///|
 #borrow(path)
-extern "c" fn cli_file_exists_ffi(path : Bytes, path_len : Int32) -> Int32 = "jqx_cli_path_exists_ffi"
-
-///|
-#borrow(path)
 extern "c" fn cli_file_size_ffi(path : Bytes, path_len : Int32) -> Int32 = "jqx_cli_file_size_ffi"
 
 ///|
@@ -16,16 +12,16 @@ extern "c" fn cli_file_read_ffi(
 ) -> Int32 = "jqx_cli_file_read_ffi"
 
 ///|
+extern "c" fn cli_set_binary_mode_ffi() -> Int32 = "jqx_cli_set_binary_mode_ffi"
+
+///|
+extern "c" fn cli_flush_stdout_ffi() -> Int32 = "jqx_cli_flush_stdout_ffi"
+
+///|
 fn cli_path_bytes(path : String) -> Bytes {
   let buf = Buffer(capacity=path.length() * 4)
   buf.write_string_utf8(path)
   buf.to_bytes()
-}
-
-///|
-fn cli_path_exists_internal(path : String) -> Bool {
-  let path_bytes = cli_path_bytes(path)
-  cli_file_exists_ffi(path_bytes, path_bytes.length()) == 1
 }
 
 ///|
@@ -64,4 +60,14 @@ fn read_cli_file_internal(path : String) -> String? {
     return None
   }
   Some(decode_cli_utf8(out))
+}
+
+///|
+fn cli_set_binary_mode_internal() -> Unit {
+  ignore(cli_set_binary_mode_ffi())
+}
+
+///|
+fn cli_flush_stdout_internal() -> Unit {
+  ignore(cli_flush_stdout_ffi())
 }

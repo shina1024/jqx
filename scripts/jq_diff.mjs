@@ -319,14 +319,18 @@ function warmupJqx({ moonCommand, runner, profile }) {
       throw new Error(`failed to build native jqx executable: ${cleanOutput(build.stderr || build.stdout || String(build.error ?? ""))}`);
     }
     const jqxBinary = resolveNativeJqxBinary(profile);
-    const warmup = runCommand(jqxBinary, [".", "null"]);
+    const warmup = runCommand(jqxBinary, ["."], { input: "null" });
     if (warmup.status !== 0) {
       throw new Error("failed to warm up jqx native executable");
     }
     return { jqxCommand: jqxBinary, jqxPrefixArgs: [] };
   }
 
-  const warmup = runCommand(moonCommand, ["run", "--target", "native", "cmd", "--", ".", "null"]);
+  const warmup = runCommand(
+    moonCommand,
+    ["run", "--target", "native", "cmd", "--", "."],
+    { input: "null" },
+  );
   if (warmup.status !== 0) {
     throw new Error("failed to warm up jqx command via moon run");
   }
@@ -438,8 +442,6 @@ function main() {
       const jqxArgs = Array.isArray(testCase.jqx_args)
         ? [...testCase.jqx_args].map(String)
         : [];
-      const jqxUseStdin =
-        testCase.jqx_use_stdin == null ? true : Boolean(testCase.jqx_use_stdin);
 
       if (skipReason !== "") {
         skipped += 1;
@@ -453,10 +455,7 @@ function main() {
       const jqClass = classifyRunOutput(jqStdout, jqStderr);
 
       const jqxRunArgs = [...jqxPrefixArgs, "-c", ...jqxArgs, filter];
-      if (!jqxUseStdin) {
-        jqxRunArgs.push(input);
-      }
-      const jqxRun = runCommand(jqxCommand, jqxRunArgs, jqxUseStdin ? { input } : {});
+      const jqxRun = runCommand(jqxCommand, jqxRunArgs, { input });
       const jqxStdout = cleanOutput(jqxRun.stdout);
       const jqxStderr = cleanOutput(jqxRun.stderr);
       const jqxClass = classifyRunOutput(jqxStdout, jqxStderr);

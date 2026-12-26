@@ -32,6 +32,7 @@ test "compute exit status" {
 ///|
 test "parse cli inputs json basic" {
   let cfg = {
+    ..CliArgs::default(),
     raw: false,
     raw_zero: false,
     compact: false,
@@ -44,40 +45,18 @@ test "parse cli inputs json basic" {
     seq: false,
     module_search_paths: [],
     filter: ".",
-    inputs: ["{\"a\":1}"],
+    inputs: [],
   }
-  let parsed = parse_cli_inputs(cfg, "")
+  let parsed = parse_cli_inputs(cfg, "{\"a\":1}")
   @debug.assert_eq(parsed, [
     @lib.Value::object({ "a": @lib.Value::number(1.0) }),
   ])
 }
 
 ///|
-test "parse cli inputs direct input overrides stdin" {
-  let cfg = {
-    raw: false,
-    raw_zero: false,
-    compact: false,
-    raw_input: false,
-    no_input: false,
-    exit_status: false,
-    slurp: false,
-    stream: false,
-    stream_errors: false,
-    seq: false,
-    module_search_paths: [],
-    filter: ".",
-    inputs: ["{\"a\":2}"],
-  }
-  let parsed = parse_cli_inputs(cfg, "{\"a\":1}")
-  @debug.assert_eq(parsed, [
-    @lib.Value::object({ "a": @lib.Value::number(2.0) }),
-  ])
-}
-
-///|
 test "parse cli inputs json stream accepts leading bom" {
   let cfg = {
+    ..CliArgs::default(),
     raw: false,
     raw_zero: false,
     compact: false,
@@ -99,6 +78,7 @@ test "parse cli inputs json stream accepts leading bom" {
 ///|
 test "parse cli inputs json stream ndjson" {
   let cfg = {
+    ..CliArgs::default(),
     raw: false,
     raw_zero: false,
     compact: false,
@@ -124,6 +104,7 @@ test "parse cli inputs json stream ndjson" {
 ///|
 test "parse cli inputs json stream whitespace separated" {
   let cfg = {
+    ..CliArgs::default(),
     raw: false,
     raw_zero: false,
     compact: false,
@@ -145,6 +126,7 @@ test "parse cli inputs json stream whitespace separated" {
 ///|
 test "parse cli inputs json stream adjacent structured values" {
   let cfg = {
+    ..CliArgs::default(),
     raw: false,
     raw_zero: false,
     compact: false,
@@ -170,6 +152,7 @@ test "parse cli inputs json stream adjacent structured values" {
 ///|
 test "parse cli inputs json stream invalid scalar adjacency" {
   let cfg = {
+    ..CliArgs::default(),
     raw: false,
     raw_zero: false,
     compact: false,
@@ -196,6 +179,7 @@ test "parse cli inputs json stream invalid scalar adjacency" {
 ///|
 test "parse cli inputs json empty stdin" {
   let cfg = {
+    ..CliArgs::default(),
     raw: false,
     raw_zero: false,
     compact: false,
@@ -217,6 +201,7 @@ test "parse cli inputs json empty stdin" {
 ///|
 test "parse cli inputs json slurp single" {
   let cfg = {
+    ..CliArgs::default(),
     raw: false,
     raw_zero: false,
     compact: false,
@@ -229,9 +214,9 @@ test "parse cli inputs json slurp single" {
     seq: false,
     module_search_paths: [],
     filter: ".",
-    inputs: ["{\"a\":1}"],
+    inputs: [],
   }
-  let parsed = parse_cli_inputs(cfg, "")
+  let parsed = parse_cli_inputs(cfg, "{\"a\":1}")
   @debug.assert_eq(parsed, [
     @lib.Value::array([@lib.Value::object({ "a": @lib.Value::number(1.0) })]),
   ])
@@ -240,6 +225,7 @@ test "parse cli inputs json slurp single" {
 ///|
 test "parse cli inputs json slurp ndjson" {
   let cfg = {
+    ..CliArgs::default(),
     raw: false,
     raw_zero: false,
     compact: false,
@@ -267,6 +253,7 @@ test "parse cli inputs json slurp ndjson" {
 ///|
 test "parse cli inputs json slurp whitespace separated" {
   let cfg = {
+    ..CliArgs::default(),
     raw: false,
     raw_zero: false,
     compact: false,
@@ -290,6 +277,7 @@ test "parse cli inputs json slurp whitespace separated" {
 ///|
 test "parse cli inputs json slurp empty" {
   let cfg = {
+    ..CliArgs::default(),
     raw: false,
     raw_zero: false,
     compact: false,
@@ -311,6 +299,7 @@ test "parse cli inputs json slurp empty" {
 ///|
 test "parse cli inputs no-input with slurp" {
   let cfg = {
+    ..CliArgs::default(),
     raw: false,
     raw_zero: false,
     compact: false,
@@ -332,6 +321,7 @@ test "parse cli inputs no-input with slurp" {
 ///|
 test "parse cli inputs raw lines" {
   let cfg = {
+    ..CliArgs::default(),
     raw: false,
     raw_zero: false,
     compact: false,
@@ -353,6 +343,7 @@ test "parse cli inputs raw lines" {
 ///|
 test "parse cli inputs raw lines keep empty records" {
   let cfg = {
+    ..CliArgs::default(),
     raw: false,
     raw_zero: false,
     compact: false,
@@ -378,6 +369,7 @@ test "parse cli inputs raw lines keep empty records" {
 ///|
 test "parse cli inputs raw lines trim crlf" {
   let cfg = {
+    ..CliArgs::default(),
     raw: false,
     raw_zero: false,
     compact: false,
@@ -399,6 +391,7 @@ test "parse cli inputs raw lines trim crlf" {
 ///|
 test "parse cli inputs raw slurp" {
   let cfg = {
+    ..CliArgs::default(),
     raw: false,
     raw_zero: false,
     compact: false,
@@ -418,29 +411,9 @@ test "parse cli inputs raw slurp" {
 }
 
 ///|
-test "parse cli inputs raw direct input slurp" {
-  let cfg = {
-    raw: false,
-    raw_zero: false,
-    compact: false,
-    raw_input: true,
-    no_input: false,
-    exit_status: false,
-    slurp: true,
-    stream: false,
-    stream_errors: false,
-    seq: false,
-    module_search_paths: [],
-    filter: ".",
-    inputs: ["a\nb\n"],
-  }
-  let parsed = parse_cli_inputs(cfg, "ignored\n")
-  @debug.assert_eq(parsed, [@lib.Value::string("a\nb\n")])
-}
-
-///|
 test "parse cli inputs raw no-input takes precedence" {
   let cfg = {
+    ..CliArgs::default(),
     raw: false,
     raw_zero: false,
     compact: false,
@@ -673,6 +646,7 @@ test "run cli --stream feeds events through the shared input cursor" {
 ///|
 test "parse cli inputs seq records and skip invalid records" {
   let cfg = {
+    ..CliArgs::default(),
     raw: false,
     raw_zero: false,
     compact: false,
@@ -768,7 +742,7 @@ test "run cli --seq warns and resyncs after parse errors" {
 ///|
 test "run cli direct input raw string parity case" {
   @debug.assert_eq(format_output(true, false, @lib.Value::string("bar")), "bar")
-  let result = run_cli(["jqx", "-r", ".foo", "{\"foo\":\"bar\"}"], "")
+  let result = run_cli(["jqx", "-r", ".foo"], "{\"foo\":\"bar\"}")
   @debug.assert_eq(result.stdout_lines, ["bar"])
   @debug.assert_eq(result.stderr_lines, [])
   @debug.assert_eq(exit_code_matches(result.exit_code, None), true)
@@ -776,7 +750,7 @@ test "run cli direct input raw string parity case" {
 
 ///|
 test "run cli computes -e exit status" {
-  let result = run_cli(["jqx", "-e", ".", "null"], "")
+  let result = run_cli(["jqx", "-e", "."], "null")
   @debug.assert_eq(result.stdout_lines, ["null"])
   @debug.assert_eq(result.stderr_lines, [])
   @debug.assert_eq(exit_code_matches(result.exit_code, Some(1)), true)
@@ -784,7 +758,7 @@ test "run cli computes -e exit status" {
 
 ///|
 test "run cli formats compile errors" {
-  let result = run_cli(["jqx", ".['x']", "null"], "")
+  let result = run_cli(["jqx", ".['x']"], "null")
   @debug.assert_eq(exit_code_matches(result.exit_code, Some(3)), true)
   @debug.assert_eq(result.stdout_lines, [])
   guard result.stderr_lines.length() == 1 &&
@@ -839,7 +813,7 @@ test "raw-output0 rejects embedded NUL and processes the next input" {
 
 ///|
 test "run cli runtime error parity corpus case" {
-  let result = run_cli(["jqx", ".[] | tonumber", "[1,\"x\"]"], "")
+  let result = run_cli(["jqx", ".[] | tonumber"], "[1,\"x\"]")
   @debug.assert_eq(exit_code_matches(result.exit_code, Some(5)), true)
   guard result.stdout_lines == ["1"] &&
     result.stderr_lines.length() == 1 &&
@@ -897,6 +871,7 @@ test "run cli halt stops before parsing later input" {
 ///|
 test "parse raw lines handles empty and no-trailing-newline" {
   let cfg = {
+    ..CliArgs::default(),
     raw: false,
     raw_zero: false,
     compact: false,
@@ -953,6 +928,7 @@ test "cli reads stdin only for parsed stdin input" {
 ///|
 test "configure module search paths accepts explicit paths" {
   configure_module_search_paths({
+    ..CliArgs::default(),
     raw: false,
     raw_zero: false,
     compact: false,
@@ -980,4 +956,105 @@ test "format error message falls back for malformed locations" {
     format_error_message("Invalid number abc at line 3"),
     "jqx: error: Invalid number abc at line 3",
   )
+}
+
+///|
+test "run cli binds named and positional arguments" {
+  let named = run_cli(
+    [
+      "jqx", "-n", "-c", "--arg", "x", "a", "--argjson", "y", "2", "--arg", "x",
+      "b", "$x, $y, $ARGS",
+    ],
+    "",
+  )
+  @debug.assert_eq(named.stdout_lines, [
+    "\"a\"", "2", "{\"positional\":[],\"named\":{\"x\":\"a\",\"y\":2}}",
+  ])
+  @debug.assert_eq(named.stderr_lines, [])
+  let positional = run_cli(["jqx", "-n", "-c", "--args", "$ARGS", "p", "q"], "")
+  @debug.assert_eq(positional.stdout_lines, [
+    "{\"positional\":[\"p\",\"q\"],\"named\":{}}",
+  ])
+  let json_positional = run_cli(
+    ["jqx", "-n", "-c", "--jsonargs", "$ARGS", "1", "\"a\""],
+    "",
+  )
+  @debug.assert_eq(json_positional.stdout_lines, [
+    "{\"positional\":[1,\"a\"],\"named\":{}}",
+  ])
+  let bad_argjson = run_cli(["jqx", "-n", "--argjson", "x", "{bad}", "$x"], "")
+  @debug.assert_eq(bad_argjson.stdout_lines, [])
+  @debug.assert_eq(bad_argjson.stderr_lines, [
+    "jqx: error: invalid JSON text passed to --argjson",
+    usage_summary_line(),
+  ])
+  @debug.assert_eq(bad_argjson.exit_code, Some(2))
+  let bad_jsonargs = run_cli(["jqx", "-n", "--jsonargs", "$ARGS", "1", "b"], "")
+  @debug.assert_eq(bad_jsonargs.stderr_lines, [
+    "jqx: error: invalid JSON text passed to --jsonargs",
+    usage_summary_line(),
+  ])
+  @debug.assert_eq(bad_jsonargs.exit_code, Some(2))
+}
+
+///|
+test "run cli output formatting options match jq" {
+  let input = "{\"b\":1,\"a\":[1,2]}"
+  let indented = run_cli(["jqx", "--indent", "4", "."], input)
+  @debug.assert_eq(
+    indented.stdout,
+    "{\n    \"b\": 1,\n    \"a\": [\n        1,\n        2\n    ]\n}\n",
+  )
+  let tabbed = run_cli(["jqx", "--tab", "."], input)
+  @debug.assert_eq(
+    tabbed.stdout,
+    "{\n\t\"b\": 1,\n\t\"a\": [\n\t\t1,\n\t\t2\n\t]\n}\n",
+  )
+  let sorted = run_cli(["jqx", "-S", "-c", "."], input)
+  @debug.assert_eq(sorted.stdout_lines, ["{\"a\":[1,2],\"b\":1}"])
+  let ascii = run_cli(["jqx", "-a", "-c", "."], "\"\u{00E9}\u{1F600}\"")
+  @debug.assert_eq(ascii.stdout_lines, ["\"\\u00e9\\ud83d\\ude00\""])
+  let colored = run_cli(["jqx", "-C", "-c", "."], "{\"a\":1}")
+  @debug.assert_eq(colored.stdout_lines, [
+    "\u{001B}[1;39m{\u{001B}[0m\u{001B}[1;34m\"a\"\u{001B}[0m\u{001B}[1;39m:\u{001B}[0m\u{001B}[0;39m1\u{001B}[0m\u{001B}[1;39m}\u{001B}[0m",
+  ])
+  let monochrome = run_cli(["jqx", "-C", "-M", "-c", "."], "{\"a\":1}")
+  @debug.assert_eq(monochrome.stdout_lines, ["{\"a\":1}"])
+  let joined = run_cli(["jqx", "-j", "."], "\"a\"\n\"b\"\n")
+  @debug.assert_eq(joined.stdout, "ab")
+  let raw_zero = run_cli(["jqx", "--raw-output0", "."], "\"a\"\n\"b\"\n")
+  @debug.assert_eq(raw_zero.stdout, "a\u{0000}b\u{0000}")
+  let join_then_zero = run_cli(
+    ["jqx", "-j", "--raw-output0", "."],
+    "\"a\"\n\"b\"\n",
+  )
+  @debug.assert_eq(join_then_zero.stdout, "a\u{0000}b\u{0000}")
+}
+
+///|
+test "run cli prints version, help, and build configuration" {
+  let version = run_cli(["jqx", "-V"], "")
+  @debug.assert_eq(version.stdout_lines, ["jqx-0.4.4"])
+  @debug.assert_eq(version.stderr_lines, [])
+  @debug.assert_eq(version.exit_code, Some(0))
+  let help = run_cli(["jqx", "--help"], "")
+  guard help.stdout_lines.length() > 0 &&
+    help.stdout_lines[0].has_prefix("jqx - commandline JSON processor") else {
+    fail("expected help header")
+  }
+  @debug.assert_eq(help.exit_code, Some(0))
+  let build = run_cli(["jqx", "--build-configuration"], "")
+  @debug.assert_eq(build.stdout_lines, ["--moonbit"])
+  @debug.assert_eq(build.exit_code, Some(0))
+}
+
+///|
+test "run cli rejects --indent=2 like jq" {
+  let result = run_cli(["jqx", "--indent=2", "."], "null")
+  @debug.assert_eq(result.stdout_lines, [])
+  @debug.assert_eq(result.stderr_lines, [
+    "jqx: error: unknown option: --indent=2",
+    usage_summary_line(),
+  ])
+  @debug.assert_eq(result.exit_code, Some(2))
 }

@@ -1,5 +1,6 @@
 ///|
 priv struct CliExecutionResult {
+  stdout_text : String?
   stderr_lines : Array[String]
   halt_message : String?
   exit_code : Int32?
@@ -8,6 +9,57 @@ priv struct CliExecutionResult {
 ///|
 fn usage_summary_line() -> String {
   "Usage: jqx [options] [\"<filter>\"] [FILE...]"
+}
+
+///|
+fn cli_help_text() -> String {
+  "jqx - commandline JSON processor [version " +
+  cli_version() +
+  "]\n\n" +
+  "Usage:\tjqx [options] <jq filter> [file...]\n" +
+  "\tjqx [options] --args <jq filter> [strings...]\n" +
+  "\tjqx [options] --jsonargs <jq filter> [JSON_TEXTS...]\n\n" +
+  "Command options:\n" +
+  "  -n, --null-input          use `null` as the single input value;\n" +
+  "  -R, --raw-input           read each line as string instead of JSON;\n" +
+  "  -s, --slurp               read all inputs into an array and use it as\n" +
+  "                            the single input value;\n" +
+  "  -c, --compact-output      compact instead of pretty-printed output;\n" +
+  "  -r, --raw-output          output strings without escapes and quotes;\n" +
+  "      --raw-output0         implies -r and output NUL after each output;\n" +
+  "  -j, --join-output         implies -r and output without newline after\n" +
+  "                            each output;\n" +
+  "  -a, --ascii-output        output strings by only ASCII characters\n" +
+  "                            using escape sequences;\n" +
+  "  -S, --sort-keys           sort keys of each object on output;\n" +
+  "  -C, --color-output        colorize JSON output;\n" +
+  "  -M, --monochrome-output   disable colored output;\n" +
+  "      --tab                 use tabs for indentation;\n" +
+  "      --indent n            use n spaces for indentation (max 7 spaces);\n" +
+  "      --unbuffered          flush output stream after each output;\n" +
+  "      --stream              parse the input value in streaming fashion;\n" +
+  "      --stream-errors       implies --stream and report parse error as\n" +
+  "                            an array;\n" +
+  "      --seq                 parse input/output as application/json-seq;\n" +
+  "  -f, --from-file           load the filter from a file;\n" +
+  "  -L, --library-path dir    search modules from the directory;\n" +
+  "      --arg name value      set $name to the string value;\n" +
+  "      --argjson name value  set $name to the JSON value;\n" +
+  "      --slurpfile name file set $name to an array of JSON values read\n" +
+  "                            from the file;\n" +
+  "      --rawfile name file   set $name to string contents of file;\n" +
+  "      --args                consume remaining arguments as positional\n" +
+  "                            string values;\n" +
+  "      --jsonargs            consume remaining arguments as positional\n" +
+  "                            JSON values;\n" +
+  "  -e, --exit-status         set exit status code based on the output;\n" +
+  "  -b, --binary              open input/output streams in binary mode;\n" +
+  "  -V, --version             show the version;\n" +
+  "      --build-configuration show jqx's build configuration;\n" +
+  "  -h, --help                show the help;\n" +
+  "  --                        terminates argument processing;\n\n" +
+  "Named arguments are also available as $ARGS.named[], while\n" +
+  "positional arguments are available as $ARGS.positional[].\n"
 }
 
 ///|
@@ -151,7 +203,11 @@ fn cli_has_stdin_operand(inputs : Array[String]) -> Bool {
 fn cli_needs_stdin(args : Array[String]) -> Bool {
   match parse_cli_args(args) {
     Ok(cfg) => {
-      let reads_input = filter_text_reads_input(cfg.filter)
+      let filter_text = match resolve_cli_filter(cfg) {
+        Ok(text) => text
+        Err(_) => return false
+      }
+      let reads_input = filter_text_reads_input(filter_text)
       if cfg.no_input {
         if cfg.inputs.length() == 0 {
           reads_input
@@ -167,6 +223,14 @@ fn cli_needs_stdin(args : Array[String]) -> Bool {
       }
     }
     Err(_) => false
+  }
+}
+
+///|
+fn cli_prepare_io(args : Array[String]) -> Unit {
+  match parse_cli_args(args) {
+    Ok(cfg) => if cfg.binary { cli_set_binary_mode() }
+    Err(_) => ()
   }
 }
 
@@ -189,19 +253,96 @@ fn execute_cli(
   let parsed = parse_cli_args(args)
   guard parsed is Ok(cfg) else {
     return {
+      stdout_text: None,
       stderr_lines: ["jqx: error: " + parsed.unwrap_err(), usage_summary_line()],
       halt_message: None,
       exit_code: Some(2),
     }
   }
+  if cfg.show_help {
+    return {
+      stdout_text: Some(cli_help_text()),
+      stderr_lines: [],
+      halt_message: None,
+      exit_code: Some(0),
+    }
+  }
+  if cfg.show_version {
+    return {
+      stdout_text: Some("jqx-" + cli_version() + "\n"),
+      stderr_lines: [],
+      halt_message: None,
+      exit_code: Some(0),
+    }
+  }
+  if cfg.build_configuration {
+    return {
+      stdout_text: Some("--moonbit\n"),
+      stderr_lines: [],
+      halt_message: None,
+      exit_code: Some(0),
+    }
+  }
+  let filter_text = match resolve_cli_filter(cfg) {
+    Ok(text) => text
+    Err(message) =>
+      return {
+        stdout_text: None,
+        stderr_lines: [format_error_message(message)],
+        halt_message: None,
+        exit_code: Some(2),
+      }
+  }
+  let named = match resolve_cli_named_args(cfg.named_args) {
+    Ok(values) => values
+    Err(UsageError(message)) =>
+      return {
+        stdout_text: None,
+        stderr_lines: ["jqx: error: " + message, usage_summary_line()],
+        halt_message: None,
+        exit_code: Some(2),
+      }
+    Err(PlainError(message)) =>
+      return {
+        stdout_text: None,
+        stderr_lines: ["jqx: error: " + message],
+        halt_message: None,
+        exit_code: Some(2),
+      }
+  }
+  let positional = match resolve_cli_positional_args(cfg.positional_args) {
+    Ok(values) => values
+    Err(UsageError(message)) =>
+      return {
+        stdout_text: None,
+        stderr_lines: ["jqx: error: " + message, usage_summary_line()],
+        halt_message: None,
+        exit_code: Some(2),
+      }
+    Err(PlainError(message)) =>
+      return {
+        stdout_text: None,
+        stderr_lines: ["jqx: error: " + message],
+        halt_message: None,
+        exit_code: Some(2),
+      }
+  }
+  let host = cli_runtime_host(named, positional)
+  let initial_var_names = []
+  for kv in named {
+    initial_var_names.push(kv.0)
+  }
   configure_module_search_paths(cfg)
-  let compiled_result = try @lib.compile(cfg.filter) catch {
+  let compiled_result = try
+    @lib.compile_with_initial_vars(filter_text, initial_var_names)
+  catch {
     err => Err(err.to_string())
   } noraise {
     compiled => Ok(compiled)
   }
   guard compiled_result is Ok(compiled) else {
     return {
+      stdout_text: None,
       stderr_lines: render_error_lines(compiled_result.unwrap_err()),
       halt_message: None,
       exit_code: Some(3),
@@ -264,7 +405,13 @@ fn execute_cli(
       }
     }
     let (values, failure) = try
-      @lib.execute_with_input(compiled, input, next_input, input_origin~)
+      @lib.execute_with_input_host(
+        compiled,
+        input,
+        next_input,
+        host,
+        input_origin~,
+      )
     catch {
       err => (@lib.eval_error_outputs(err), Some(err))
     } noraise {
@@ -357,7 +504,7 @@ fn execute_cli(
   }
   match halted[0] {
     Some((code, halt_message)) =>
-      { stderr_lines, halt_message, exit_code: Some(code), }
+      { stdout_text: None, stderr_lines, halt_message, exit_code: Some(code), }
     None => {
       let exit_code = match input_exit_code[0] {
         Some(code) => Some(code)
@@ -370,7 +517,7 @@ fn execute_cli(
             None
           }
       }
-      { stderr_lines, halt_message: None, exit_code, }
+      { stdout_text: None, stderr_lines, halt_message: None, exit_code, }
     }
   }
 }

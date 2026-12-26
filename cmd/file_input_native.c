@@ -6,6 +6,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+
 static char *jqx_cli_copy_path(moonbit_bytes_t path, int32_t path_len) {
   if (path == NULL || path_len < 0) {
     return NULL;
@@ -20,23 +25,6 @@ static char *jqx_cli_copy_path(moonbit_bytes_t path, int32_t path_len) {
   }
   out[n] = '\0';
   return out;
-}
-
-MOONBIT_FFI_EXPORT int32_t jqx_cli_path_exists_ffi(
-  moonbit_bytes_t path,
-  int32_t path_len
-) {
-  char *c_path = jqx_cli_copy_path(path, path_len);
-  if (c_path == NULL) {
-    return 0;
-  }
-  FILE *fp = fopen(c_path, "rb");
-  free(c_path);
-  if (fp == NULL) {
-    return 0;
-  }
-  fclose(fp);
-  return 1;
 }
 
 MOONBIT_FFI_EXPORT int32_t jqx_cli_file_size_ffi(
@@ -97,4 +85,16 @@ MOONBIT_FFI_EXPORT int32_t jqx_cli_file_read_ffi(
     return -1;
   }
   return (int32_t)got;
+}
+
+MOONBIT_FFI_EXPORT int32_t jqx_cli_set_binary_mode_ffi(void) {
+#ifdef _WIN32
+  _setmode(_fileno(stdin), _O_BINARY);
+  _setmode(_fileno(stdout), _O_BINARY);
+#endif
+  return 0;
+}
+
+MOONBIT_FFI_EXPORT int32_t jqx_cli_flush_stdout_ffi(void) {
+  return fflush(stdout) == 0 ? 0 : -1;
 }

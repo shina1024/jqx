@@ -232,3 +232,86 @@ test "parse args defaults to identity after options" {
   @debug.assert_eq(cfg.raw, true)
   @debug.assert_eq(cfg.compact, true)
 }
+
+///|
+test "parse args supports combined short flags and long aliases" {
+  guard parse_cli_args([
+      "jqx", "-nRsc", "--raw-output", "--ascii-output", "--sort-keys", "--color-output",
+      "--monochrome-output", "--tab", "--unbuffered", "--binary", "--null-input",
+    ])
+    is Ok(cfg) else {
+    fail("expected Ok")
+  }
+  @debug.assert_eq(cfg.no_input, true)
+  @debug.assert_eq(cfg.raw_input, true)
+  @debug.assert_eq(cfg.slurp, true)
+  @debug.assert_eq(cfg.compact, true)
+  @debug.assert_eq(cfg.raw, true)
+  @debug.assert_eq(cfg.ascii_output, true)
+  @debug.assert_eq(cfg.sort_keys, true)
+  @debug.assert_eq(cfg.color_output, true)
+  @debug.assert_eq(cfg.monochrome_output, true)
+  @debug.assert_eq(cfg.indent, -1)
+  @debug.assert_eq(cfg.unbuffered, true)
+  @debug.assert_eq(cfg.binary, true)
+}
+
+///|
+test "parse args --indent validates the jq range" {
+  guard parse_cli_args(["jqx", "--indent", "0", "."]) is Ok(cfg) else {
+    fail("expected Ok")
+  }
+  @debug.assert_eq(cfg.indent, 0)
+  guard parse_cli_args(["jqx", "--indent", "-1", "."]) is Ok(cfg) else {
+    fail("expected Ok")
+  }
+  @debug.assert_eq(cfg.indent, -1)
+  guard parse_cli_args(["jqx", "--indent", "7", "."]) is Ok(cfg) else {
+    fail("expected Ok")
+  }
+  @debug.assert_eq(cfg.indent, 7)
+  guard parse_cli_args(["jqx", "--indent", "8", "."]) is Err(_) else {
+    fail("expected Err for indent 8")
+  }
+  guard parse_cli_args(["jqx", "--indent=2", "."]) is Err(_) else {
+    fail("expected Err for --indent=2")
+  }
+}
+
+///|
+test "parse args collects named and positional arguments" {
+  guard parse_cli_args([
+      "jqx", "-n", "--arg", "a", "x", "--argjson", "b", "1", "--args", "$ARGS", "p",
+      "--jsonargs", "2", "q",
+    ])
+    is Ok(cfg) else {
+    fail("expected Ok")
+  }
+  @debug.assert_eq(cfg.filter, "$ARGS")
+  @debug.assert_eq(cfg.named_args.length(), 2)
+  @debug.assert_eq(cfg.positional_args.length(), 3)
+  match cfg.positional_args[0] {
+    PositionalString(value) => @debug.assert_eq(value, "p")
+    _ => fail("expected positional string")
+  }
+  match cfg.positional_args[1] {
+    PositionalJson(value) => @debug.assert_eq(value, "2")
+    _ => fail("expected positional JSON")
+  }
+  match cfg.positional_args[2] {
+    PositionalJson(value) => @debug.assert_eq(value, "q")
+    _ => fail("expected positional JSON")
+  }
+}
+
+///|
+test "parse args -f keeps the first filter file and treats operands as files" {
+  guard parse_cli_args([
+      "jqx", ".", "-f", "first.jq", "--from-file", "second.jq", "data.json",
+    ])
+    is Ok(cfg) else {
+    fail("expected Ok")
+  }
+  @debug.assert_eq(cfg.filter_file, Some("first.jq"))
+  @debug.assert_eq(cfg_inputs_match(cfg, [".", "data.json"]), true)
+}

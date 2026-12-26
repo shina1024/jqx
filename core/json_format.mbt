@@ -36,10 +36,31 @@ fn format_finite_number_without_repr(n : Double) -> String {
 }
 
 ///|
+pub struct JsonFormatOptions {
+  pretty : Bool
+  indent : Int32 // -1 = tab, 0..7 = spaces per level
+  sort_keys : Bool
+  ascii_only : Bool
+  color : Bool
+}
+
+///|
+pub fn JsonFormatOptions::new(
+  pretty~ : Bool = true,
+  indent~ : Int32 = 2,
+  sort_keys~ : Bool = false,
+  ascii_only~ : Bool = false,
+  color~ : Bool = false,
+) -> JsonFormatOptions {
+  { pretty, indent, sort_keys, ascii_only, color, }
+}
+
+///|
 priv enum JsonFormatFrame {
   WriteJsonValue(Value, Int32)
   WriteJsonText(String)
-  WriteEscapedString(String)
+  WritePunct(String)
+  WriteStringToken(String, String)
   WriteIndent(Int32)
 }
 
@@ -49,23 +70,56 @@ pub fn Value::write_json_chunks(
   pretty : Bool,
   write : (String) -> Unit,
 ) -> Unit {
+  self.write_json_chunks_with_options(JsonFormatOptions::new(pretty~), write)
+}
+
+///|
+pub fn Value::write_json_chunks_with_options(
+  self : Value,
+  options : JsonFormatOptions,
+  write : (String) -> Unit,
+) -> Unit {
   // jq 1.8.2 uses MAX_PRINT_DEPTH=10000 in src/jv_print.c and emits
   // "<skipped: too deep>" once printing recurses past that depth.
   let max_depth = MAX_PRINT_DEPTH
-  fn write_indent(depth : Int32) {
-    write("\n")
-    let spaces = "                                                                "
-    let mut remaining = depth * 2
-    while remaining >= spaces.length() {
-      write(spaces)
-      remaining -= spaces.length()
-    }
-    if remaining > 0 {
-      write(spaces.exact_view(end=remaining).to_owned())
+  let pretty = options.pretty
+  let color = options.color
+  fn write_colored(text : String, code : String) {
+    if color {
+      write("\u{001B}[")
+      write(code)
+      write("m")
+      write(text)
+      write("\u{001B}[0m")
+    } else {
+      write(text)
     }
   }
 
-  fn write_escaped(s : String) {
+  fn write_punct(text : String) {
+    write_colored(text, "1;39")
+  }
+
+  fn write_indent(depth : Int32) {
+    write("\n")
+    if options.indent < 0 {
+      for _ in 0..<depth {
+        write("\t")
+      }
+    } else if options.indent > 0 {
+      let spaces = "                                                                "
+      let mut remaining = depth * options.indent
+      while remaining >= spaces.length() {
+        write(spaces)
+        remaining -= spaces.length()
+      }
+      if remaining > 0 {
+        write(spaces.exact_view(end=remaining).to_owned())
+      }
+    }
+  }
+
+  fn escape_string(s : String) -> String {
     let buf = StringBuilder()
     buf.write_char('"')
     for ch in s {
@@ -78,13 +132,9 @@ pub fn Value::write_json_chunks(
         '\r' => buf.write_string("\\r")
         '\t' => buf.write_string("\\t")
         _ =>
-          if ch.to_int() < 32 || ch.to_int() == 0x7F {
-            let code = ch.to_int()
-            buf.write_string("\\u")
-            let d3 = (code >> 12) & 0xF
-            let d2 = (code >> 8) & 0xF
-            let d1 = (code >> 4) & 0xF
-            let d0 = code & 0xF
+          if ch.to_int() < 32 ||
+            ch.to_int() == 0x7F ||
+            (options.ascii_only && ch.to_int() > 0x7F) {
             fn hex(d : Int32) -> Char {
               if d < 10 {
                 (d + '0'.to_int()).unsafe_to_char()
@@ -92,25 +142,36 @@ pub fn Value::write_json_chunks(
                 (d - 10 + 'a'.to_int()).unsafe_to_char()
               }
             }
-
-            buf.write_char(hex(d3))
-            buf.write_char(hex(d2))
-            buf.write_char(hex(d1))
-            buf.write_char(hex(d0))
+            fn write_u16(out : StringBuilder, code : Int32) {
+              out.write_string("\\u")
+              out.write_char(hex((code >> 12) & 0xF))
+              out.write_char(hex((code >> 8) & 0xF))
+              out.write_char(hex((code >> 4) & 0xF))
+              out.write_char(hex(code & 0xF))
+            }
+            let code = ch.to_int()
+            if code > 0xFFFF {
+              let value = code - 0x10000
+              write_u16(buf, 0xD800 + (value >> 10))
+              write_u16(buf, 0xDC00 + (value & 0x3FF))
+            } else {
+              write_u16(buf, code)
+            }
           } else {
             buf.write_char(ch)
           }
       }
     }
     buf.write_char('"')
-    write(buf.to_string())
+    buf.to_string()
   }
 
   let pending = [WriteJsonValue(self, 0)]
   while pending.length() > 0 {
     match pending.pop().unwrap() {
       WriteJsonText(text) => write(text)
-      WriteEscapedString(text) => write_escaped(text)
+      WritePunct(text) => write_punct(text)
+      WriteStringToken(text, code) => write_colored(escape_string(text), code)
       WriteIndent(depth) => write_indent(depth)
       WriteJsonValue(j, depth) => {
         if depth > max_depth {
@@ -118,35 +179,35 @@ pub fn Value::write_json_chunks(
           continue
         }
         match j {
-          JNull => write("null")
-          JTrue => write("true")
-          JFalse => write("false")
+          JNull => write_colored("null", "0;90")
+          JTrue => write_colored("true", "0;39")
+          JFalse => write_colored("false", "0;39")
           Number(n, repr) =>
             match repr {
               Some(s) =>
                 match decimal_canonical_repr(s) {
-                  Some(canonical) => write(canonical)
-                  None => write(s)
+                  Some(canonical) => write_colored(canonical, "0;39")
+                  None => write_colored(s, "0;39")
                 }
               None =>
                 if n != n {
-                  write("null")
+                  write_colored("null", "0;90")
                 } else if n == @double.infinity {
-                  write("1.7976931348623157e+308")
+                  write_colored("1.7976931348623157e+308", "0;39")
                 } else if n == @double.neg_infinity {
-                  write("-1.7976931348623157e+308")
+                  write_colored("-1.7976931348623157e+308", "0;39")
                 } else {
-                  write(format_finite_number_without_repr(n))
+                  write_colored(format_finite_number_without_repr(n), "0;39")
                 }
             }
-          String(s) => write_escaped(s)
+          String(s) => write_colored(escape_string(s), "0;32")
           Array(values) => {
-            write("[")
+            write_punct("[")
             if values.length() == 0 {
-              write("]")
+              write_punct("]")
               continue
             }
-            pending.push(WriteJsonText("]"))
+            pending.push(WritePunct("]"))
             if pretty {
               pending.push(WriteIndent(depth))
             }
@@ -157,19 +218,30 @@ pub fn Value::write_json_chunks(
                 pending.push(WriteIndent(depth + 1))
               }
               if i > 0 {
-                pending.push(WriteJsonText(","))
+                pending.push(WritePunct(","))
               }
               i -= 1
             }
           }
           Object(object) => {
-            write("{")
-            let entries = object_entries_sorted(object)
+            write_punct("{")
+            let entries = if options.sort_keys {
+              let sorted = []
+              for key in object_keys_lex_sorted(object) {
+                match object.get(key) {
+                  Some(value) => sorted.push((key, value))
+                  None => ()
+                }
+              }
+              sorted
+            } else {
+              object_entries_sorted(object)
+            }
             if entries.length() == 0 {
-              write("}")
+              write_punct("}")
               continue
             }
-            pending.push(WriteJsonText("}"))
+            pending.push(WritePunct("}"))
             if pretty {
               pending.push(WriteIndent(depth))
             }
@@ -180,13 +252,13 @@ pub fn Value::write_json_chunks(
               if pretty {
                 pending.push(WriteJsonText(" "))
               }
-              pending.push(WriteJsonText(":"))
-              pending.push(WriteEscapedString(entry.0))
+              pending.push(WritePunct(":"))
+              pending.push(WriteStringToken(entry.0, "1;34"))
               if pretty {
                 pending.push(WriteIndent(depth + 1))
               }
               if i > 0 {
-                pending.push(WriteJsonText(","))
+                pending.push(WritePunct(","))
               }
               i -= 1
             }
@@ -201,6 +273,18 @@ pub fn Value::write_json_chunks(
 fn Value::to_json_string_with_layout(self : Value, pretty : Bool) -> String {
   let buf = StringBuilder()
   self.write_json_chunks(pretty, fn(chunk) { buf.write_string(chunk) })
+  buf.to_string()
+}
+
+///|
+pub fn Value::to_json_string_with_options(
+  self : Value,
+  options : JsonFormatOptions,
+) -> String {
+  let buf = StringBuilder()
+  self.write_json_chunks_with_options(options, fn(chunk) {
+    buf.write_string(chunk)
+  })
   buf.to_string()
 }
 
