@@ -81,10 +81,28 @@ test "runtime host supplies clock and local datetime" {
 }
 
 ///|
-test "runtime host limits call depth" {
+test "runtime host limits non-tail call depth" {
   let host = RuntimeHost::default().with_limits(
     max_call_depth=1,
     max_value_depth=10000,
+  )
+  guard (try
+    execute_with_host(compile("def f: 1 + f; f"), Value::null(), host)
+  catch {
+    err => err.to_string() == "Function call depth exceeded"
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected configured call depth error")
+  }
+}
+
+///|
+test "runtime host limits tail call steps" {
+  let host = RuntimeHost::default().with_limits(
+    max_call_depth=64,
+    max_value_depth=10000,
+    max_tail_call_steps=100,
   )
   guard (try
     execute_with_host(compile("def f: f; f"), Value::null(), host)
@@ -93,7 +111,7 @@ test "runtime host limits call depth" {
   } noraise {
     _ => false
   }) else {
-    fail("expected configured call depth error")
+    fail("expected configured tail call step error")
   }
 }
 

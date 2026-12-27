@@ -9,6 +9,8 @@ import {
 // Values
 pub const DEFAULT_MAX_CALL_DEPTH : Int32 = 64
 
+pub const DEFAULT_MAX_TAIL_CALL_STEPS : Int32 = 1000000
+
 pub const JSON_BUFFER_COMPACT_THRESHOLD : Int32 = 32768
 
 pub const MAX_ARRAY_EXPAND_INDEX : Int32 = 134217727
@@ -358,6 +360,7 @@ pub struct RuntimeHost {
   now_millis : () -> UInt64
   local_datetime : ((Double) -> LocalDateTime?)?
   max_call_depth : Int32
+  max_tail_call_steps : Int32
   max_value_depth : Int32
   jq_origin : String
   prog_origin : String
@@ -369,7 +372,7 @@ pub fn RuntimeHost::with_env(Self, Map[String, String]) -> Self
 pub fn RuntimeHost::with_initial_var(Self, String, Value) -> Self
 pub fn RuntimeHost::with_initial_vars(Self, Map[String, Value]) -> Self
 pub fn RuntimeHost::with_jq_origin(Self, String) -> Self
-pub fn RuntimeHost::with_limits(Self, max_call_depth~ : Int32, max_value_depth~ : Int32) -> Self
+pub fn RuntimeHost::with_limits(Self, max_call_depth~ : Int32, max_value_depth~ : Int32, max_tail_call_steps? : Int32) -> Self
 pub fn RuntimeHost::with_local_datetime(Self, (Double) -> LocalDateTime?) -> Self
 pub fn RuntimeHost::with_now_millis(Self, () -> UInt64) -> Self
 pub fn RuntimeHost::with_prog_origin(Self, String) -> Self

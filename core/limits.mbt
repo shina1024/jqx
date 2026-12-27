@@ -7,6 +7,11 @@
 pub const DEFAULT_MAX_CALL_DEPTH : Int32 = 64
 
 ///|
+/// Safety budget for trampolined tail calls. Tail calls do not consume the
+/// recursive call-depth budget, so they get a separate cap.
+pub const DEFAULT_MAX_TAIL_CALL_STEPS : Int32 = 1000000
+
+///|
 pub const MAX_PARSE_DEPTH : Int32 = 10000
 
 ///|

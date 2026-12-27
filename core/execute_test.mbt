@@ -1219,8 +1219,14 @@ test "execute walk handles deeply nested values" {
 }
 
 ///|
-test "execute user-defined recursion returns a depth error" {
-  guard (try execute(compile("def f: f; f"), Value::null()) catch {
+test "execute user-defined non-tail recursion returns a depth error" {
+  let host = RuntimeHost::default().with_limits(
+    max_call_depth=8,
+    max_value_depth=10000,
+  )
+  guard (try
+    execute_with_host(compile("def f: 1 + f; f"), Value::null(), host)
+  catch {
     err => err.to_string() == "Function call depth exceeded"
   } noraise {
     _ => false

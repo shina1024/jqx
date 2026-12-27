@@ -38,6 +38,7 @@ pub struct RuntimeHost {
   now_millis : () -> UInt64
   local_datetime : ((Double) -> LocalDateTime?)?
   max_call_depth : Int32
+  max_tail_call_steps : Int32
   max_value_depth : Int32
   jq_origin : String
   prog_origin : String
@@ -71,6 +72,7 @@ pub fn RuntimeHost::default() -> RuntimeHost {
     now_millis: fn() { @env.now() },
     local_datetime: None,
     max_call_depth: DEFAULT_MAX_CALL_DEPTH,
+    max_tail_call_steps: DEFAULT_MAX_TAIL_CALL_STEPS,
     max_value_depth: MAX_VALUE_DEPTH,
     jq_origin: ".",
     prog_origin: ".",
@@ -90,6 +92,7 @@ pub fn RuntimeHost::with_env(
     now_millis: self.now_millis,
     local_datetime: self.local_datetime,
     max_call_depth: self.max_call_depth,
+    max_tail_call_steps: self.max_tail_call_steps,
     max_value_depth: self.max_value_depth,
     jq_origin: self.jq_origin,
     prog_origin: self.prog_origin,
@@ -109,6 +112,7 @@ pub fn RuntimeHost::with_initial_vars(
     now_millis: self.now_millis,
     local_datetime: self.local_datetime,
     max_call_depth: self.max_call_depth,
+    max_tail_call_steps: self.max_tail_call_steps,
     max_value_depth: self.max_value_depth,
     jq_origin: self.jq_origin,
     prog_origin: self.prog_origin,
@@ -139,6 +143,7 @@ pub fn RuntimeHost::with_now_millis(
     now_millis,
     local_datetime: self.local_datetime,
     max_call_depth: self.max_call_depth,
+    max_tail_call_steps: self.max_tail_call_steps,
     max_value_depth: self.max_value_depth,
     jq_origin: self.jq_origin,
     prog_origin: self.prog_origin,
@@ -158,6 +163,7 @@ pub fn RuntimeHost::with_local_datetime(
     now_millis: self.now_millis,
     local_datetime: Some(local_datetime),
     max_call_depth: self.max_call_depth,
+    max_tail_call_steps: self.max_tail_call_steps,
     max_value_depth: self.max_value_depth,
     jq_origin: self.jq_origin,
     prog_origin: self.prog_origin,
@@ -171,6 +177,7 @@ pub fn RuntimeHost::with_limits(
   self : RuntimeHost,
   max_call_depth~ : Int32,
   max_value_depth~ : Int32,
+  max_tail_call_steps~ : Int32 = DEFAULT_MAX_TAIL_CALL_STEPS,
 ) -> RuntimeHost {
   {
     env: clone_string_env(self.env),
@@ -178,6 +185,7 @@ pub fn RuntimeHost::with_limits(
     now_millis: self.now_millis,
     local_datetime: self.local_datetime,
     max_call_depth,
+    max_tail_call_steps,
     max_value_depth,
     jq_origin: self.jq_origin,
     prog_origin: self.prog_origin,
@@ -197,6 +205,7 @@ pub fn RuntimeHost::with_jq_origin(
     now_millis: self.now_millis,
     local_datetime: self.local_datetime,
     max_call_depth: self.max_call_depth,
+    max_tail_call_steps: self.max_tail_call_steps,
     max_value_depth: self.max_value_depth,
     jq_origin,
     prog_origin: self.prog_origin,
@@ -216,6 +225,7 @@ pub fn RuntimeHost::with_prog_origin(
     now_millis: self.now_millis,
     local_datetime: self.local_datetime,
     max_call_depth: self.max_call_depth,
+    max_tail_call_steps: self.max_tail_call_steps,
     max_value_depth: self.max_value_depth,
     jq_origin: self.jq_origin,
     prog_origin,
@@ -235,6 +245,7 @@ pub fn RuntimeHost::with_search_list(
     now_millis: self.now_millis,
     local_datetime: self.local_datetime,
     max_call_depth: self.max_call_depth,
+    max_tail_call_steps: self.max_tail_call_steps,
     max_value_depth: self.max_value_depth,
     jq_origin: self.jq_origin,
     prog_origin: self.prog_origin,
@@ -254,6 +265,7 @@ pub fn RuntimeHost::with_stderr(
     now_millis: self.now_millis,
     local_datetime: self.local_datetime,
     max_call_depth: self.max_call_depth,
+    max_tail_call_steps: self.max_tail_call_steps,
     max_value_depth: self.max_value_depth,
     jq_origin: self.jq_origin,
     prog_origin: self.prog_origin,

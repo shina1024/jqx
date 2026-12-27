@@ -352,3 +352,107 @@ test "binary operator errors preserve earlier outputs" {
   guard message is Some(text) else { fail("expected error message") }
   @debug.assert_eq(text.contains("cannot be added"), true)
 }
+
+///|
+test "tail calls trampoline without consuming call depth" {
+  let null_json = Value::null()
+  @debug.assert_eq(
+    must_execute(
+      compile("def f: if . == 0 then 0 else . - 1 | f end; 10000 | f"),
+      null_json,
+    ),
+    [Value::number(0.0)],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile("def f($n): if $n == 0 then 0 else f($n - 1) end; f(10000)"),
+      null_json,
+    ),
+    [Value::number(0.0)],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile(
+        "def apply(g): g; def f($n): if $n == 0 then 0 else apply(f($n - 1)) end; f(10000)",
+      ),
+      null_json,
+    ),
+    [Value::number(0.0)],
+  )
+}
+
+///|
+test "tail calls propagate through generators, try, and label" {
+  let null_json = Value::null()
+  @debug.assert_eq(
+    must_execute(
+      compile("def f: if . == 0 then 0 else . - 1 | f end; (10000 | f, 1)"),
+      null_json,
+    ),
+    [Value::number(0.0), Value::number(1.0)],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile(
+        "def f: if . == 0 then 0 else . - 1 | f end; try (10000 | f) catch .",
+      ),
+      null_json,
+    ),
+    [Value::number(0.0)],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile(
+        "def f: if . == 0 then 0 else . - 1 | f end; label $out | (10000 | f)",
+      ),
+      null_json,
+    ),
+    [Value::number(0.0)],
+  )
+}
+
+///|
+test "tail calls stay conservative through multi-output generators" {
+  let null_json = Value::null()
+  @debug.assert_eq(
+    must_execute(compile("def g: . + 1; def f: (1,2) | g; f"), null_json),
+    [Value::number(2.0), Value::number(3.0)],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile("def g: . + 1; def f: if (true,false) then g else g end; f"),
+      null_json,
+    ),
+    [Value::number(1.0), Value::number(1.0)],
+  )
+}
+
+///|
+test "tail call step budget allows exactly the configured steps" {
+  let host = RuntimeHost::default().with_limits(
+    max_call_depth=64,
+    max_value_depth=10000,
+    max_tail_call_steps=100,
+  )
+  @debug.assert_eq(
+    execute_with_host(
+      compile("def f: if . == 0 then 0 else . - 1 | f end; 100 | f"),
+      Value::null(),
+      host,
+    ),
+    [Value::number(0.0)],
+  )
+  guard (try
+    execute_with_host(
+      compile("def f: if . == 0 then 0 else . - 1 | f end; 101 | f"),
+      Value::null(),
+      host,
+    )
+  catch {
+    err => err.to_string() == "Function call depth exceeded"
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected tail call step budget error")
+  }
+}

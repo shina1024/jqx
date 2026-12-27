@@ -26,6 +26,60 @@ fn flatten_pipe(filter : Filter) -> Array[Filter] {
 }
 
 ///|
+/// Whether `filter` produces at most one output for each input. Tail calls are
+/// only trampolined when the call site itself is reached at most once, so an
+/// enclosing generator can never be abandoned by the loop.
+fn filter_is_single(filter : Filter) -> Bool {
+  match filter {
+    Identity
+    | Field(_)
+    | FieldOpt(_)
+    | Index(_)
+    | IndexOpt(_)
+    | Slice(_, _)
+    | SliceOpt(_, _)
+    | Literal(_)
+    | Var(_)
+    | Array(_)
+    | Empty => true
+    Object(items) => {
+      for kv in items {
+        if !filter_is_single(kv.1) {
+          return false
+        }
+      }
+      true
+    }
+    Recurse | Iter | IterOpt | Break(_) | Comma(_, _) | Reduce(_, _, _, _) =>
+      false
+    Foreach(_, _, _, _, _) | TryCatch(_, _) => false
+    Pipe(left, right) => filter_is_single(left) && filter_is_single(right)
+    Scope(_, body) => filter_is_single(body)
+    As(value, _, body) => filter_is_single(value) && filter_is_single(body)
+    IfElse(cond, then_branch, else_branch) =>
+      filter_is_single(cond) &&
+      filter_is_single(then_branch) &&
+      filter_is_single(else_branch)
+    Fallback(left, right) => filter_is_single(left) && filter_is_single(right)
+    Not(inner) | Try(inner) | Label(_, inner) => filter_is_single(inner)
+    And(left, right)
+    | Or(left, right)
+    | Eq(left, right)
+    | Neq(left, right)
+    | Lt(left, right)
+    | Lte(left, right)
+    | Gt(left, right)
+    | Gte(left, right)
+    | Add(left, right)
+    | Sub(left, right)
+    | Mul(left, right)
+    | Div(left, right)
+    | Mod(left, right) => filter_is_single(left) && filter_is_single(right)
+    Builtin(_) | Call(_, _) => false
+  }
+}
+
+///|
 fn eval_emit_all(
   values : Array[Value],
   next : (Value) -> Bool raise EvalError,
@@ -92,6 +146,8 @@ fn eval_filter(
   input : Value,
   env : Map[String, Value],
   emit : (Value) -> Bool raise EvalError,
+  tail~ : Bool = false,
+  once~ : Bool = true,
 ) -> Bool raise EvalError {
   match filter {
     Pipe(_, _) => {
@@ -99,9 +155,9 @@ fn eval_filter(
       if stages.length() == 0 {
         return emit(input)
       }
-      eval_stages(runtime, stages, 0, input, env, emit)
+      eval_stages(runtime, stages, 0, input, env, emit, tail~, once~)
     }
-    _ => eval_stages(runtime, [filter], 0, input, env, emit)
+    _ => eval_stages(runtime, [filter], 0, input, env, emit, tail~, once~)
   }
 }
 
@@ -113,13 +169,26 @@ fn eval_stages(
   input : Value,
   env : Map[String, Value],
   emit : (Value) -> Bool raise EvalError,
+  tail~ : Bool = false,
+  once~ : Bool = true,
 ) -> Bool raise EvalError {
   if at >= stages.length() {
     return emit(input)
   }
   let stage = stages[at]
+  let stage_tail = tail && at + 1 == stages.length()
+  let next_once = if tail { once && filter_is_single(stage) } else { false }
   fn next(value : Value) -> Bool raise EvalError {
-    eval_stages(runtime, stages, at + 1, value, env, emit)
+    eval_stages(
+      runtime,
+      stages,
+      at + 1,
+      value,
+      env,
+      emit,
+      tail~,
+      once=next_once,
+    )
   }
   match stage {
     Identity => next(input)
@@ -158,13 +227,13 @@ fn eval_stages(
       for i in (at + 1)..<stages.length() {
         combined.push(stages[i])
       }
-      eval_stages(runtime, combined, 0, input, env, emit)
+      eval_stages(runtime, combined, 0, input, env, emit, tail~, once~)
     }
     Comma(left, right) => {
       if eval_filter(runtime, left, input, env, next) {
         return true
       }
-      eval_filter(runtime, right, input, env, next)
+      eval_filter(runtime, right, input, env, next, tail=stage_tail, once~)
     }
     Iter =>
       match input {
@@ -307,7 +376,20 @@ fn eval_stages(
           env[name] = bound
           stopped
         }
-        eval_filter(runtime, body, input, env, next_outer)
+        let body_once = if stage_tail {
+          once && filter_is_single(value)
+        } else {
+          false
+        }
+        eval_filter(
+          runtime,
+          body,
+          input,
+          env,
+          next_outer,
+          tail=stage_tail,
+          once=body_once,
+        )
       })
     Label(name, body) => {
       let downstream_error : Array[EvalError?] = [None]
@@ -315,7 +397,15 @@ fn eval_stages(
         emit_downstream_guarded(next, downstream_error, value)
       }
       let stopped = try
-        eval_filter(runtime, body, input, env, emit_guarded)
+        eval_filter(
+          runtime,
+          body,
+          input,
+          env,
+          emit_guarded,
+          tail=stage_tail,
+          once~,
+        )
       catch {
         err =>
           match err {
@@ -348,7 +438,15 @@ fn eval_stages(
         emit_downstream_guarded(next, downstream_error, value)
       }
       let stopped = try
-        eval_filter(runtime, inner, input, env, emit_guarded)
+        eval_filter(
+          runtime,
+          inner,
+          input,
+          env,
+          emit_guarded,
+          tail=stage_tail,
+          once~,
+        )
       catch {
         err =>
           match err {
@@ -381,7 +479,15 @@ fn eval_stages(
         emit_downstream_guarded(next, downstream_error, value)
       }
       let stopped = try
-        eval_filter(runtime, inner, input, env, emit_guarded)
+        eval_filter(
+          runtime,
+          inner,
+          input,
+          env,
+          emit_guarded,
+          tail=stage_tail,
+          once~,
+        )
       catch {
         err =>
           match err {
@@ -405,6 +511,8 @@ fn eval_stages(
                   eval_error_to_catch_input(err),
                   env,
                   emit_guarded,
+                  tail=stage_tail,
+                  once~,
                 )
               }
             }
@@ -472,14 +580,36 @@ fn eval_stages(
       }
       false
     }
-    IfElse(cond, then_branch, else_branch) =>
+    IfElse(cond, then_branch, else_branch) => {
+      let branch_once = if stage_tail {
+        once && filter_is_single(cond)
+      } else {
+        false
+      }
       eval_filter(runtime, cond, input, env, fn(cond_value) raise EvalError {
         if is_truthy(cond_value) {
-          eval_filter(runtime, then_branch, input, env, next)
+          eval_filter(
+            runtime,
+            then_branch,
+            input,
+            env,
+            next,
+            tail=stage_tail,
+            once=branch_once,
+          )
         } else {
-          eval_filter(runtime, else_branch, input, env, next)
+          eval_filter(
+            runtime,
+            else_branch,
+            input,
+            env,
+            next,
+            tail=stage_tail,
+            once=branch_once,
+          )
         }
       })
+    }
     Fallback(left, right) => {
       let seen_truthy = [false]
       let stopped = eval_filter(runtime, left, input, env, fn(
@@ -498,7 +628,7 @@ fn eval_stages(
       if seen_truthy[0] {
         return false
       }
-      eval_filter(runtime, right, input, env, next)
+      eval_filter(runtime, right, input, env, next, tail=stage_tail, once~)
     }
     Not(inner) =>
       eval_filter(runtime, inner, input, env, fn(value) raise EvalError {
@@ -629,16 +759,32 @@ fn eval_stages(
         runtime.current_definitions = scoped_definitions
         stopped
       }
-      eval_filter(runtime, body, input, env, next_outer)
+      eval_filter(runtime, body, input, env, next_outer, tail=stage_tail, once~)
     }
     Builtin(name) =>
       match find_runtime_filter_closure(runtime.current_filter_closures, name) {
         Some(closure) =>
-          eval_runtime_filter_closure(runtime, closure, input, next)
+          eval_runtime_filter_closure(
+            runtime,
+            closure,
+            input,
+            next,
+            tail=stage_tail,
+            once~,
+          )
         None =>
           match find_runtime_definition(runtime.current_definitions, name, 0) {
             Some(def_) =>
-              eval_runtime_def_call(runtime, def_, [], input, env, next)
+              eval_runtime_definition_tail_or_call(
+                runtime,
+                def_,
+                [],
+                input,
+                env,
+                next,
+                stage_tail,
+                once,
+              )
             None =>
               if name == "recurse" {
                 eval_recurse(
@@ -664,7 +810,14 @@ fn eval_stages(
     Call(name, args) =>
       match find_runtime_filter_closure(runtime.current_filter_closures, name) {
         Some(closure) if args.length() == 0 =>
-          eval_runtime_filter_closure(runtime, closure, input, next)
+          eval_runtime_filter_closure(
+            runtime,
+            closure,
+            input,
+            next,
+            tail=stage_tail,
+            once~,
+          )
         _ =>
           match
             find_runtime_definition(
@@ -673,7 +826,9 @@ fn eval_stages(
               args.length(),
             ) {
             Some(def_) =>
-              eval_runtime_def_call(runtime, def_, args, input, env, next)
+              eval_runtime_definition_tail_or_call(
+                runtime, def_, args, input, env, next, stage_tail, once,
+              )
             None =>
               match name {
                 "input" if args.length() == 0 => eval_input(runtime, next)

@@ -235,11 +235,23 @@ priv struct RuntimeFilterClosure {
 }
 
 ///|
+priv struct PendingTailCall {
+  def_ : RuntimeDefinition
+  args : Array[Filter]
+  input : Value
+  env : Map[String, Value]
+  definitions : RuntimeDefinition?
+  closures : RuntimeFilterClosure?
+  owner_depth : Int32
+}
+
+///|
 priv struct RuntimeContext {
   mut current_definitions : RuntimeDefinition?
   mut current_filter_closures : RuntimeFilterClosure?
   mut next_filter_closure_id : Int32
   mut call_depth : Int32
+  mut pending_tail_call : PendingTailCall?
   host : RuntimeHost
   mut input_next : (() -> Value? raise EvalError)?
   mut input_origin : (() -> (Value, Int32))?
@@ -252,6 +264,7 @@ fn RuntimeContext::with_host(host : RuntimeHost) -> RuntimeContext {
     current_filter_closures: None,
     next_filter_closure_id: 0,
     call_depth: 0,
+    pending_tail_call: None,
     host,
     input_next: None,
     input_origin: None,
@@ -490,6 +503,8 @@ fn eval_runtime_filter_closure(
   closure : RuntimeFilterClosure,
   input : Value,
   next : (Value) -> Bool raise EvalError,
+  tail~ : Bool = false,
+  once~ : Bool = true,
 ) -> Bool raise EvalError {
   let previous_definitions = runtime.current_definitions
   let prev_closures = runtime.current_filter_closures
@@ -513,6 +528,8 @@ fn eval_runtime_filter_closure(
     input,
     clone_runtime_env(closure.env),
     next_outer,
+    tail~,
+    once~,
   )
 }
 
@@ -529,58 +546,129 @@ fn eval_runtime_def_call(
     raise TypeError("Function call depth exceeded")
   }
   let previous_call_depth = runtime.call_depth
-  runtime.call_depth = previous_call_depth + 1
-  let closure_args = []
-  let closure_seeds = []
-  for i in 0..<def_.params.length() {
-    let param = def_.params[i]
-    if def_param_is_value(param) {
-      closure_args.push(args[i])
-    } else if filter_param_needs_direct_inline(def_.body, def_param_name(param)) {
-      closure_args.push(args[i])
-    } else {
-      let closure_name = fresh_filter_closure_name(runtime)
-      closure_args.push(Filter::builtin(closure_name))
-      closure_seeds.push({
-        name: closure_name,
-        arg: args[i],
-        env: clone_runtime_env(env),
-        definitions: runtime.current_definitions,
-        closures: runtime.current_filter_closures,
-      })
-    }
-  }
-
-  let expanded = lower_filter_def_call(
-    def_.body,
-    def_.params,
-    closure_args,
-    def_.env,
-  )
-
+  let loop_depth = previous_call_depth + 1
+  runtime.call_depth = loop_depth
   let previous_definitions = runtime.current_definitions
   let prev_closures = runtime.current_filter_closures
-  let scoped_closures = append_runtime_filter_closures(
-    prev_closures, closure_seeds,
-  )
-  runtime.current_definitions = Some(def_)
-  runtime.current_filter_closures = scoped_closures
   defer {
     runtime.call_depth = previous_call_depth
     runtime.current_definitions = previous_definitions
     runtime.current_filter_closures = prev_closures
+    match runtime.pending_tail_call {
+      Some(pending) if pending.owner_depth == loop_depth =>
+        runtime.pending_tail_call = None
+      _ => ()
+    }
   }
-  let next_outer : (Value) -> Bool raise EvalError = fn(value) raise EvalError {
-    runtime.call_depth = previous_call_depth
-    runtime.current_definitions = previous_definitions
-    runtime.current_filter_closures = prev_closures
-    let stopped = next(value)
-    runtime.call_depth = previous_call_depth + 1
-    runtime.current_definitions = Some(def_)
+  let mut current_def = def_
+  let mut current_args = args
+  let mut current_input = input
+  let mut current_env = env
+  let mut call_site_definitions = previous_definitions
+  let mut call_site_closures = prev_closures
+  let mut tail_steps = 0
+  while true {
+    let closure_args = []
+    let closure_seeds = []
+    for i in 0..<current_def.params.length() {
+      let param = current_def.params[i]
+      if def_param_is_value(param) {
+        closure_args.push(current_args[i])
+      } else if filter_param_needs_direct_inline(
+          current_def.body,
+          def_param_name(param),
+        ) {
+        closure_args.push(current_args[i])
+      } else {
+        let closure_name = fresh_filter_closure_name(runtime)
+        closure_args.push(Filter::builtin(closure_name))
+        closure_seeds.push({
+          name: closure_name,
+          arg: current_args[i],
+          env: clone_runtime_env(current_env),
+          definitions: call_site_definitions,
+          closures: call_site_closures,
+        })
+      }
+    }
+    let expanded = lower_filter_def_call(
+      current_def.body,
+      current_def.params,
+      closure_args,
+      current_def.env,
+    )
+    let scoped_closures = append_runtime_filter_closures(
+      call_site_closures, closure_seeds,
+    )
+    let iteration_def = current_def
+    runtime.current_definitions = Some(iteration_def)
     runtime.current_filter_closures = scoped_closures
-    stopped
+    runtime.pending_tail_call = None
+    let next_outer : (Value) -> Bool raise EvalError = fn(
+      value,
+    ) raise EvalError {
+      runtime.call_depth = previous_call_depth
+      runtime.current_definitions = previous_definitions
+      runtime.current_filter_closures = prev_closures
+      let stopped = next(value)
+      runtime.call_depth = loop_depth
+      runtime.current_definitions = Some(iteration_def)
+      runtime.current_filter_closures = scoped_closures
+      stopped
+    }
+    let stopped = eval_filter(
+      runtime,
+      expanded,
+      current_input,
+      current_env,
+      next_outer,
+      tail=true,
+    )
+    match runtime.pending_tail_call {
+      Some(pending) if pending.owner_depth == loop_depth => {
+        runtime.pending_tail_call = None
+        if tail_steps >= runtime.host.max_tail_call_steps {
+          raise TypeError("Function call depth exceeded")
+        }
+        tail_steps += 1
+        current_def = pending.def_
+        current_args = pending.args
+        current_input = pending.input
+        current_env = pending.env
+        call_site_definitions = pending.definitions
+        call_site_closures = pending.closures
+      }
+      _ => return stopped
+    }
   }
-  eval_filter(runtime, expanded, input, env, next_outer)
+  false
+}
+
+///|
+fn eval_runtime_definition_tail_or_call(
+  runtime : RuntimeContext,
+  def_ : RuntimeDefinition,
+  args : Array[Filter],
+  input : Value,
+  env : Map[String, Value],
+  next : (Value) -> Bool raise EvalError,
+  tail : Bool,
+  once : Bool,
+) -> Bool raise EvalError {
+  if tail && once && runtime.call_depth > 0 {
+    runtime.pending_tail_call = Some({
+      def_,
+      args,
+      input,
+      env: clone_runtime_env(env),
+      definitions: runtime.current_definitions,
+      closures: runtime.current_filter_closures,
+      owner_depth: runtime.call_depth,
+    })
+    true
+  } else {
+    eval_runtime_def_call(runtime, def_, args, input, env, next)
+  }
 }
 
 ///|
