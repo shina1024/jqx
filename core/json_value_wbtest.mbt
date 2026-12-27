@@ -2,31 +2,25 @@
 // Source under test: core/json_value.mbt
 
 ///|
-test "object_keys_in_order normalizes duplicates and missing keys" {
-  let single : Map[String, Value] = { "a": Value::number(1.0) }
-  @debug.assert_eq(
-    object_keys_in_order(@immut_hashmap.HashMap::from_iter(single.iter()), []),
-    ["a"],
-  )
-
-  let pair : Map[String, Value] = {
-    "a": Value::number(1.0),
-    "b": Value::number(2.0),
-  }
-  @debug.assert_eq(
-    object_keys_in_order(@immut_hashmap.HashMap::from_iter(pair.iter()), [
-      "b", "missing", "b",
-    ]),
-    ["b", "a"],
-  )
+test "JsonObjectBuilder preserves first insertion and replacement order" {
+  let builder = JsonObjectBuilder::new()
+  builder.set("b", Value::number(1.0))
+  builder.set("a", Value::number(2.0))
+  builder.set("b", Value::number(9.0))
+  let obj = builder.build()
+  @debug.assert_eq(obj.keys(), ["b", "a"])
+  @debug.assert_eq(object_entries_in_order(obj), [
+    ("b", Value::number(9.0)),
+    ("a", Value::number(2.0)),
+  ])
 }
 
 ///|
 test "JsonObject set preserves key order and lex sorting stays on demand" {
-  let obj = JsonObject::with_order(
-    { "b": Value::number(1.0), "a": Value::number(2.0) },
-    ["b", "a"],
-  )
+  let builder = JsonObjectBuilder::new()
+  builder.set("b", Value::number(1.0))
+  builder.set("a", Value::number(2.0))
+  let obj = builder.build()
   let updated = obj.set("c", Value::number(3.0))
   @debug.assert_eq(updated.keys(), ["b", "a", "c"])
   @debug.assert_eq(object_keys_lex_sorted(updated), ["a", "b", "c"])

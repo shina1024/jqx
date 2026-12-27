@@ -40,15 +40,13 @@ fn run_cli(args : Array[String], stdin_text : String) -> CliRunResult {
   let result = execute_cli(
     args,
     stdin_text,
-    fn(cfg, value) {
+    fn(format, value) {
       let buf = StringBuilder()
-      write_output_with_options(cfg, value, fn(chunk) {
-        buf.write_string(chunk)
-      })
+      write_cli_output(format, value, fn(chunk) { buf.write_string(chunk) })
       let output = buf.to_string()
       stdout_lines.push(output)
       stdout.write_string(output)
-      stdout.write_string(output_separator(cfg))
+      stdout.write_string(cli_output_separator(format))
     },
     stderr_sink=fn(chunk) { stderr_chunks.push(chunk) },
   )

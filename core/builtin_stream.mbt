@@ -329,7 +329,7 @@ fn walk_transform(
             }
           }
           Object(obj) => {
-            let entries = object_entries_sorted(obj)
+            let entries = object_entries_in_order(obj)
             let keys = []
             let values = []
             for entry in entries {
@@ -371,22 +371,15 @@ fn walk_transform(
             None => ()
           }
         }
-        let out = Map([])
-        let out_order = []
+        let builder = JsonObjectBuilder::new()
         for i in 0..<keys.length() {
           let mapped = child_results[keys.length() - i - 1]
           if mapped.length() > 0 {
-            out_order.push(keys[i])
-            out[keys[i]] = mapped[0]
+            builder.set(keys[i], mapped[0])
           }
         }
         results.push(
-          execute_with_runtime(
-            runtime,
-            transform,
-            Value::object_with_order(out, out_order),
-            env,
-          ),
+          execute_with_runtime(runtime, transform, builder.build_value(), env),
         )
       }
     }
@@ -470,7 +463,7 @@ fn dispatch_stream_builtin(
           Object(o) => {
             let out = []
             let f = args[0]
-            for kv in object_entries_sorted(o) {
+            for kv in object_entries_in_order(o) {
               for v2 in execute_with_runtime(runtime, f, kv.1, env) {
                 out.push(v2)
               }
@@ -489,17 +482,15 @@ fn dispatch_stream_builtin(
       } else {
         match input {
           Object(o) => {
-            let out = Map([])
-            let out_order = []
+            let builder = JsonObjectBuilder::new()
             let f = args[0]
-            for kv in object_entries_sorted(o) {
+            for kv in object_entries_in_order(o) {
               let vals = execute_with_runtime(runtime, f, kv.1, env)
               if vals.length() > 0 {
-                out_order.push(kv.0)
-                out[kv.0] = vals[0]
+                builder.set(kv.0, vals[0])
               }
             }
-            Some([Value::object_with_order(out, out_order)])
+            Some([builder.build_value()])
           }
           Array(a) => {
             let out = []

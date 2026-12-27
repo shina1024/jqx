@@ -23,3 +23,12 @@ pub const MAX_FILTER_DEPTH : Int32 = 10000
 
 ///|
 pub const MAX_STREAM_PATH_DEPTH : Int32 = 65536
+
+///|
+pub const MAX_ARRAY_EXPAND_INDEX : Int32 = 134217727
+
+///|
+pub const MAX_STRING_REPEAT_LENGTH : Int32 = 16777216
+
+///|
+pub const JSON_BUFFER_COMPACT_THRESHOLD : Int32 = 32768

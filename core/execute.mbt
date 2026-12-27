@@ -156,7 +156,7 @@ fn append_recurse_values(input : Value, out : Array[Value]) -> Unit {
   out.push(input)
   match input {
     Object(o) =>
-      for kv in object_entries_sorted(o) {
+      for kv in object_entries_in_order(o) {
         append_recurse_values(kv.1, out)
       }
     Array(a) =>

@@ -11,6 +11,39 @@ fn cli_format_options(cfg : CliArgs) -> @lib.JsonFormatOptions {
 }
 
 ///|
+priv enum CliEmitStyle {
+  CliEmitJson
+  CliEmitRaw
+  CliEmitJoin
+}
+
+///|
+priv struct CliFormat {
+  json : @lib.JsonFormatOptions
+  style : CliEmitStyle
+  zero : Bool
+  seq : Bool
+  unbuffered : Bool
+}
+
+///|
+fn CliFormat::from_args(cfg : CliArgs) -> CliFormat {
+  {
+    json: cli_format_options(cfg),
+    style: if cfg.join_output {
+      CliEmitJoin
+    } else if cfg.raw {
+      CliEmitRaw
+    } else {
+      CliEmitJson
+    },
+    zero: cfg.raw_zero,
+    seq: cfg.seq,
+    unbuffered: cfg.unbuffered,
+  }
+}
+
+///|
 fn is_jq_color_char(ch : Char) -> Bool {
   (ch >= '0' && ch <= '9') || ch == ';'
 }
@@ -84,26 +117,26 @@ fn jq_colors_from_env() -> (@lib.JsonColorPalette?, Bool) {
 }
 
 ///|
-fn write_output_with_options(
-  cfg : CliArgs,
+fn write_cli_output(
+  format : CliFormat,
   v : @lib.Value,
   write : (String) -> Unit,
 ) -> Unit {
-  if cfg.raw && v is String(s) {
+  if !(format.style is CliEmitJson) && v is String(s) {
     write(s)
   } else {
-    if cfg.seq {
+    if format.seq {
       write("\u{001E}")
     }
-    v.write_json_chunks_with_options(cli_format_options(cfg), write)
+    v.write_json_chunks_with_options(format.json, write)
   }
 }
 
 ///|
-fn output_separator(cfg : CliArgs) -> String {
-  if cfg.raw_zero {
+fn cli_output_separator(format : CliFormat) -> String {
+  if format.zero {
     "\u0000"
-  } else if cfg.join_output {
+  } else if format.style is CliEmitJoin {
     ""
   } else {
     "\n"
@@ -111,8 +144,8 @@ fn output_separator(cfg : CliArgs) -> String {
 }
 
 ///|
-fn flush_output_if_unbuffered(cfg : CliArgs) -> Unit {
-  if cfg.unbuffered {
+fn flush_cli_output_if_unbuffered(format : CliFormat) -> Unit {
+  if format.unbuffered {
     cli_flush_stdout()
   }
 }

@@ -211,7 +211,7 @@ fn eval_stages(
           false
         }
         Object(obj) => {
-          for kv in object_entries_sorted(obj) {
+          for kv in object_entries_in_order(obj) {
             if next(kv.1) {
               return true
             }
@@ -232,7 +232,7 @@ fn eval_stages(
           false
         }
         Object(obj) => {
-          for kv in object_entries_sorted(obj) {
+          for kv in object_entries_in_order(obj) {
             if next(kv.1) {
               return true
             }
@@ -254,7 +254,7 @@ fn eval_stages(
               stack.push(items[i])
             }
           Object(obj) => {
-            let entries = object_entries_sorted(obj)
+            let entries = object_entries_in_order(obj)
             for i = entries.length() - 1; i >= 0; i = i - 1 {
               stack.push(entries[i].1)
             }
@@ -294,7 +294,7 @@ fn eval_stages(
       next(Value::array(out))
     }
     Object(items) => {
-      let mut partials = [(Map([]), [])]
+      let mut partials : Array[JsonObjectBuilder] = [JsonObjectBuilder::new()]
       for kv in items {
         let key = kv.0
         let f = kv.1
@@ -308,31 +308,21 @@ fn eval_stages(
         }
         let next_partials = []
         for partial in partials {
-          let base_map = partial.0
-          let base_order = partial.1
           for i in 0..<vals.length() {
             let value = vals[i]
-            let m = if i + 1 == vals.length() {
-              base_map
+            let builder = if i + 1 == vals.length() {
+              partial
             } else {
-              base_map.copy()
+              partial.copy()
             }
-            let order = if i + 1 == vals.length() {
-              base_order
-            } else {
-              base_order.copy()
-            }
-            if !m.contains(key) {
-              order.push(key)
-            }
-            m[key] = value
-            next_partials.push((m, order))
+            builder.set(key, value)
+            next_partials.push(builder)
           }
         }
         partials = next_partials
       }
       for partial in partials {
-        if next(Value::object_with_order(partial.0, partial.1)) {
+        if next(partial.build_value()) {
           return true
         }
       }

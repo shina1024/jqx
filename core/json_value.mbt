@@ -18,52 +18,64 @@ struct JsonObject {
 }
 
 ///|
-fn object_keys_in_order(
-  map : @immut_hashmap.HashMap[String, Value],
-  key_order : Array[String],
-) -> Array[String] {
-  let out = []
-  let seen = Map([])
-  for key in key_order {
-    if !seen.contains(key) {
-      seen[key] = true
-      if map.contains(key) {
-        out.push(key)
-      }
-    }
-  }
-  for key in map.keys() {
-    if !seen.contains(key) {
-      seen[key] = true
-      out.push(key)
-    }
-  }
-  out
+priv struct JsonObjectBuilder {
+  map : Map[String, Value]
+  key_order : Array[String]
 }
 
 ///|
-fn json_object_make(
-  map : @immut_hashmap.HashMap[String, Value],
-  key_order : Array[String],
-) -> JsonObject {
-  let normalized_key_order = object_keys_in_order(map, key_order)
-  { map, key_order: normalized_key_order, }
+fn JsonObjectBuilder::new() -> JsonObjectBuilder {
+  { map: Map([]), key_order: [], }
+}
+
+///|
+fn JsonObjectBuilder::from_map(map : Map[String, Value]) -> JsonObjectBuilder {
+  { map, key_order: Array::from_iter(map.keys()), }
+}
+
+///|
+fn JsonObjectBuilder::from_object(obj : JsonObject) -> JsonObjectBuilder {
+  { map: obj.to_map(), key_order: obj.keys(), }
+}
+
+///|
+fn JsonObjectBuilder::copy(self : JsonObjectBuilder) -> JsonObjectBuilder {
+  { map: self.map.copy(), key_order: self.key_order.copy(), }
+}
+
+///|
+fn JsonObjectBuilder::get(self : JsonObjectBuilder, key : String) -> Value? {
+  self.map.get(key)
+}
+
+///|
+fn JsonObjectBuilder::set(
+  self : JsonObjectBuilder,
+  key : String,
+  value : Value,
+) -> Unit {
+  if !self.map.contains(key) {
+    self.key_order.push(key)
+  }
+  self.map[key] = value
+}
+
+///|
+fn JsonObjectBuilder::build(self : JsonObjectBuilder) -> JsonObject {
+  {
+    map: @immut_hashmap.HashMap::from_iter(self.map.iter()),
+    key_order: self.key_order.copy(),
+  }
+}
+
+///|
+fn JsonObjectBuilder::build_value(self : JsonObjectBuilder) -> Value {
+  Object(self.build())
 }
 
 ///|
 fn JsonObject::from_map(map : Map[String, Value]) -> JsonObject {
-  json_object_make(
-    @immut_hashmap.HashMap::from_iter(map.iter()),
-    Array::from_iter(map.keys()),
-  )
-}
-
-///|
-fn JsonObject::with_order(
-  map : Map[String, Value],
-  key_order : Array[String],
-) -> JsonObject {
-  json_object_make(@immut_hashmap.HashMap::from_iter(map.iter()), key_order)
+  JsonObjectBuilder::from_map(map).build()
 }
 
 ///|
@@ -88,7 +100,7 @@ fn JsonObject::keys(self : JsonObject) -> Array[String] {
 
 ///|
 pub fn JsonObject::iter(self : JsonObject) -> Array[(String, Value)] {
-  object_entries_sorted(self)
+  object_entries_in_order(self)
 }
 
 ///|
@@ -278,26 +290,12 @@ pub fn Value::object(o : Map[String, Value]) -> Value {
 }
 
 ///|
-fn Value::object_with_order(
-  o : Map[String, Value],
-  key_order : Array[String],
-) -> Value {
-  Object(JsonObject::with_order(o, key_order))
-}
-
-///|
 pub fn Value::object_from_entries(entries : Array[(String, Value)]) -> Value {
-  let map = Map([])
-  let key_order = []
+  let builder = JsonObjectBuilder::new()
   for kv in entries {
-    let key = kv.0
-    let value = kv.1
-    if !map.contains(key) {
-      key_order.push(key)
-    }
-    map[key] = value
+    builder.set(kv.0, kv.1)
   }
-  Value::object_with_order(map, key_order)
+  builder.build_value()
 }
 
 ///|
@@ -536,11 +534,6 @@ fn decimal_expand_positive_exponent(raw : String) -> String? {
 }
 
 ///|
-fn object_keys_sorted(o : JsonObject) -> Array[String] {
-  o.keys()
-}
-
-///|
 fn sort_strings_lex(input : Array[String]) -> Array[String] {
   fn merge_sorted_strings(
     left : Array[String],
@@ -589,7 +582,7 @@ fn object_keys_lex_sorted(o : JsonObject) -> Array[String] {
 }
 
 ///|
-fn object_entries_sorted(o : JsonObject) -> Array[(String, Value)] {
+fn object_entries_in_order(o : JsonObject) -> Array[(String, Value)] {
   let out = []
   for key in o.key_order {
     match o.get(key) {

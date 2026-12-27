@@ -5,10 +5,10 @@ fn main {
   let result = execute_cli(
     args,
     "",
-    fn(cfg, value) {
-      write_output_with_options(cfg, value, write_stdout_chunk)
-      write_stdout_chunk(output_separator(cfg))
-      flush_output_if_unbuffered(cfg)
+    fn(format, value) {
+      write_cli_output(format, value, write_stdout_chunk)
+      write_stdout_chunk(cli_output_separator(format))
+      flush_cli_output_if_unbuffered(format)
     },
     stream_stdin=true,
     stderr_sink=write_stderr_chunk,

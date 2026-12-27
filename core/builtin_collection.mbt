@@ -17,7 +17,7 @@ fn collection_iter_values(input : Value) -> Array[Value] raise EvalError {
     Array(items) => items
     Object(obj) => {
       let out = []
-      for kv in object_entries_sorted(obj) {
+      for kv in object_entries_in_order(obj) {
         out.push(kv.1)
       }
       out
@@ -33,19 +33,15 @@ fn index_rows_by_filter(
   key_filter : Filter,
   env : Map[String, Value],
 ) -> Value raise EvalError {
-  let out = Map([])
-  let out_order = []
+  let builder = JsonObjectBuilder::new()
   for row in rows {
     let keys = execute_with_runtime(runtime, key_filter, row, env)
     for key in keys {
       let object_key = index_object_key(key)
-      if !out.contains(object_key) {
-        out_order.push(object_key)
-      }
-      out[object_key] = row
+      builder.set(object_key, row)
     }
   }
-  Value::object_with_order(out, out_order)
+  builder.build_value()
 }
 
 ///|

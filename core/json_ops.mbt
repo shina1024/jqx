@@ -516,7 +516,7 @@ fn multiply_string_number(s : String, n : Double) -> Value raise EvalError {
   if count <= 0 {
     return Value::string("")
   }
-  let max_result_len = 16777216
+  let max_result_len = MAX_STRING_REPEAT_LENGTH
   if count > max_result_len / s.length() {
     raise TypeError("Repeat string result too long")
   }
@@ -529,8 +529,7 @@ fn multiply_string_number(s : String, n : Double) -> Value raise EvalError {
 
 ///|
 priv struct ObjectMergeState {
-  merged : Map[String, Value]
-  merged_order : Array[String]
+  builder : JsonObjectBuilder
   entries : Array[(String, Value)]
   index : Int32
   depth : Int32
@@ -558,8 +557,7 @@ fn merge_objects_recursive(
         }
         pending.push(
           ProcessObjectMerge({
-            merged: left.to_map(),
-            merged_order: left.keys(),
+            builder: JsonObjectBuilder::from_object(left),
             entries: right.iter(),
             index: 0,
             depth,
@@ -568,24 +566,18 @@ fn merge_objects_recursive(
       }
       ProcessObjectMerge(state) =>
         if state.index >= state.entries.length() {
-          last_result = Some(
-            JsonObject::with_order(state.merged, state.merged_order),
-          )
+          last_result = Some(state.builder.build())
         } else {
           let entry = state.entries[state.index]
           let key = entry.0
           let right_value = entry.1
-          if !state.merged.contains(key) {
-            state.merged_order.push(key)
-          }
           let next_state = {
-            merged: state.merged,
-            merged_order: state.merged_order,
+            builder: state.builder,
             entries: state.entries,
             index: state.index + 1,
             depth: state.depth,
           }
-          match (state.merged.get(key), right_value) {
+          match (state.builder.get(key), right_value) {
             (Some(Object(left_obj)), Object(right_obj)) => {
               pending.push(StoreMergedObject(next_state, key))
               pending.push(
@@ -593,13 +585,13 @@ fn merge_objects_recursive(
               )
             }
             _ => {
-              state.merged[key] = right_value
+              state.builder.set(key, right_value)
               pending.push(ProcessObjectMerge(next_state))
             }
           }
         }
       StoreMergedObject(state, key) => {
-        state.merged[key] = Object(last_result.unwrap())
+        state.builder.set(key, Object(last_result.unwrap()))
         pending.push(ProcessObjectMerge(state))
       }
     }
@@ -622,15 +614,11 @@ fn json_add_pair(a : Value, b : Value) -> Value raise EvalError {
       Value::array(merged)
     }
     (Object(x), Object(y)) => {
-      let merged = x.to_map()
-      let merged_order = x.keys()
+      let builder = JsonObjectBuilder::from_object(x)
       for kv in y.iter() {
-        if !merged.contains(kv.0) {
-          merged_order.push(kv.0)
-        }
-        merged[kv.0] = kv.1
+        builder.set(kv.0, kv.1)
       }
-      Value::object_with_order(merged, merged_order)
+      builder.build_value()
     }
     _ =>
       raise TypeError(

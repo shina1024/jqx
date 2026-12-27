@@ -35,11 +35,18 @@ priv enum JsonReadSlot {
 }
 
 ///|
+priv enum JsonReadPhase {
+  ReadPhaseEmpty
+  ReadPhaseExpectingItem
+  ReadPhaseValueComplete
+}
+
+///|
 priv struct JsonReadLevel {
   path : Array[Value]
   is_array : Bool
   mut slot : JsonReadSlot
-  mut phase : Int32 // 0 empty, 1 after comma/key, 2 value complete
+  mut phase : JsonReadPhase
   mut last_child_path : Array[Value]
   keys : Array[String]
   values : Array[Value]
@@ -333,7 +340,7 @@ fn JsonReader::strict_check_normal_char(self : JsonReader, ch : Char) -> Bool {
   }
   let top = self.levels[self.levels.length() - 1]
   if top.is_array {
-    if top.phase == 0 {
+    if top.phase is ReadPhaseEmpty {
       if ch == ']' {
         return true
       }
@@ -346,7 +353,7 @@ fn JsonReader::strict_check_normal_char(self : JsonReader, ch : Char) -> Bool {
       }
       return true
     }
-    if top.phase == 1 {
+    if top.phase is ReadPhaseExpectingItem {
       if ch == ']' || ch == '}' || ch == ',' || ch == ':' {
         return self.strict_invalid_char(ch)
       }
@@ -361,7 +368,7 @@ fn JsonReader::strict_check_normal_char(self : JsonReader, ch : Char) -> Bool {
     }
     return self.strict_invalid_char(ch)
   }
-  if top.phase == 0 {
+  if top.phase is ReadPhaseEmpty {
     if ch == '}' || ch == '"' {
       return true
     }
@@ -371,7 +378,7 @@ fn JsonReader::strict_check_normal_char(self : JsonReader, ch : Char) -> Bool {
     }
     return self.strict_invalid_char(ch)
   }
-  if top.phase == 1 {
+  if top.phase is ReadPhaseExpectingItem {
     match top.slot {
       Key =>
         if ch == '"' {
@@ -447,7 +454,7 @@ fn JsonReader::attach_value(
     }
   }
   top.last_child_path = value_path
-  top.phase = 2
+  top.phase = ReadPhaseValueComplete
   if !(self.mode is Values) {
     self.emit_value(value, value_path, top_level=false, line~)
   }
@@ -465,13 +472,13 @@ fn JsonReader::finish_scalar(self : JsonReader, value : Value) -> Unit {
     match value {
       String(name) => {
         top.slot = Field(name)
-        top.phase = 1
+        top.phase = ReadPhaseExpectingItem
       }
       _ => self.error_at("Object keys must be strings", self.current_path())
     }
     return
   }
-  if top.phase == 2 {
+  if top.phase is ReadPhaseValueComplete {
     self.error_at("Expected separator between values", self.current_path())
     return
   }
@@ -556,10 +563,10 @@ fn JsonReader::handle_colon(self : JsonReader) -> Unit {
     Key => self.error_at("Expected string key before ':'", self.current_path())
     Field(name) => {
       top.slot = ValueSlot(name)
-      top.phase = 1
+      top.phase = ReadPhaseExpectingItem
     }
     ValueSlot(_) =>
-      if top.phase == 1 {
+      if top.phase is ReadPhaseExpectingItem {
         self.error_at("Expected string key before ':'", self.current_path())
       } else {
         self.error_at("':' not as part of an object", self.current_path())
@@ -575,7 +582,7 @@ fn JsonReader::handle_comma(self : JsonReader) -> Unit {
     return
   }
   let top = self.levels[self.levels.length() - 1]
-  if top.phase != 2 {
+  if !(top.phase is ReadPhaseValueComplete) {
     self.error_at("Expected value before ','", self.current_path())
     return
   }
@@ -583,7 +590,7 @@ fn JsonReader::handle_comma(self : JsonReader) -> Unit {
     Index(i) => Index(i + 1)
     ValueSlot(_) | Field(_) | Key => Key
   }
-  top.phase = 1
+  top.phase = ReadPhaseExpectingItem
 }
 
 ///|
@@ -598,7 +605,7 @@ fn JsonReader::open_container(self : JsonReader, array : Bool) -> Unit {
   }
   if self.levels.length() > 0 {
     let top = self.levels[self.levels.length() - 1]
-    if top.phase == 2 {
+    if top.phase is ReadPhaseValueComplete {
       self.error_at("Expected separator between values", self.current_path())
       return
     }
@@ -628,7 +635,7 @@ fn JsonReader::open_container(self : JsonReader, array : Bool) -> Unit {
     } else {
       Key
     },
-    phase: 0,
+    phase: ReadPhaseEmpty,
     last_child_path: path,
     keys: [],
     values: [],
@@ -641,7 +648,7 @@ fn JsonReader::pop_level(self : JsonReader) -> JsonReadLevel {
   if self.levels.length() > 0 {
     let parent = self.levels[self.levels.length() - 1]
     parent.last_child_path = level.path
-    parent.phase = 2
+    parent.phase = ReadPhaseValueComplete
   }
   level
 }
@@ -676,7 +683,7 @@ fn JsonReader::close_container(self : JsonReader, array : Bool) -> Unit {
     self.error_at(message, self.current_path())
     return
   }
-  if top.phase == 1 {
+  if top.phase is ReadPhaseExpectingItem {
     if array {
       self.error_at("Expected another array element", self.current_path())
     } else {
@@ -694,7 +701,7 @@ fn JsonReader::close_container(self : JsonReader, array : Bool) -> Unit {
     }
     return
   }
-  let empty = top.phase == 0
+  let empty = top.phase is ReadPhaseEmpty
   if empty {
     let empty_value = if array {
       Value::array([])
@@ -811,7 +818,7 @@ fn JsonReader::maybe_compact(self : JsonReader) -> Unit {
     _ => ()
   }
   let len = self.text.length()
-  if self.offset < 32768 && self.offset < len {
+  if self.offset < JSON_BUFFER_COMPACT_THRESHOLD && self.offset < len {
     return
   }
   let consumed = self.offset

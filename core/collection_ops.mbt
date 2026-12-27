@@ -4,7 +4,7 @@ fn collection_values(input : Value) -> Array[Value] raise EvalError {
     Array(a) => a
     Object(o) => {
       let out = []
-      for kv in object_entries_sorted(o) {
+      for kv in object_entries_in_order(o) {
         out.push(kv.1)
       }
       out
@@ -141,7 +141,7 @@ fn to_entries_json(input : Value) -> Value raise EvalError {
   match input {
     Object(o) => {
       let out = []
-      for kv in object_entries_sorted(o) {
+      for kv in object_entries_in_order(o) {
         out.push(
           Value::object_from_entries([
             ("key", Value::string(kv.0)),
@@ -205,24 +205,18 @@ fn entry_key_value(entry : Value) -> (Value, Value) raise EvalError {
 fn from_entries_json(input : Value) -> Value raise EvalError {
   match input {
     Array(a) => {
-      let out = Map([])
-      let out_order = []
+      let builder = JsonObjectBuilder::new()
       for entry in a {
         let (key, value) = entry_key_value(entry)
         match key {
-          String(name) => {
-            if !out.contains(name) {
-              out_order.push(name)
-            }
-            out[name] = value
-          }
+          String(name) => builder.set(name, value)
           _ =>
             raise TypeError(
               "Cannot use " + json_type_with_value(key) + " as object key",
             )
         }
       }
-      Value::object_with_order(out, out_order)
+      builder.build_value()
     }
     _ => raise TypeError("Cannot iterate over " + json_type_with_value(input))
   }

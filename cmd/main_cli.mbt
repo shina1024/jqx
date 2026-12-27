@@ -262,7 +262,7 @@ fn configure_module_search_paths(cfg : CliArgs, argv0~ : String = "") -> Unit {
 fn execute_cli(
   args : Array[String],
   stdin_text : String,
-  emit : (CliArgs, @lib.Value) -> Unit,
+  emit : (CliFormat, @lib.Value) -> Unit,
   stream_stdin~ : Bool = false,
   stderr_sink? : (String) -> Unit,
 ) -> CliExecutionResult {
@@ -335,6 +335,7 @@ fn execute_cli(
   }
   let (color_palette, jq_colors_ok) = jq_colors_from_env()
   cfg.color_palette = color_palette
+  let format = CliFormat::from_args(cfg)
   let filter_text = match resolve_cli_filter(cfg) {
     Ok(text) => text
     Err(message) =>
@@ -462,7 +463,7 @@ fn execute_cli(
     }
     let mut invalid_output = false
     for value in values {
-      if cfg.raw_zero && value is String(s) && s.contains("\u0000") {
+      if format.zero && value is String(s) && s.contains("\u0000") {
         let (origin_file, origin_line) = feed.input_origin()
         stderr_lines.push(
           render_runtime_error(
@@ -475,7 +476,7 @@ fn execute_cli(
         break
       }
       last_output[0] = Some(value)
-      emit(cfg, value)
+      emit(format, value)
     }
     if invalid_output {
       return

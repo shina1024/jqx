@@ -1,7 +1,4 @@
 ///|
-const CLI_INPUT_COMPACT_THRESHOLD : Int32 = 32768
-
-///|
 /// Pull-based CLI input feed. The command loop and the filter's `input` /
 /// `inputs` share one cursor, so consuming a value in a subexpression advances
 /// the outer command iteration as well.
@@ -266,7 +263,7 @@ fn CliInputFeed::compact_consumed_prefix(
     return
   }
   let len = self.text.length()
-  if consumed < CLI_INPUT_COMPACT_THRESHOLD && consumed < len {
+  if consumed < @lib.JSON_BUFFER_COMPACT_THRESHOLD && consumed < len {
     return
   }
   ignore(self.line_for_position(consumed))

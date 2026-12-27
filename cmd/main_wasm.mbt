@@ -5,19 +5,17 @@ fn main {
   let result = execute_cli(
     args,
     "",
-    fn(cfg, value) {
+    fn(format, value) {
       let buf = StringBuilder()
-      write_output_with_options(cfg, value, fn(chunk) {
-        buf.write_string(chunk)
-      })
-      buf.write_string(output_separator(cfg))
+      write_cli_output(format, value, fn(chunk) { buf.write_string(chunk) })
+      buf.write_string(cli_output_separator(format))
       let output = buf.to_string()
       if output.has_suffix("\n") {
         println(output.exact_view(end=output.length() - 1).to_owned())
       } else {
         println(output)
       }
-      flush_output_if_unbuffered(cfg)
+      flush_cli_output_if_unbuffered(format)
     },
     stream_stdin=true,
     stderr_sink=write_stderr_chunk,

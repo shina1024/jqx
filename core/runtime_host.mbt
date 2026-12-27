@@ -264,13 +264,11 @@ pub fn RuntimeHost::with_stderr(
 
 ///|
 fn RuntimeHost::env_value(self : RuntimeHost) -> Value {
-  let map = Map([])
-  let order = []
+  let builder = JsonObjectBuilder::new()
   for kv in self.env {
-    order.push(kv.0)
-    map[kv.0] = Value::string(kv.1)
+    builder.set(kv.0, Value::string(kv.1))
   }
-  Value::object_with_order(map, order)
+  builder.build_value()
 }
 
 ///|

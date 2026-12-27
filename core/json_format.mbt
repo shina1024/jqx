@@ -304,7 +304,7 @@ pub fn Value::write_json_chunks_with_options(
               }
               sorted
             } else {
-              object_entries_sorted(object)
+              object_entries_in_order(object)
             }
             if entries.length() == 0 {
               write_colored("{}", palette.object_color)

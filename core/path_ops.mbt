@@ -1,4 +1,57 @@
 ///|
+priv enum PathStep {
+  Key(String)
+  Index(Int32)
+  Slice(Int32?, Int32?)
+  Raw(Value)
+}
+
+///|
+fn path_slice_bound_value(index : Int32?) -> Value {
+  match index {
+    Some(i) => Value::number(i.to_double())
+    None => Value::null()
+  }
+}
+
+///|
+fn path_step_to_value(step : PathStep) -> Value {
+  match step {
+    Key(name) => Value::string(name)
+    Index(index) => Value::number(index.to_double())
+    Slice(start, end) =>
+      Value::object_from_entries([
+        ("start", path_slice_bound_value(start)),
+        ("end", path_slice_bound_value(end)),
+      ])
+    Raw(value) => value
+  }
+}
+
+///|
+fn path_step_from_value(segment : Value) -> PathStep {
+  match segment {
+    String(name) => Key(name)
+    Number(n, _) =>
+      if n != n || n == @double.infinity || n == @double.neg_infinity {
+        Raw(Value::number(n))
+      } else {
+        Index(n.to_int())
+      }
+    _ => Raw(segment)
+  }
+}
+
+///|
+fn path_steps_to_value(steps : Array[PathStep]) -> Array[Value] {
+  let out = []
+  for step in steps {
+    out.push(path_step_to_value(step))
+  }
+  out
+}
+
+///|
 fn getpath_on_input(input : Value, path : Value) -> Value raise EvalError {
   match path {
     Array(parts) => {
@@ -70,20 +123,14 @@ fn validate_path_depth(path : Array[Value]) -> Unit raise EvalError {
 }
 
 ///|
-fn setpath_max_expand_index() -> Int32 {
-  // Native backend currently cannot materialize arrays beyond this length.
-  134217727
-}
-
-///|
 fn parse_setpath_array_index(n : Double) -> Int32 raise EvalError {
   if n != n {
     raise TypeError("Cannot set array element at NaN index")
   } else if n == @double.infinity || n == @double.neg_infinity {
     raise TypeError("Array index too large")
   } else {
-    let max_index = setpath_max_expand_index().to_double()
-    let min_index = (-1 - setpath_max_expand_index()).to_double()
+    let max_index = MAX_ARRAY_EXPAND_INDEX.to_double()
+    let min_index = (-1 - MAX_ARRAY_EXPAND_INDEX).to_double()
     if n > max_index {
       raise TypeError("Array index too large")
     } else if n < min_index {
@@ -290,9 +337,8 @@ fn delpaths_on_input_at(
             )
         }
       }
-      let out = Map([])
-      let out_order = []
-      for kv in object_entries_sorted(o) {
+      let builder = JsonObjectBuilder::new()
+      for kv in object_entries_in_order(o) {
         let name = kv.0
         let value = kv.1
         match groups.get(name) {
@@ -300,16 +346,12 @@ fn delpaths_on_input_at(
             if has_empty_path_at(subpaths) {
               ()
             } else {
-              out_order.push(name)
-              out[name] = delpaths_on_input_at(value, subpaths)
+              builder.set(name, delpaths_on_input_at(value, subpaths))
             }
-          None => {
-            out_order.push(name)
-            out[name] = value
-          }
+          None => builder.set(name, value)
         }
       }
-      Value::object_with_order(out, out_order)
+      builder.build_value()
     }
     Array(a) => {
       let groups : Map[Int32, Array[(Array[Value], Int32)]] = Map([])
@@ -381,7 +423,7 @@ fn delpaths_on_input_at(
 fn collect_paths(
   runtime : RuntimeContext,
   input : Value,
-  prefix : Array[Value],
+  prefix : Array[PathStep],
   predicate : Filter?,
   env : Map[String, Value],
 ) -> Array[Value] raise EvalError {
@@ -393,21 +435,21 @@ fn collect_paths(
     }
   }
 
-  let stack : Array[(Value, Array[Value])] = []
+  let stack : Array[(Value, Array[PathStep])] = []
   match input {
     Object(o) => {
-      let entries = object_entries_sorted(o)
+      let entries = object_entries_in_order(o)
       for i = entries.length() - 1; i >= 0; i = i - 1 {
         let kv = entries[i]
         let p = prefix.copy()
-        p.push(Value::string(kv.0))
+        p.push(Key(kv.0))
         stack.push((kv.1, p))
       }
     }
     Array(a) =>
       for i = a.length() - 1; i >= 0; i = i - 1 {
         let p = prefix.copy()
-        p.push(Value::number(i.to_double()))
+        p.push(Index(i))
         stack.push((a[i], p))
       }
     _ => ()
@@ -416,22 +458,22 @@ fn collect_paths(
     match stack.pop() {
       Some((value, path)) => {
         if include_node(value) {
-          out.push(Value::array(path))
+          out.push(Value::array(path_steps_to_value(path)))
         }
         match value {
           Object(o) => {
-            let entries = object_entries_sorted(o)
+            let entries = object_entries_in_order(o)
             for i = entries.length() - 1; i >= 0; i = i - 1 {
               let kv = entries[i]
               let p = path.copy()
-              p.push(Value::string(kv.0))
+              p.push(Key(kv.0))
               stack.push((kv.1, p))
             }
           }
           Array(a) =>
             for i = a.length() - 1; i >= 0; i = i - 1 {
               let p = path.copy()
-              p.push(Value::number(i.to_double()))
+              p.push(Index(i))
               stack.push((a[i], p))
             }
           _ => ()
@@ -446,21 +488,24 @@ fn collect_paths(
 ///|
 priv struct PathEvalState {
   value : Value
-  path : Array[Value]
+  path : Array[PathStep]
   valid : Bool
 }
 
 ///|
 fn path_eval_state(
   value : Value,
-  path : Array[Value],
+  path : Array[PathStep],
   valid : Bool,
 ) -> PathEvalState {
   { value, path, valid, }
 }
 
 ///|
-fn path_with_segment(path : Array[Value], segment : Value) -> Array[Value] {
+fn path_with_segment(
+  path : Array[PathStep],
+  segment : PathStep,
+) -> Array[PathStep] {
   let out = path.copy()
   out.push(segment)
   out
@@ -509,7 +554,7 @@ fn path_field_state(
       ),
     )
   }
-  let next_path = path_with_segment(state.path, Value::string(name))
+  let next_path = path_with_segment(state.path, Key(name))
   match state.value {
     Object(o) =>
       match o.get(name) {
@@ -535,10 +580,7 @@ fn path_index_state(
   if !state.valid {
     raise TypeError(path_invalid_access_message(index.to_string(), state.value))
   }
-  let next_path = path_with_segment(
-    state.path,
-    Value::number(index.to_double()),
-  )
+  let next_path = path_with_segment(state.path, Index(index))
   match state.value {
     Array(a) => {
       let resolved = if index < 0 { a.length() + index } else { index }
@@ -570,17 +612,7 @@ fn path_slice_state(
       "Invalid path expression with result " + state.value.to_json_string(),
     )
   }
-  fn bound(index : Int32?) -> Value {
-    match index {
-      Some(i) => Value::number(i.to_double())
-      None => Value::null()
-    }
-  }
-  let segment = Value::object_from_entries([
-    ("start", bound(start)),
-    ("end", bound(end)),
-  ])
-  let path = path_with_segment(state.path, segment)
+  let path = path_with_segment(state.path, Slice(start, end))
   execute_slice(start, end, state.value, optional~).map(value => {
     path_eval_state(value, path, true)
   })
@@ -598,18 +630,15 @@ fn path_iter_state(
     Array(a) => {
       let out = []
       for i in 0..<a.length() {
-        let next_path = path_with_segment(
-          state.path,
-          Value::number(i.to_double()),
-        )
+        let next_path = path_with_segment(state.path, Index(i))
         out.push(path_eval_state(a[i], next_path, true))
       }
       out
     }
     Object(o) => {
       let out = []
-      for kv in object_entries_sorted(o) {
-        let next_path = path_with_segment(state.path, Value::string(kv.0))
+      for kv in object_entries_in_order(o) {
+        let next_path = path_with_segment(state.path, Key(kv.0))
         out.push(path_eval_state(kv.1, next_path, true))
       }
       out
@@ -628,27 +657,25 @@ fn path_iter_state(
 ///|
 fn append_recurse_path_states(
   value : Value,
-  path : Array[Value],
+  path : Array[PathStep],
   out : Array[PathEvalState],
 ) -> Unit {
-  let stack : Array[(Value, Array[Value])] = [(value, path)]
+  let stack : Array[(Value, Array[PathStep])] = [(value, path)]
   while stack.length() > 0 {
     match stack.pop() {
       Some((v, p)) => {
         out.push(path_eval_state(v, p, true))
         match v {
           Object(o) => {
-            let entries = object_entries_sorted(o)
+            let entries = object_entries_in_order(o)
             for i = entries.length() - 1; i >= 0; i = i - 1 {
               let kv = entries[i]
-              stack.push((kv.1, path_with_segment(p, Value::string(kv.0))))
+              stack.push((kv.1, path_with_segment(p, Key(kv.0))))
             }
           }
           Array(a) =>
             for i = a.length() - 1; i >= 0; i = i - 1 {
-              stack.push(
-                (a[i], path_with_segment(p, Value::number(i.to_double()))),
-              )
+              stack.push((a[i], path_with_segment(p, Index(i))))
             }
           _ => ()
         }
@@ -661,18 +688,20 @@ fn append_recurse_path_states(
 ///|
 fn path_getpath_step(
   state : PathEvalState,
-  segment : Value,
+  step : PathStep,
 ) -> Array[PathEvalState] raise EvalError {
-  match segment {
-    String(name) => path_field_state(state, name, false)
-    Number(n, _) =>
-      if n != n || n == @double.infinity || n == @double.neg_infinity {
-        let next_path = path_with_segment(state.path, Value::number(n))
-        [path_eval_state(Value::null(), next_path, true)]
-      } else {
-        path_index_state(state, n.to_int(), false)
+  match step {
+    Key(name) => path_field_state(state, name, false)
+    Index(index) => path_index_state(state, index, false)
+    Raw(value) =>
+      match value {
+        Number(_, _) => {
+          let next_path = path_with_segment(state.path, Raw(value))
+          [path_eval_state(Value::null(), next_path, true)]
+        }
+        _ => raise TypeError("Path must be specified as an array")
       }
-    _ => raise TypeError("Path must be specified as an array")
+    Slice(_, _) => raise TypeError("Path must be specified as an array")
   }
 }
 
@@ -685,9 +714,10 @@ fn path_getpath_states(
     Array(parts) => {
       let mut states = [state]
       for segment in parts {
+        let step = path_step_from_value(segment)
         let next = []
         for current in states {
-          for stepped in path_getpath_step(current, segment) {
+          for stepped in path_getpath_step(current, step) {
             next.push(stepped)
           }
         }
@@ -960,7 +990,7 @@ fn path_expression(
         "Invalid path expression with result " + state.value.to_json_string(),
       )
     }
-    out.push(Value::array(state.path))
+    out.push(Value::array(path_steps_to_value(state.path)))
   }
   out
 }

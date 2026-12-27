@@ -36,7 +36,7 @@ fn dispatch_nullary_collection_builtin(
       match input {
         Object(o) => {
           let out = []
-          for k in object_keys_sorted(o) {
+          for k in o.keys() {
             out.push(Value::string(k))
           }
           [Value::array(out)]
@@ -61,7 +61,7 @@ fn dispatch_nullary_collection_builtin(
         }
         Object(o) => {
           let mut acc = Value::null()
-          for kv in object_entries_sorted(o) {
+          for kv in object_entries_in_order(o) {
             acc = json_add_pair(acc, kv.1)
           }
           [acc]
