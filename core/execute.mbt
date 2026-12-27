@@ -257,6 +257,7 @@ priv struct RuntimeContext {
   mut current_filter_closures : RuntimeFilterClosure?
   mut next_filter_closure_id : Int32
   mut call_depth : Int32
+  mut filter_closure_depth : Int32
   mut pending_tail_call : PendingTailCall?
   host : RuntimeHost
   mut input_next : (() -> Value? raise EvalError)?
@@ -270,6 +271,7 @@ fn RuntimeContext::with_host(host : RuntimeHost) -> RuntimeContext {
     current_filter_closures: None,
     next_filter_closure_id: 0,
     call_depth: 0,
+    filter_closure_depth: 0,
     pending_tail_call: None,
     host,
     input_next: None,
@@ -474,6 +476,15 @@ fn find_runtime_filter_closure(
 }
 
 ///|
+fn filter_closure_ref_name(filter : Filter) -> String? {
+  match filter {
+    Builtin(name) => Some(name)
+    Call(name, args) if args.length() == 0 => Some(name)
+    _ => None
+  }
+}
+
+///|
 fn eval_runtime_filter_closure(
   runtime : RuntimeContext,
   closure : RuntimeFilterClosure,
@@ -482,6 +493,14 @@ fn eval_runtime_filter_closure(
   tail~ : Bool = false,
   once~ : Bool = true,
 ) -> Bool raise EvalError {
+  if runtime.filter_closure_depth >= runtime.host.max_call_depth {
+    raise TypeError("Function call depth exceeded")
+  }
+  let previous_closure_depth = runtime.filter_closure_depth
+  runtime.filter_closure_depth = previous_closure_depth + 1
+  defer {
+    runtime.filter_closure_depth = previous_closure_depth
+  }
   let previous_definitions = runtime.current_definitions
   let prev_closures = runtime.current_filter_closures
   runtime.current_definitions = closure.definitions
@@ -556,15 +575,24 @@ fn eval_runtime_def_call(
         ) {
         closure_args.push(current_args[i])
       } else {
-        let closure_name = fresh_filter_closure_name(runtime)
-        closure_args.push(Filter::builtin(closure_name))
-        closure_seeds.push({
-          name: closure_name,
-          arg: current_args[i],
-          env: clone_runtime_env(current_env),
-          definitions: call_site_definitions,
-          closures: call_site_closures,
-        })
+        let reused = match filter_closure_ref_name(current_args[i]) {
+          Some(name) =>
+            find_runtime_filter_closure(call_site_closures, name) is Some(_)
+          None => false
+        }
+        if reused {
+          closure_args.push(current_args[i])
+        } else {
+          let closure_name = fresh_filter_closure_name(runtime)
+          closure_args.push(Filter::builtin(closure_name))
+          closure_seeds.push({
+            name: closure_name,
+            arg: current_args[i],
+            env: clone_runtime_env(current_env),
+            definitions: call_site_definitions,
+            closures: call_site_closures,
+          })
+        }
       }
     }
     let expanded = lower_filter_def_call(

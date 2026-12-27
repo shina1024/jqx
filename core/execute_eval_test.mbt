@@ -466,6 +466,60 @@ test "tail calls pass through single-output helper definitions" {
     ),
     [Value::number(0.0)],
   )
+  @debug.assert_eq(
+    must_execute(
+      compile(
+        "def id: .; def f(g): if . == 0 then 0 else . - 1 | g | f(g) end; 10000 | f(id)",
+      ),
+      null_json,
+    ),
+    [Value::number(0.0)],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile(
+        "def id: .; def apply(g): g; def f: if . == 0 then 0 else . - 1 | apply(id) | f end; 10000 | f",
+      ),
+      null_json,
+    ),
+    [Value::number(0.0)],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile(
+        "def apply(g): g; def later: .; def f: if . == 0 then 0 else . - 1 | apply(later) | f end; 10000 | f",
+      ),
+      null_json,
+    ),
+    [Value::number(0.0)],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile(
+        "def id: .; def apply(g): g; def f(g): if . == 0 then 0 else . - 1 | apply(g) | f(g) end; 10000 | f(id)",
+      ),
+      null_json,
+    ),
+    [Value::number(0.0)],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile(
+        "def f(g): if . == 0 then 0 else . - 1 | g | f(g) end; 100 | f((0,0))",
+      ),
+      null_json,
+    ),
+    [Value::number(0.0), Value::number(0.0)],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile(
+        "def apply(g): g; def f($x): if . == 0 then 0 else . - 1 | apply($x) | f($x) end; 100 | f((0,0))",
+      ),
+      null_json,
+    ),
+    [Value::number(0.0), Value::number(0.0)],
+  )
 }
 
 ///|
@@ -495,6 +549,30 @@ test "tail call step budget allows exactly the configured steps" {
     _ => false
   }) else {
     fail("expected tail call step budget error")
+  }
+}
+
+///|
+test "filter closure depth stays bounded" {
+  let host = RuntimeHost::default().with_limits(
+    max_call_depth=8,
+    max_value_depth=10000,
+    max_tail_call_steps=1000,
+  )
+  guard (try
+    execute_with_host(
+      compile(
+        "def f(g): if . == 0 then 0 else . - 1 | g | f(g | . + 1) end; 2 | f(.)",
+      ),
+      Value::null(),
+      host,
+    )
+  catch {
+    err => err.to_string() == "Function call depth exceeded"
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected filter closure depth limit error")
   }
 }
 

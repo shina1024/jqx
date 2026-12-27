@@ -192,6 +192,36 @@
     "compat_status": "pass"
   },
   {
+    "name": "def-tail-recursion-filter-closure",
+    "filter": "def id: .; def f(g): if . == 0 then 0 else . - 1 | g | f(g) end; 10000 | f(id)",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "def-tail-recursion-parameterized-helper",
+    "filter": "def id: .; def apply(g): g; def f: if . == 0 then 0 else . - 1 | apply(id) | f end; 10000 | f",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "def-tail-recursion-later-helper-arg",
+    "filter": "def apply(g): g; def later: .; def f: if . == 0 then 0 else . - 1 | apply(later) | f end; 10000 | f",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "def-tail-recursion-closure-param-helper",
+    "filter": "def id: .; def apply(g): g; def f(g): if . == 0 then 0 else . - 1 | apply(g) | f(g) end; 10000 | f(id)",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "def-filter-closure-multi-output",
+    "filter": "def f(g): if . == 0 then 0 else . - 1 | g | f(g) end; 100 | f((0,0))",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
     "name": "pow-basic",
     "filter": "pow(2;10)",
     "input": "null",

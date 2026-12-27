@@ -162,39 +162,91 @@ fn eval_filter(
 }
 
 ///|
-fn runtime_def_call_is_single(
+fn runtime_call_is_single(
   definitions : RuntimeDefinition?,
   closures : RuntimeFilterClosure?,
   name : String,
+  args : Array[Filter],
+  depth : Int32,
+  expand_parameterized_calls : Bool,
 ) -> Bool {
-  let mut scope = definitions
-  let mut current_name = name
-  let seen : Array[String] = []
-  while true {
-    if seen.contains(current_name) {
-      return false
-    }
-    seen.push(current_name)
-    if find_runtime_filter_closure(closures, current_name) is Some(_) {
-      return false
-    }
-    match find_runtime_definition(scope, current_name, 0) {
-      None => return false
-      Some(def_) =>
-        match def_.body {
-          Builtin(next_name) => {
-            scope = Some(def_)
-            current_name = next_name
-          }
-          Call(next_name, args) if args.length() == 0 => {
-            scope = Some(def_)
-            current_name = next_name
-          }
-          body => return filter_is_single(body)
-        }
-    }
+  if depth >= 32 {
+    return false
   }
-  false
+  if args.length() > 0 {
+    if !expand_parameterized_calls {
+      return false
+    }
+    match find_runtime_definition(definitions, name, args.length()) {
+      None => false
+      Some(def_) => {
+        for arg in args {
+          if !runtime_filter_is_single_in_scope(
+              definitions,
+              closures,
+              arg,
+              depth + 1,
+              expand_parameterized_calls,
+            ) {
+            return false
+          }
+        }
+        let placeholder_args = []
+        for _ in def_.params {
+          placeholder_args.push(Filter::identity())
+        }
+        let body = lower_filter_param_refs(
+          def_.body,
+          def_.params,
+          placeholder_args,
+        )
+        runtime_filter_is_single_in_scope(
+          Some(def_),
+          closures,
+          body,
+          depth + 1,
+          false,
+        )
+      }
+    }
+  } else {
+    let mut scope = definitions
+    let mut current_name = name
+    let seen : Array[String] = []
+    while true {
+      if seen.contains(current_name) {
+        return false
+      }
+      seen.push(current_name)
+      match find_runtime_filter_closure(closures, current_name) {
+        Some(closure) =>
+          return runtime_filter_is_single_in_scope(
+            closure.definitions,
+            closure.closures,
+            closure.arg,
+            depth + 1,
+            expand_parameterized_calls,
+          )
+        None => ()
+      }
+      match find_runtime_definition(scope, current_name, 0) {
+        None => return false
+        Some(def_) =>
+          match def_.body {
+            Builtin(next_name) => {
+              scope = Some(def_)
+              current_name = next_name
+            }
+            Call(next_name, next_args) if next_args.length() == 0 => {
+              scope = Some(def_)
+              current_name = next_name
+            }
+            body => return filter_is_single(body)
+          }
+      }
+    }
+    false
+  }
 }
 
 ///|
@@ -206,6 +258,7 @@ fn runtime_filter_is_single_in_scope(
   closures : RuntimeFilterClosure?,
   filter : Filter,
   depth : Int32,
+  expand_parameterized_calls : Bool,
 ) -> Bool {
   if depth >= 32 {
     return false
@@ -229,6 +282,7 @@ fn runtime_filter_is_single_in_scope(
             closures,
             kv.1,
             depth + 1,
+            expand_parameterized_calls,
           ) {
           return false
         }
@@ -239,30 +293,80 @@ fn runtime_filter_is_single_in_scope(
       false
     Foreach(_, _, _, _, _) | TryCatch(_, _) => false
     Pipe(left, right) =>
-      runtime_filter_is_single_in_scope(definitions, closures, left, depth + 1) &&
-      runtime_filter_is_single_in_scope(definitions, closures, right, depth + 1)
+      runtime_filter_is_single_in_scope(
+        definitions,
+        closures,
+        left,
+        depth + 1,
+        expand_parameterized_calls,
+      ) &&
+      runtime_filter_is_single_in_scope(
+        definitions,
+        closures,
+        right,
+        depth + 1,
+        expand_parameterized_calls,
+      )
     As(value, _, body) =>
-      runtime_filter_is_single_in_scope(definitions, closures, value, depth + 1) &&
-      runtime_filter_is_single_in_scope(definitions, closures, body, depth + 1)
+      runtime_filter_is_single_in_scope(
+        definitions,
+        closures,
+        value,
+        depth + 1,
+        expand_parameterized_calls,
+      ) &&
+      runtime_filter_is_single_in_scope(
+        definitions,
+        closures,
+        body,
+        depth + 1,
+        expand_parameterized_calls,
+      )
     IfElse(cond, then_branch, else_branch) =>
-      runtime_filter_is_single_in_scope(definitions, closures, cond, depth + 1) &&
+      runtime_filter_is_single_in_scope(
+        definitions,
+        closures,
+        cond,
+        depth + 1,
+        expand_parameterized_calls,
+      ) &&
       runtime_filter_is_single_in_scope(
         definitions,
         closures,
         then_branch,
         depth + 1,
+        expand_parameterized_calls,
       ) &&
       runtime_filter_is_single_in_scope(
         definitions,
         closures,
         else_branch,
         depth + 1,
+        expand_parameterized_calls,
       )
     Fallback(left, right) =>
-      runtime_filter_is_single_in_scope(definitions, closures, left, depth + 1) &&
-      runtime_filter_is_single_in_scope(definitions, closures, right, depth + 1)
+      runtime_filter_is_single_in_scope(
+        definitions,
+        closures,
+        left,
+        depth + 1,
+        expand_parameterized_calls,
+      ) &&
+      runtime_filter_is_single_in_scope(
+        definitions,
+        closures,
+        right,
+        depth + 1,
+        expand_parameterized_calls,
+      )
     Not(inner) | Try(inner) | Label(_, inner) =>
-      runtime_filter_is_single_in_scope(definitions, closures, inner, depth + 1)
+      runtime_filter_is_single_in_scope(
+        definitions,
+        closures,
+        inner,
+        depth + 1,
+        expand_parameterized_calls,
+      )
     And(left, right)
     | Or(left, right)
     | Eq(left, right)
@@ -276,8 +380,20 @@ fn runtime_filter_is_single_in_scope(
     | Mul(left, right)
     | Div(left, right)
     | Mod(left, right) =>
-      runtime_filter_is_single_in_scope(definitions, closures, left, depth + 1) &&
-      runtime_filter_is_single_in_scope(definitions, closures, right, depth + 1)
+      runtime_filter_is_single_in_scope(
+        definitions,
+        closures,
+        left,
+        depth + 1,
+        expand_parameterized_calls,
+      ) &&
+      runtime_filter_is_single_in_scope(
+        definitions,
+        closures,
+        right,
+        depth + 1,
+        expand_parameterized_calls,
+      )
     Scope(local_defs, body) => {
       let mut scope = definitions
       for def_ in local_defs {
@@ -289,12 +405,32 @@ fn runtime_filter_is_single_in_scope(
           parent: scope,
         })
       }
-      runtime_filter_is_single_in_scope(scope, closures, body, depth + 1)
+      runtime_filter_is_single_in_scope(
+        scope,
+        closures,
+        body,
+        depth + 1,
+        expand_parameterized_calls,
+      )
     }
-    Builtin(name) => runtime_def_call_is_single(definitions, closures, name)
-    Call(name, args) if args.length() == 0 =>
-      runtime_def_call_is_single(definitions, closures, name)
-    Call(_, _) => false
+    Builtin(name) =>
+      runtime_call_is_single(
+        definitions,
+        closures,
+        name,
+        [],
+        depth + 1,
+        expand_parameterized_calls,
+      )
+    Call(name, args) =>
+      runtime_call_is_single(
+        definitions,
+        closures,
+        name,
+        args,
+        depth + 1,
+        expand_parameterized_calls,
+      )
   }
 }
 
@@ -305,6 +441,7 @@ fn runtime_filter_is_single(runtime : RuntimeContext, filter : Filter) -> Bool {
     runtime.current_filter_closures,
     filter,
     0,
+    true,
   )
 }
 
