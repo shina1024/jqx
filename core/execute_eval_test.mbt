@@ -456,3 +456,33 @@ test "tail call step budget allows exactly the configured steps" {
     fail("expected tail call step budget error")
   }
 }
+
+///|
+test "recurse walks deeply nested values iteratively" {
+  let mut deep = Value::null()
+  for _ in 0..<9000 {
+    deep = Value::array([deep])
+  }
+  @debug.assert_eq(must_execute(compile("recurse(.[]?)"), deep).length(), 9001)
+  @debug.assert_eq(
+    must_execute(compile("limit(9001; recurse(.[0]?))"), deep).length(),
+    9001,
+  )
+}
+
+///|
+test "generic multi-valued recurse enforces the value depth limit" {
+  let host = RuntimeHost::default().with_limits(
+    max_call_depth=64,
+    max_value_depth=50,
+  )
+  guard (try
+    execute_with_host(compile("recurse(1, 2)"), Value::null(), host)
+  catch {
+    err => err.to_string() == "Recursion too deep"
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected recurse depth error")
+  }
+}

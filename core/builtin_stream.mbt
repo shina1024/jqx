@@ -37,28 +37,41 @@ fn call_parse_nth_index(value : Value) -> Int32? raise EvalError {
 }
 
 ///|
-fn append_combinations_recursive(
-  groups : Array[Array[Value]],
-  depth : Int32,
-  current : Array[Value],
-  out : Array[Value],
-) -> Unit {
-  if depth >= groups.length() {
-    out.push(Value::array(current.copy()))
-    return
-  }
-  let group = groups[depth]
-  for value in group {
-    current.push(value)
-    append_combinations_recursive(groups, depth + 1, current, out)
-    ignore(current.pop())
-  }
-}
-
-///|
 fn combinations_from_groups(groups : Array[Array[Value]]) -> Array[Value] {
   let out = []
-  append_combinations_recursive(groups, 0, [], out)
+  let group_count = groups.length()
+  if group_count == 0 {
+    out.push(Value::array([]))
+    return out
+  }
+  for group in groups {
+    if group.length() == 0 {
+      return out
+    }
+  }
+  let indexes = []
+  for _ in 0..<group_count {
+    indexes.push(0)
+  }
+  while true {
+    let combination = []
+    for i in 0..<group_count {
+      combination.push(groups[i][indexes[i]])
+    }
+    out.push(Value::array(combination))
+    let mut pos = group_count - 1
+    while pos >= 0 {
+      indexes[pos] += 1
+      if indexes[pos] < groups[pos].length() {
+        break
+      }
+      indexes[pos] = 0
+      pos -= 1
+    }
+    if pos < 0 {
+      break
+    }
+  }
   out
 }
 

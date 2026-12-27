@@ -66,3 +66,21 @@ test "json reader accepts values split across chunks" {
     _ => fail("expected object after completing chunk")
   }
 }
+
+///|
+test "json reader feed drops fully consumed text and keeps line numbers" {
+  let reader = JsonReader::new(mode=Values)
+  for i in 0..<1000 {
+    reader.feed("1\n")
+    match reader.next() {
+      Some(Value(Number(number, _))) => @debug.assert_eq(number, 1.0)
+      _ => fail("expected number")
+    }
+    @debug.assert_eq(reader.last_line(), i + 1)
+    @debug.assert_eq(reader.text.length(), 2)
+  }
+  match reader.next() {
+    None => ()
+    _ => fail("expected end of current chunk")
+  }
+}

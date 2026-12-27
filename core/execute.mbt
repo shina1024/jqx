@@ -153,17 +153,23 @@ fn eval_error_without_prefix(err : EvalError) -> EvalError {
 
 ///|
 fn append_recurse_values(input : Value, out : Array[Value]) -> Unit {
-  out.push(input)
-  match input {
-    Object(o) =>
-      for kv in object_entries_in_order(o) {
-        append_recurse_values(kv.1, out)
+  let stack = [input]
+  while stack.length() > 0 {
+    let value = stack.pop().unwrap()
+    out.push(value)
+    match value {
+      Object(o) => {
+        let entries = object_entries_in_order(o)
+        for i = entries.length() - 1; i >= 0; i = i - 1 {
+          stack.push(entries[i].1)
+        }
       }
-    Array(a) =>
-      for v in a {
-        append_recurse_values(v, out)
-      }
-    _ => ()
+      Array(a) =>
+        for i = a.length() - 1; i >= 0; i = i - 1 {
+          stack.push(a[i])
+        }
+      _ => ()
+    }
   }
 }
 

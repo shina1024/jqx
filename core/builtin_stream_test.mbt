@@ -37,3 +37,17 @@ test "repeat stops when its expression is empty" {
     [],
   )
 }
+
+///|
+test "combinations handles many groups iteratively" {
+  let groups = []
+  for _ in 0..<10000 {
+    groups.push(Value::array([Value::number(1.0)]))
+  }
+  let out = must_execute(compile("combinations"), Value::array(groups))
+  guard out.length() == 1 else { fail("expected one combination") }
+  match out[0] {
+    Array(items) => @debug.assert_eq(items.length(), 10000)
+    _ => fail("expected combination array")
+  }
+}

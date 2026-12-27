@@ -128,6 +128,19 @@ fn JsonReader::new_parse(max_depth : Int32) -> JsonReader {
 
 ///|
 pub fn JsonReader::feed(self : JsonReader, chunk : StringView) -> Unit {
+  let len = self.text.length()
+  if len == 0 {
+    self.text = chunk.to_owned()
+    return
+  }
+  if self.offset >= len {
+    ignore(self.line_for_position(self.offset))
+    self.text = chunk.to_owned()
+    self.offset = 0
+    self.counted_through = 0
+    self.token_end = 0
+    return
+  }
   self.text = self.text + chunk.to_owned()
 }
 

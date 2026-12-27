@@ -1220,6 +1220,78 @@ fn eval_until(
 }
 
 ///|
+priv enum RecurseWork {
+  RecurseVisit(Value, Int32)
+  RecurseCheck(Value, Int32)
+}
+
+///|
+fn recurse_iter_prefix(filter : Filter) -> (Array[Filter], Bool)? {
+  let stages = flatten_pipe(filter)
+  let stage_count = stages.length()
+  if stage_count == 0 {
+    return None
+  }
+  let optional = match stages[stage_count - 1] {
+    Iter => false
+    IterOpt => true
+    _ => return None
+  }
+  let prefix = []
+  let prefix_len = stage_count - 1
+  for i in 0..<prefix_len {
+    if !filter_is_single(stages[i]) {
+      return None
+    }
+    prefix.push(stages[i])
+  }
+  Some((prefix, optional))
+}
+
+///|
+fn eval_recurse_prefix(
+  runtime : RuntimeContext,
+  prefix : Array[Filter],
+  value : Value,
+  env : Map[String, Value],
+) -> Array[Value] raise EvalError {
+  if prefix.length() == 0 {
+    return [value]
+  }
+  let out = []
+  ignore(
+    eval_stages(runtime, prefix, 0, value, env, fn(container) {
+      out.push(container)
+      false
+    }),
+  )
+  out
+}
+
+///|
+fn recurse_iter_children(
+  value : Value,
+  optional : Bool,
+) -> Array[Value] raise EvalError {
+  match value {
+    Array(items) => items
+    Object(obj) => {
+      let out = []
+      for kv in object_entries_in_order(obj) {
+        out.push(kv.1)
+      }
+      out
+    }
+    _ =>
+      if optional {
+        []
+      } else {
+        raise TypeError("Cannot iterate over " + json_type_with_value(value))
+      }
+  }
+}
+
+///|
 fn eval_recurse(
   runtime : RuntimeContext,
   next_filter : Filter,
@@ -1228,34 +1300,112 @@ fn eval_recurse(
   env : Map[String, Value],
   next : (Value) -> Bool raise EvalError,
 ) -> Bool raise EvalError {
-  eval_recurse_visit(runtime, next_filter, cond_filter, env, next, input)
+  let iter_spec = recurse_iter_prefix(next_filter)
+  let single_next = filter_is_single(next_filter)
+  let stack : Array[RecurseWork] = [RecurseVisit(input, 0)]
+  while stack.length() > 0 {
+    match stack.pop().unwrap() {
+      RecurseVisit(value, depth) => {
+        if depth > runtime.host.max_value_depth {
+          raise TypeError("Recursion too deep")
+        }
+        if next(value) {
+          return true
+        }
+        match iter_spec {
+          Some((prefix, optional)) =>
+            for container in eval_recurse_prefix(runtime, prefix, value, env) {
+              let children = recurse_iter_children(container, optional)
+              for i = children.length() - 1; i >= 0; i = i - 1 {
+                let child = children[i]
+                match cond_filter {
+                  Some(_) => stack.push(RecurseCheck(child, depth + 1))
+                  None => stack.push(RecurseVisit(child, depth + 1))
+                }
+              }
+            }
+          None =>
+            if single_next {
+              ignore(
+                eval_filter(runtime, next_filter, value, env, fn(candidate) {
+                  match cond_filter {
+                    Some(_) => stack.push(RecurseCheck(candidate, depth + 1))
+                    None => stack.push(RecurseVisit(candidate, depth + 1))
+                  }
+                  false
+                }),
+              )
+            } else if eval_recurse_descend_recursive(
+                runtime, next_filter, cond_filter, env, next, value, depth,
+              ) {
+              return true
+            }
+        }
+      }
+      RecurseCheck(candidate, depth) => {
+        let should_descend = match cond_filter {
+          Some(cond) => filter_has_truthy_output(runtime, cond, candidate, env)
+          None => true
+        }
+        if should_descend {
+          stack.push(RecurseVisit(candidate, depth))
+        }
+      }
+    }
+  }
+  false
 }
 
 ///|
-fn eval_recurse_visit(
+fn eval_recurse_descend_recursive(
   runtime : RuntimeContext,
   next_filter : Filter,
   cond_filter : Filter?,
   env : Map[String, Value],
   next : (Value) -> Bool raise EvalError,
   value : Value,
+  depth : Int32,
 ) -> Bool raise EvalError {
-  if next(value) {
-    return true
-  }
   eval_filter(runtime, next_filter, value, env, fn(candidate) raise EvalError {
     let should_descend = match cond_filter {
       None => true
       Some(cond) => filter_has_truthy_output(runtime, cond, candidate, env)
     }
     if should_descend {
-      eval_recurse_visit(
-        runtime, next_filter, cond_filter, env, next, candidate,
+      eval_recurse_visit_recursive(
+        runtime,
+        next_filter,
+        cond_filter,
+        env,
+        next,
+        candidate,
+        depth + 1,
       )
     } else {
       false
     }
   })
+}
+
+///|
+fn eval_recurse_visit_recursive(
+  runtime : RuntimeContext,
+  next_filter : Filter,
+  cond_filter : Filter?,
+  env : Map[String, Value],
+  next : (Value) -> Bool raise EvalError,
+  value : Value,
+  depth : Int32,
+) -> Bool raise EvalError {
+  if depth > runtime.host.max_value_depth {
+    raise TypeError("Recursion too deep")
+  }
+  if next(value) {
+    return true
+  }
+  eval_recurse_descend_recursive(
+    runtime, next_filter, cond_filter, env, next, value, depth,
+  )
 }
 
 ///|
