@@ -903,6 +903,94 @@ test "run cli formats unknown function and plural compile errors" {
 }
 
 ///|
+test "run cli formats object key recovery diagnostics" {
+  let double_colon = run_cli(["jqx", "-n", "{\"a\"::1}"], "")
+  @debug.assert_eq(double_colon.stdout_lines, [])
+  @debug.assert_eq(double_colon.stderr_lines, [
+    "jqx: error: syntax error, unexpected ':' at <top-level>, line 1, column 6:",
+    "    {\"a\"::1}", "         ^", "jqx: error: May need parentheses around object key expression at <top-level>, line 1, column 2:",
+    "    {\"a\"::1}", "     ^^^^^", "jqx: 2 compile errors",
+  ])
+  @debug.assert_eq(double_colon.exit_code, Some(3))
+  let multi_entry = run_cli(["jqx", "-n", "{\"a\":1, \"b\": 2:3}"], "")
+  @debug.assert_eq(multi_entry.stderr_lines, [
+    "jqx: error: syntax error, unexpected ':', expecting '}' at <top-level>, line 1, column 15:",
+    "    {\"a\":1, \"b\": 2:3}", "                  ^", "jqx: error: May need parentheses around object key expression at <top-level>, line 1, column 2:",
+    "    {\"a\":1, \"b\": 2:3}", "     ^^^^^^^^^^^^^^", "jqx: 2 compile errors",
+  ])
+  @debug.assert_eq(multi_entry.exit_code, Some(3))
+  let colon_key = run_cli(["jqx", "-n", "{:1}"], "")
+  @debug.assert_eq(colon_key.stderr_lines, [
+    "jqx: error: syntax error, unexpected ':' at <top-level>, line 1, column 2:",
+    "    {:1}", "     ^", "jqx: error: May need parentheses around object key expression at <top-level>, line 1, column 2:",
+    "    {:1}", "     ^", "jqx: 2 compile errors",
+  ])
+  @debug.assert_eq(colon_key.exit_code, Some(3))
+  let array_value = run_cli(["jqx", "-n", "{\"a\": [1:2]}"], "")
+  @debug.assert_eq(array_value.stderr_lines, [
+    "jqx: error: syntax error, unexpected ':', expecting '|' or ',' or ']' at <top-level>, line 1, column 9:",
+    "    {\"a\": [1:2]}", "            ^", "jqx: 1 compile error",
+  ])
+  @debug.assert_eq(array_value.exit_code, Some(3))
+  let nested = run_cli(["jqx", "-n", "{\"a\": {b::1}}"], "")
+  @debug.assert_eq(nested.stderr_lines, [
+    "jqx: error: syntax error, unexpected ':' at <top-level>, line 1, column 10:",
+    "    {\"a\": {b::1}}", "             ^", "jqx: error: May need parentheses around object key expression at <top-level>, line 1, column 8:",
+    "    {\"a\": {b::1}}", "           ^^^", "jqx: 2 compile errors",
+  ])
+  @debug.assert_eq(nested.exit_code, Some(3))
+  let function_arg = run_cli(["jqx", "-n", "{\"a\": f(1:2)}"], "")
+  @debug.assert_eq(function_arg.stderr_lines, [
+    "jqx: error: syntax error, unexpected ':', expecting ';' or ')' at <top-level>, line 1, column 10:",
+    "    {\"a\": f(1:2)}", "             ^", "jqx: error: May need parentheses around object key expression at <top-level>, line 1, column 2:",
+    "    {\"a\": f(1:2)}", "     ^^^^^^^^^", "jqx: 2 compile errors",
+  ])
+  @debug.assert_eq(function_arg.exit_code, Some(3))
+  let recovered_colon = run_cli(
+    ["jqx", "-n", "{\"a\":1, \"b\":2:, \"c\":3}"],
+    "",
+  )
+  @debug.assert_eq(recovered_colon.stderr_lines, [
+    "jqx: error: syntax error, unexpected ':', expecting '}' at <top-level>, line 1, column 14:",
+    "    {\"a\":1, \"b\":2:, \"c\":3}", "                 ^", "jqx: error: May need parentheses around object key expression at <top-level>, line 1, column 2:",
+    "    {\"a\":1, \"b\":2:, \"c\":3}", "     ^^^^^^^^^^^^^^^^^^", "jqx: 2 compile errors",
+  ])
+  @debug.assert_eq(recovered_colon.exit_code, Some(3))
+}
+
+///|
+test "run cli formats dot-dot recovery diagnostics" {
+  let dot_dot = run_cli(["jqx", "-n", ". .."], "")
+  @debug.assert_eq(dot_dot.stdout_lines, [])
+  @debug.assert_eq(dot_dot.stderr_lines, [
+    "jqx: error: syntax error, unexpected .. at <top-level>, line 1, column 3:",
+    "    . ..", "      ^^", "jqx: error: try .[\"field\"] instead of .field for unusually named fields at <top-level>, line 1, column 1:",
+    "    . ..", "    ^^^^", "jqx: 2 compile errors",
+  ])
+  @debug.assert_eq(dot_dot.exit_code, Some(3))
+  let ellipsis = run_cli(["jqx", "-n", ". ..."], "")
+  @debug.assert_eq(ellipsis.stderr_lines, [
+    "jqx: error: syntax error, unexpected .. at <top-level>, line 1, column 3:",
+    "    . ...", "      ^^", "jqx: error: try .[\"field\"] instead of .field for unusually named fields at <top-level>, line 1, column 1:",
+    "    . ...", "    ^^^^", "jqx: 2 compile errors",
+  ])
+  @debug.assert_eq(ellipsis.exit_code, Some(3))
+  let postfix = run_cli(["jqx", "-n", ".a . .."], "")
+  @debug.assert_eq(postfix.stderr_lines, [
+    "jqx: error: syntax error, unexpected .., expecting FORMAT or QQSTRING_START or '[' at <top-level>, line 1, column 6:",
+    "    .a . ..", "         ^^", "jqx: 1 compile error",
+  ])
+  @debug.assert_eq(postfix.exit_code, Some(3))
+  let multiline = run_cli(["jqx", "-n", ".\n.."], "")
+  @debug.assert_eq(multiline.stderr_lines, [
+    "jqx: error: syntax error, unexpected .. at <top-level>, line 2, column 1:",
+    "    ..", "    ^^", "jqx: error: try .[\"field\"] instead of .field for unusually named fields at <top-level>, line 1, column 1:",
+    "    .", "    ^", "jqx: 2 compile errors",
+  ])
+  @debug.assert_eq(multiline.exit_code, Some(3))
+}
+
+///|
 test "run cli formats blank filter as compile error" {
   let result = run_cli(["jqx", "-n", ""], "")
   @debug.assert_eq(result.stdout_lines, [])

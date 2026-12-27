@@ -1986,5 +1986,95 @@
     ],
     "jqx_use_stdin": true,
     "compat_status": "pass"
+  },
+  {
+    "name": "object-key-hint-double-colon",
+    "filter": "{\"a\"::1}",
+    "input": "null",
+    "expect_error": true,
+    "expect_error_mode": "strict",
+    "source_kind": "compile_fail",
+    "compat_status": "pass"
+  },
+  {
+    "name": "object-key-hint-multi-entry",
+    "filter": "{\"a\":1, \"b\": 2:3}",
+    "input": "null",
+    "expect_error": true,
+    "expect_error_mode": "strict",
+    "source_kind": "compile_fail",
+    "compat_status": "pass"
+  },
+  {
+    "name": "object-key-hint-missing-key",
+    "filter": "{:1}",
+    "input": "null",
+    "expect_error": true,
+    "expect_error_mode": "strict",
+    "source_kind": "compile_fail",
+    "compat_status": "pass"
+  },
+  {
+    "name": "object-key-hint-suppressed-in-array",
+    "filter": "{\"a\": [1:2]}",
+    "input": "null",
+    "expect_error": true,
+    "expect_error_mode": "strict",
+    "source_kind": "compile_fail",
+    "compat_status": "pass"
+  },
+  {
+    "name": "object-key-hint-nested",
+    "filter": "{\"a\": {b::1}}",
+    "input": "null",
+    "expect_error": true,
+    "expect_error_mode": "strict",
+    "source_kind": "compile_fail",
+    "compat_status": "pass"
+  },
+  {
+    "name": "object-key-hint-function-arg",
+    "filter": "{\"a\": f(1:2)}",
+    "input": "null",
+    "expect_error": true,
+    "expect_error_mode": "strict",
+    "source_kind": "compile_fail",
+    "compat_status": "pass"
+  },
+  {
+    "name": "object-key-hint-recovered-colon",
+    "filter": "{\"a\":1, \"b\":2:, \"c\":3}",
+    "input": "null",
+    "expect_error": true,
+    "expect_error_mode": "strict",
+    "source_kind": "compile_fail",
+    "compat_status": "pass"
+  },
+  {
+    "name": "dot-dot-unusual-field-hint",
+    "filter": ". ..",
+    "input": "null",
+    "expect_error": true,
+    "expect_error_mode": "strict",
+    "source_kind": "compile_fail",
+    "compat_status": "pass"
+  },
+  {
+    "name": "dot-dot-ellipsis-unusual-field-hint",
+    "filter": ". ...",
+    "input": "null",
+    "expect_error": true,
+    "expect_error_mode": "strict",
+    "source_kind": "compile_fail",
+    "compat_status": "pass"
+  },
+  {
+    "name": "dot-dot-postfix-token",
+    "filter": ".a . ..",
+    "input": "null",
+    "expect_error": true,
+    "expect_error_mode": "strict",
+    "source_kind": "compile_fail",
+    "compat_status": "pass"
   }
 ]

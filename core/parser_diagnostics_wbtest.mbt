@@ -21,6 +21,38 @@ fn has_no_compile_diagnostic(diag : CompileDiagnostic?) -> Bool {
 }
 
 ///|
+fn compile_diagnostic_lines(source : String) -> Array[String]? {
+  try compile(source) catch {
+    Diagnostics(lines) => Some(lines)
+    _ => None
+  } noraise {
+    _ => None
+  }
+}
+
+///|
+fn compile_diagnostics_match(
+  source : String,
+  expected_count : Int32,
+  first_message : String,
+  hint_column : Int32,
+) -> Bool {
+  match compile_diagnostic_lines(source) {
+    Some(lines) =>
+      lines.length() == expected_count &&
+      lines[0].contains(first_message) &&
+      (
+        expected_count == 1 ||
+        lines[1] ==
+        "May need parentheses around object key expression at <top-level>, line 1, column " +
+        hint_column.to_string() +
+        ":"
+      )
+    None => false
+  }
+}
+
+///|
 fn is_unknown_variable_diagnostic(
   diag : CompileDiagnostic?,
   name : String,
@@ -472,5 +504,109 @@ test "compile accepts bracket multi slices" {
     _ => true
   }) else {
     fail("expected mixed key and slice bracket parse")
+  }
+}
+
+///|
+test "compile reports object key recovery hints" {
+  let cases : Array[(String, Int32, String, Int32)] = [
+    ("{\"a\"::1}", 2, "unexpected ':'", 2),
+    ("{\"a\":1:2}", 2, "unexpected ':', expecting '}'", 2),
+    ("{\"a\":1, \"b\": 2:3}", 2, "unexpected ':', expecting '}'", 2),
+    ("{\"a\": 1, \"b\"::2}", 2, "unexpected ':'", 10),
+    ("{\"a\":1, \"b\":2:, \"c\":3}", 2, "unexpected ':', expecting '}'", 2),
+    ("{a:1:, b:2}", 2, "unexpected ':', expecting '}'", 2),
+    ("{:1}", 2, "unexpected ':'", 2),
+    ("{a b:1}", 2, "unexpected IDENT, expecting '}'", 2),
+    ("{a + b:1}", 2, "unexpected '+', expecting '}'", 2),
+    ("{a[0]:1}", 2, "unexpected '[', expecting '}'", 2),
+    ("{(a b):1}", 2, "unexpected IDENT, expecting '|' or ',' or ')'", 2),
+    (
+      "{(\"a\" \"b\"):1}", 2, "unexpected QQSTRING_START, expecting '|' or ',' or ')'",
+      2,
+    ),
+    ("{\"a\": f(1:2)}", 2, "unexpected ':', expecting ';' or ')'", 2),
+    ("{\"a\": @:1}", 2, "unexpected INVALID_CHARACTER", 2),
+    ("{..:2}", 2, "unexpected ..", 2),
+    ("{\"a\": {b::1}}", 2, "unexpected ':'", 8),
+    ("{\"a\": [1:2]}", 1, "expecting '|' or ',' or ']'", 0),
+    ("{\"a\": (1:2)}", 1, "expecting '|' or ',' or ')'", 0),
+    ("{a:1:}", 1, "unexpected ':', expecting '}'", 0),
+    ("{1}", 1, "unexpected LITERAL", 0),
+    ("{\"a\" 1}", 1, "unexpected LITERAL, expecting '}'", 0),
+    ("{a:1,,}", 1, "unexpected ','", 0),
+    ("{(0):1}", 1, "Cannot use number (0) as object key", 0),
+    ("{\"a\": \"b\\q\"}", 1, "Invalid escape", 0),
+  ]
+  for case in cases {
+    if !compile_diagnostics_match(case.0, case.1, case.2, case.3) {
+      fail("unexpected object key diagnostics for " + case.0)
+    }
+  }
+}
+
+///|
+test "compile reports dot-dot recovery diagnostics" {
+  guard (match compile_diagnostic_lines(". ..") {
+    Some(lines) =>
+      lines.length() == 2 &&
+      lines[0] ==
+      "syntax error, unexpected .. at <top-level>, line 1, column 3:" &&
+      lines[1] ==
+      "try .[\"field\"] instead of .field for unusually named fields at <top-level>, line 1, column 1:"
+    None => false
+  }) else {
+    fail("expected dot-dot recovery diagnostics")
+  }
+  guard (match compile_diagnostic_lines(". ...") {
+    Some(lines) =>
+      lines.length() == 2 &&
+      lines[0] ==
+      "syntax error, unexpected .. at <top-level>, line 1, column 3:" &&
+      lines[1] ==
+      "try .[\"field\"] instead of .field for unusually named fields at <top-level>, line 1, column 1:"
+    None => false
+  }) else {
+    fail("expected dot-dot ellipsis recovery diagnostics")
+  }
+  guard (match compile_diagnostic_lines("map(. ..)") {
+    Some(lines) =>
+      lines.length() == 2 &&
+      lines[0] ==
+      "syntax error, unexpected .. at <top-level>, line 1, column 7:" &&
+      lines[1] ==
+      "try .[\"field\"] instead of .field for unusually named fields at <top-level>, line 1, column 5:"
+    None => false
+  }) else {
+    fail("expected nested dot-dot recovery diagnostics")
+  }
+  guard (match compile_diagnostic_lines(".a . ..") {
+    Some(lines) =>
+      lines.length() == 1 &&
+      lines[0] ==
+      "syntax error, unexpected .., expecting FORMAT or QQSTRING_START or '[' at <top-level>, line 1, column 6:"
+    None => false
+  }) else {
+    fail("expected postfix dot-dot diagnostic")
+  }
+  guard (match compile_diagnostic_lines(".a ..") {
+    Some(lines) =>
+      lines.length() == 1 &&
+      lines[0] ==
+      "syntax error, unexpected .., expecting end of file at <top-level>, line 1, column 4:"
+    None => false
+  }) else {
+    fail("expected postfix double-dot diagnostic")
+  }
+  guard (match compile_diagnostic_lines(".\n..") {
+    Some(lines) =>
+      lines.length() == 2 &&
+      lines[0] ==
+      "syntax error, unexpected .. at <top-level>, line 2, column 1:" &&
+      lines[1] ==
+      "try .[\"field\"] instead of .field for unusually named fields at <top-level>, line 1, column 1:"
+    None => false
+  }) else {
+    fail("expected multiline dot-dot recovery diagnostics")
   }
 }

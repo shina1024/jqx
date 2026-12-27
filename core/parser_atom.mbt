@@ -270,6 +270,27 @@ fn FilterCursor::parse_bracket_postfix(
   ctx : FilterCursor,
   base : Filter,
 ) -> Filter raise FilterError {
+  let result : Result[Filter, FilterError] = try
+    ctx.parse_bracket_postfix_inner(base)
+  catch {
+    err => Err(err)
+  } noraise {
+    value => Ok(value)
+  }
+  match result {
+    Ok(value) => value
+    Err(err) => {
+      ctx.error_consumed = true
+      raise err
+    }
+  }
+}
+
+///|
+fn FilterCursor::parse_bracket_postfix_inner(
+  ctx : FilterCursor,
+  base : Filter,
+) -> Filter raise FilterError {
   ctx.expect_char('[')
   ctx.skip_ws()
   if ctx.peek_char() is Some(']') {
@@ -525,6 +546,20 @@ fn FilterCursor::parse_dot_expr(ctx : FilterCursor) -> Filter raise FilterError 
     ctx.read_char() |> ignore
     return Filter::recurse()
   }
+  let dot_offset = ctx.offset - 1
+  let saved_after_dot = ctx.offset
+  ctx.skip_ws()
+  if ctx.peek_char() is Some('.') &&
+    ctx.offset + 1 < ctx.end_offset &&
+    ctx.input.unsafe_get(ctx.offset + 1).to_int().unsafe_to_char() == '.' {
+    let token_offset = ctx.offset
+    let first = "syntax error, unexpected .. " +
+      filter_position_suffix(ctx.input, token_offset)
+    let second = "try .[\"field\"] instead of .field for unusually named fields " +
+      filter_position_suffix(ctx.input, dot_offset)
+    ctx.raise_diagnostic([first, second])
+  }
+  ctx.offset = saved_after_dot
   let mut current = Filter::identity()
   match ctx.peek_char() {
     Some('[') => current = ctx.parse_bracket_postfix(current)
@@ -989,6 +1024,26 @@ fn filter_max_nesting_depth() -> Int32 {
 fn FilterCursor::parse_paren_expr(
   ctx : FilterCursor,
 ) -> Filter raise FilterError {
+  let result : Result[Filter, FilterError] = try
+    ctx.parse_paren_expr_inner()
+  catch {
+    err => Err(err)
+  } noraise {
+    value => Ok(value)
+  }
+  match result {
+    Ok(value) => value
+    Err(err) => {
+      ctx.error_consumed = true
+      raise err
+    }
+  }
+}
+
+///|
+fn FilterCursor::parse_paren_expr_inner(
+  ctx : FilterCursor,
+) -> Filter raise FilterError {
   ctx.nesting_depth += 1
   if ctx.nesting_depth > filter_max_nesting_depth() {
     ctx.raise_diagnostic_at(ctx.offset, "Filter nesting too deep")
@@ -1023,6 +1078,26 @@ fn FilterCursor::parse_paren_expr(
 
 ///|
 fn FilterCursor::parse_array_literal(
+  ctx : FilterCursor,
+) -> Filter raise FilterError {
+  let result : Result[Filter, FilterError] = try
+    ctx.parse_array_literal_inner()
+  catch {
+    err => Err(err)
+  } noraise {
+    value => Ok(value)
+  }
+  match result {
+    Ok(value) => value
+    Err(err) => {
+      ctx.error_consumed = true
+      raise err
+    }
+  }
+}
+
+///|
+fn FilterCursor::parse_array_literal_inner(
   ctx : FilterCursor,
 ) -> Filter raise FilterError {
   ctx.expect_char('[')
@@ -1087,8 +1162,85 @@ fn FilterCursor::lower_object_item_filter(
 }
 
 ///|
+priv struct ObjectKeyRecoveryState {
+  mut first_key_offset : Int32
+  mut current_key_offset : Int32
+  mut phase : Int32
+}
+
+///|
+fn filter_object_key_hint_offset(
+  ctx : FilterCursor,
+  err : FilterError,
+  state : ObjectKeyRecoveryState,
+) -> Int32? {
+  if ctx.error_consumed || filter_error_should_skip_object_hint(err) {
+    return None
+  }
+  let hint_offset = if state.phase == 2 {
+    state.first_key_offset
+  } else {
+    state.current_key_offset
+  }
+  if hint_offset < 0 {
+    return None
+  }
+  let error_offset = match filter_error_first_offset(ctx.input, err) {
+    Some(offset) => offset
+    None => ctx.offset
+  }
+  match
+    filter_find_object_recovery_colon(ctx.input, error_offset, ctx.end_offset) {
+    Some(_) => Some(hint_offset)
+    None => None
+  }
+}
+
+///|
 fn FilterCursor::parse_object_literal(
   ctx : FilterCursor,
+) -> Filter raise FilterError {
+  let state : ObjectKeyRecoveryState = {
+    first_key_offset: -1,
+    current_key_offset: -1,
+    phase: 0,
+  }
+  let result : Result[Filter, FilterError] = try
+    ctx.parse_object_literal_body(state)
+  catch {
+    err => Err(err)
+  } noraise {
+    value => Ok(value)
+  }
+  match result {
+    Ok(value) => value
+    Err(err) => {
+      match filter_object_key_hint_offset(ctx, err, state) {
+        Some(hint_offset) =>
+          match filter_error_to_diagnostics(ctx.input, err) {
+            Some(lines) => {
+              let out = lines.copy()
+              out.push(
+                "May need parentheses around object key expression " +
+                filter_position_suffix(ctx.input, hint_offset),
+              )
+              ctx.error_consumed = true
+              raise Diagnostics(out)
+            }
+            None => ()
+          }
+        None => ()
+      }
+      ctx.error_consumed = true
+      raise err
+    }
+  }
+}
+
+///|
+fn FilterCursor::parse_object_literal_body(
+  ctx : FilterCursor,
+  state : ObjectKeyRecoveryState,
 ) -> Filter raise FilterError {
   ctx.expect_char('{')
   let object_start_offset = ctx.offset - 1
@@ -1103,19 +1255,44 @@ fn FilterCursor::parse_object_literal(
   let static_items = []
   let dynamic_items = []
   let mut use_dynamic_lowering = false
-  let mut has_items = false
   let mut closed = false
   while !closed {
     ctx.skip_ws()
+    let entry_start_offset = ctx.offset
+    state.current_key_offset = entry_start_offset
+    if state.first_key_offset < 0 {
+      state.first_key_offset = entry_start_offset
+    }
+    state.phase = 0
     let (key_filter0, var_key_name) = match ctx.peek_char() {
-      Some('\"') => (ctx.parse_string_expr(), None)
+      Some('\"') => {
+        let key_result : Result[Filter, FilterError] = try
+          ctx.parse_string_expr()
+        catch {
+          err => Err(err)
+        } noraise {
+          value => Ok(value)
+        }
+        match key_result {
+          Ok(value) => (value, None)
+          Err(err) => {
+            ctx.error_consumed = true
+            raise err
+          }
+        }
+      }
       Some('(') => {
         ctx.read_char() |> ignore
         ctx.skip_ws()
         let key_offset = ctx.offset
         let key_expr = ctx.parse_scoped()
         ctx.skip_ws()
-        ctx.expect_char(')')
+        match ctx.peek_char() {
+          Some(')') => ctx.read_char() |> ignore
+          Some(_) =>
+            ctx.raise_unexpected_at(ctx.offset, expecting="'|' or ',' or ')'")
+          None => ctx.raise_eof_expecting(expecting="'|' or ',' or ')'")
+        }
         let key_diag = object_key_diagnostic_prefix_from_filter(key_expr)
         match key_diag {
           Some(prefix) => ctx.raise_diagnostic_at(key_offset, prefix)
@@ -1130,24 +1307,7 @@ fn FilterCursor::parse_object_literal(
       }
       Some(c) if c is ('a'..<='z' | 'A'..<='Z' | '_') =>
         (Filter::literal(Value::string(ctx.parse_identifier())), None)
-      Some(c) if c is ('0'..<='9' | '-') => {
-        let suffix = filter_position_suffix(ctx.input, ctx.offset)
-        ctx.raise_diagnostic([
-          "syntax error, unexpected LITERAL " + suffix,
-          "May need parentheses around object key expression " + suffix,
-        ])
-      }
-      Some(',') =>
-        if has_items {
-          let suffix = filter_position_suffix(ctx.input, ctx.offset)
-          ctx.raise_diagnostic([
-            "syntax error, unexpected ',' " + suffix,
-            "May need parentheses around object key expression " + suffix,
-          ])
-        } else {
-          ctx.raise_syntax_error_at(ctx.offset, "','")
-        }
-      Some(_) => ctx.invalid_char()
+      Some(_) => ctx.raise_unexpected_at(ctx.offset)
       None => ctx.raise_eof_expecting()
     }
     let mut key_filter = key_filter0
@@ -1156,6 +1316,7 @@ fn FilterCursor::parse_object_literal(
     let mut shorthand_dynamic = false
     let value = if ctx.peek_char() is Some(':') {
       ctx.read_char() |> ignore
+      state.phase = 1
       match var_key_name {
         Some(name) => {
           key_filter = Filter::var_(name)
@@ -1192,6 +1353,7 @@ fn FilterCursor::parse_object_literal(
           }
       }
     }
+    state.phase = 2
 
     if use_dynamic_lowering {
       dynamic_items.push(
@@ -1217,8 +1379,6 @@ fn FilterCursor::parse_object_literal(
         }
       }
     }
-    has_items = true
-
     ctx.skip_ws()
     match ctx.peek_char() {
       Some(',') => {

@@ -299,30 +299,251 @@ fn scan_balanced_expression_span(s : String, start : Int32) -> Int32 {
 }
 
 ///|
-fn scan_object_key_span(s : String, start : Int32) -> Int32 {
+fn skip_quoted_string(s : String, start : Int32) -> Int32 {
+  let len = s.length()
+  let mut i = start + 1
+  while i < len {
+    match string_char_at(s, i) {
+      Some('\\') => i += 2
+      Some('"') => return i + 1
+      _ => i += 1
+    }
+  }
+  len
+}
+
+///|
+fn scan_object_key_colon_index(s : String, start : Int32) -> Int32? {
   let len = s.length()
   let mut i = start
   let mut depth = 0
   while i < len {
     match string_char_at(s, i) {
-      Some('(' | '[' | '{') => depth += 1
-      Some(')' | ']' | '}') => if depth > 0 { depth -= 1 } else { break }
-      Some(':') if depth == 0 => break
-      _ => ()
+      Some('"') => i = skip_quoted_string(s, i)
+      Some('(' | '[' | '{') => {
+        depth += 1
+        i += 1
+      }
+      Some(')' | ']' | '}') => {
+        if depth > 0 {
+          depth -= 1
+        }
+        if depth == 0 && string_char_at(s, i) == Some('}') {
+          return None
+        }
+        i += 1
+      }
+      Some(':') if depth == 0 => return Some(i)
+      _ => i += 1
     }
-    i += 1
   }
+  None
+}
+
+///|
+fn trim_trailing_ws_before(s : String, start : Int32, end : Int32) -> Int32 {
+  let mut i = end
   while i > start {
     match string_char_at(s, i - 1) {
       Some(c) if string_char_is_ws(c) => i -= 1
       _ => break
     }
   }
-  let span = i - start
+  i
+}
+
+///|
+fn scan_object_key_span(s : String, start : Int32) -> Int32 {
+  let end = match scan_object_key_colon_index(s, start) {
+    Some(colon) => colon
+    None => start
+  }
+  let trimmed = trim_trailing_ws_before(s, start, end)
+  let span = trimmed - start
   if span > 0 {
     span
   } else {
     1
+  }
+}
+
+///|
+fn line_next_non_ws(s : String, start : Int32) -> Int32 {
+  let len = s.length()
+  let mut i = start
+  while i < len {
+    match string_char_at(s, i) {
+      Some(c) if string_char_is_ws(c) => i += 1
+      _ => break
+    }
+  }
+  i
+}
+
+///|
+fn line_token_can_start_value(s : String, start : Int32) -> Bool {
+  let len = s.length()
+  let i = line_next_non_ws(s, start)
+  if i >= len {
+    return false
+  }
+  match string_char_at(s, i) {
+    Some(c) if c
+      is ('a'..<='z'
+      | 'A'..<='Z'
+      | '_'
+      | '0'..<='9'
+      | '-'
+      | '"'
+      | '['
+      | '{'
+      | '('
+      | '$'
+      | '.') => true
+    Some('@') =>
+      if i + 1 < len {
+        match string_char_at(s, i + 1) {
+          Some(c) if c is ('a'..<='z' | 'A'..<='Z' | '_') => true
+          _ => false
+        }
+      } else {
+        false
+      }
+    _ => false
+  }
+}
+
+///|
+fn scan_object_key_recovery_colon(s : String, start : Int32) -> Int32? {
+  let len = s.length()
+  let mut i = start
+  let mut depth = 0
+  while i < len {
+    match string_char_at(s, i) {
+      Some('"') => i = skip_quoted_string(s, i)
+      Some('{') => {
+        depth += 1
+        i += 1
+      }
+      Some('}') =>
+        if depth == 0 {
+          return None
+        } else {
+          depth -= 1
+          i += 1
+        }
+      Some(':') if depth == 0 =>
+        if line_token_can_start_value(s, i + 1) {
+          return Some(i)
+        } else {
+          i += 1
+        }
+      _ => i += 1
+    }
+  }
+  None
+}
+
+///|
+fn scan_unexpected_token_span(s : String, start : Int32) -> Int32 {
+  if string_starts_with_at(s, start, "..") {
+    return 2
+  }
+  let op_span = scan_operator_span(s, start)
+  if op_span > 1 {
+    return op_span
+  }
+  match string_char_at(s, start) {
+    Some('0'..<='9') => scan_number_span(s, start)
+    Some('-') =>
+      match string_char_at(s, start + 1) {
+        Some('0'..<='9') => scan_number_span(s, start)
+        _ => 1
+      }
+    Some('.') =>
+      match string_char_at(s, start + 1) {
+        Some(c) if string_char_is_ident(c) => scan_field_span(s, start)
+        _ => 1
+      }
+    Some(c) if string_char_is_ident(c) => scan_word_span(s, start)
+    Some('"') => scan_quoted_span(s, start)
+    _ => 1
+  }
+}
+
+///|
+fn object_key_caret_length(
+  line_text : String,
+  line : Int32,
+  column : Int32,
+  prev_location : CompileDiagnosticLocation?,
+) -> Int32 {
+  let start = if column > 1 { column - 1 } else { 0 }
+  match prev_location {
+    Some(prev) if prev.line == line && prev.column > column => {
+      let error_index = prev.column - 1
+      match scan_object_key_colon_index(line_text, start) {
+        Some(first_colon) if error_index > first_colon =>
+          match scan_object_key_recovery_colon(line_text, error_index) {
+            Some(recovery_colon) =>
+              if recovery_colon == error_index {
+                recovery_colon - start + 1
+              } else {
+                let end = trim_trailing_ws_before(
+                  line_text, start, recovery_colon,
+                )
+                let span = end - start
+                if span > 0 {
+                  span
+                } else {
+                  1
+                }
+              }
+            None => {
+              let len = line_text.length()
+              let span = len - start + 1
+              if span > 0 {
+                span
+              } else {
+                1
+              }
+            }
+          }
+        _ => scan_object_key_span(line_text, start)
+      }
+    }
+    _ => scan_object_key_span(line_text, start)
+  }
+}
+
+///|
+fn unusual_field_caret_length(
+  line_text : String,
+  line : Int32,
+  column : Int32,
+  prev_location : CompileDiagnosticLocation?,
+) -> Int32 {
+  let start = if column > 1 { column - 1 } else { 0 }
+  match prev_location {
+    Some(prev) if prev.line == line && prev.column > column => {
+      let error_index = prev.column - 1
+      let token_span = scan_unexpected_token_span(line_text, error_index)
+      let span = error_index + token_span - start
+      if span > 0 {
+        span
+      } else {
+        1
+      }
+    }
+    _ => {
+      let len = line_text.length()
+      let span = len - start
+      if span > 0 {
+        span
+      } else {
+        1
+      }
+    }
   }
 }
 
@@ -392,11 +613,18 @@ fn defined_caret_length(
 fn compile_caret_length(
   message : String,
   line_text : String,
+  line : Int32,
   column : Int32,
+  prev_location : CompileDiagnosticLocation?,
 ) -> Int32 {
   let start = if column > 1 { column - 1 } else { 0 }
   if message.has_prefix("May need parentheses around object key expression") {
-    return scan_object_key_span(line_text, start)
+    return object_key_caret_length(line_text, line, column, prev_location)
+  }
+  if message.has_prefix(
+      "try .[\"field\"] instead of .field for unusually named fields",
+    ) {
+    return unusual_field_caret_length(line_text, line, column, prev_location)
   }
   if message.has_prefix("syntax error, unexpected end of file") {
     let len = line_text.length()
@@ -545,7 +773,11 @@ fn render_compile_error(
         None => ""
       }
       let caret_length = compile_caret_length(
-        "syntax error, unexpected end of file", line_text, column,
+        "syntax error, unexpected end of file",
+        line_text,
+        line,
+        column,
+        None,
       )
       render_compile_diagnostic_block(
         out, "syntax error, unexpected end of file", line, column, caret_length,
@@ -563,7 +795,8 @@ fn render_compile_error(
         source,
       )
     }
-    Diagnostics(lines) =>
+    Diagnostics(lines) => {
+      let mut previous_location : CompileDiagnosticLocation? = None
       for line in lines {
         if line.length() == 0 {
           continue
@@ -578,7 +811,9 @@ fn render_compile_error(
             let caret_length = compile_caret_length(
               location.message,
               line_text,
+              location.line,
               location.column,
+              previous_location,
             )
             render_compile_diagnostic_block(
               out,
@@ -588,8 +823,10 @@ fn render_compile_error(
               caret_length,
               source,
             )
+            previous_location = Some(location)
           }
           None => {
+            previous_location = None
             out.push("jqx: error: " + line)
             if !line.has_prefix("Top-level program not given") {
               out.push("")
@@ -597,6 +834,7 @@ fn render_compile_error(
           }
         }
       }
+    }
   }
   if error_count == 0 {
     out.push("jqx: error: " + err.to_string())

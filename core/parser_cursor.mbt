@@ -6,6 +6,7 @@ priv struct FilterCursor {
   mut gensym : Int32
   compile_context : CompileContext
   mut nesting_depth : Int32
+  mut error_consumed : Bool
 }
 
 ///|
@@ -45,6 +46,7 @@ fn FilterCursor::make_with_compile_context(
     gensym: 0,
     compile_context,
     nesting_depth: 0,
+    error_consumed: false,
   }
 }
 
@@ -62,6 +64,7 @@ fn FilterCursor::make_with_range(
     gensym: 0,
     compile_context,
     nesting_depth: 0,
+    error_consumed: false,
   }
 }
 
@@ -239,6 +242,207 @@ fn filter_position_suffix(input : StringView, offset : Int32) -> String {
 }
 
 ///|
+fn filter_char_is_ws(c : Char) -> Bool {
+  c == ' ' || c == '\t' || c == '\r' || c == '\n'
+}
+
+///|
+fn filter_skip_string(input : StringView, start : Int32, end : Int32) -> Int32 {
+  let mut i = start + 1
+  while i < end {
+    let ch = input.unsafe_get(i).to_int().unsafe_to_char()
+    if ch == '\\' {
+      i += 2
+    } else if ch == '"' {
+      return i + 1
+    } else {
+      i += 1
+    }
+  }
+  end
+}
+
+///|
+fn filter_next_non_ws(input : StringView, start : Int32, end : Int32) -> Int32 {
+  let mut i = start
+  while i < end {
+    if filter_char_is_ws(input.unsafe_get(i).to_int().unsafe_to_char()) {
+      i += 1
+    } else {
+      break
+    }
+  }
+  i
+}
+
+///|
+fn filter_token_starts_object_value(
+  input : StringView,
+  start : Int32,
+  end : Int32,
+) -> Bool {
+  let i = filter_next_non_ws(input, start, end)
+  if i >= end {
+    return false
+  }
+  let ch = input.unsafe_get(i).to_int().unsafe_to_char()
+  if ch
+    is ('a'..<='z'
+    | 'A'..<='Z'
+    | '_'
+    | '0'..<='9'
+    | '-'
+    | '"'
+    | '['
+    | '{'
+    | '('
+    | '$'
+    | '.') {
+    return true
+  }
+  if ch == '@' && i + 1 < end {
+    let next = input.unsafe_get(i + 1).to_int().unsafe_to_char()
+    return next is ('a'..<='z' | 'A'..<='Z' | '_')
+  }
+  false
+}
+
+///|
+fn filter_find_object_recovery_colon(
+  input : StringView,
+  search_start : Int32,
+  end : Int32,
+) -> Int32? {
+  let mut i = search_start
+  let mut brace_depth = 1
+  while i < end {
+    let ch = input.unsafe_get(i).to_int().unsafe_to_char()
+    if ch == '"' {
+      i = filter_skip_string(input, i, end)
+    } else if ch == '{' {
+      brace_depth += 1
+      i += 1
+    } else if ch == '}' {
+      if brace_depth == 1 {
+        return None
+      }
+      brace_depth -= 1
+      i += 1
+    } else if ch == ':' && brace_depth == 1 {
+      if filter_token_starts_object_value(input, i + 1, end) {
+        return Some(i)
+      }
+      i += 1
+    } else {
+      i += 1
+    }
+  }
+  None
+}
+
+///|
+fn filter_parse_diagnostic_position(line : String) -> Position? {
+  let marker = " at <top-level>, line "
+  match line.find(marker) {
+    Some(marker_index) => {
+      let rest_start = marker_index + marker.length()
+      let rest = line.exact_view(start=rest_start)
+      match rest.find(", column ") {
+        Some(column_marker) => {
+          let line_part = rest.exact_view(end=column_marker).to_owned()
+          let column_start = column_marker + ", column ".length()
+          let column_full = rest.exact_view(start=column_start)
+          let column_part = if column_full.has_suffix(":") {
+            column_full.exact_view(end=column_full.length() - 1).to_owned()
+          } else {
+            column_full.to_owned()
+          }
+          let parsed_line = try @string.parse_int(line_part) catch {
+            _ => None
+          } noraise {
+            value => Some(value)
+          }
+          let parsed_column = try @string.parse_int(column_part) catch {
+            _ => None
+          } noraise {
+            value => Some(value)
+          }
+          match (parsed_line, parsed_column) {
+            (Some(line_number), Some(column_number)) =>
+              Some({ line: line_number, column: column_number, })
+            _ => None
+          }
+        }
+        None => None
+      }
+    }
+    None => None
+  }
+}
+
+///|
+fn filter_error_first_offset(input : StringView, err : FilterError) -> Int32? {
+  match err {
+    Diagnostics(lines) => {
+      for line in lines {
+        if line.length() > 0 {
+          match filter_parse_diagnostic_position(line) {
+            Some(pos) => return Some(filter_position_to_offset(input, pos))
+            None => ()
+          }
+        }
+      }
+      None
+    }
+    InvalidChar(pos, _) => Some(filter_position_to_offset(input, pos))
+    InvalidEof(pos) => Some(filter_position_to_offset(input, pos))
+    InvalidNumber(pos, _) => Some(filter_position_to_offset(input, pos))
+  }
+}
+
+///|
+fn filter_error_to_diagnostics(
+  input : StringView,
+  err : FilterError,
+) -> Array[String]? {
+  match err {
+    Diagnostics(lines) => Some(lines)
+    InvalidChar(pos, _) => {
+      let offset = filter_position_to_offset(input, pos)
+      Some([
+        "syntax error, unexpected INVALID_CHARACTER " +
+        filter_position_suffix(input, offset),
+      ])
+    }
+    InvalidEof(pos) => {
+      let offset = filter_position_to_offset(input, pos)
+      Some([
+        "syntax error, unexpected end of file " +
+        filter_position_suffix(input, offset),
+      ])
+    }
+    InvalidNumber(_, _) => None
+  }
+}
+
+///|
+fn filter_error_should_skip_object_hint(err : FilterError) -> Bool {
+  match err {
+    Diagnostics(lines) =>
+      if lines.length() == 0 {
+        false
+      } else {
+        let first = lines[0]
+        first.has_prefix("Cannot use ") ||
+        first.has_prefix("Invalid ") ||
+        first.contains("QQSTRING_TEXT") ||
+        first.contains("QQSTRING_INTERP")
+      }
+    _ => false
+  }
+}
+
+///|
 fn[T] FilterCursor::raise_diagnostic(
   _ctx : FilterCursor,
   lines : Array[String],
@@ -309,6 +513,9 @@ fn filter_unexpected_token_name(input : StringView, offset : Int32) -> String {
     if filter_input_starts_with(input, offset, token) {
       return token
     }
+  }
+  if filter_input_starts_with(input, offset, "..") {
+    return ".."
   }
   let ch = input.unsafe_get(offset).to_int().unsafe_to_char()
   if ch is ('0'..<='9') {
