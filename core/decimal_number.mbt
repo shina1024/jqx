@@ -174,7 +174,7 @@ fn decimal_normalize_plain(
     if scale64 <= 0L {
       return sign + "0"
     }
-    if scale64 > 10000L {
+    if scale64 > max_decimal_scale {
       return sign + "0"
     }
     let b = StringBuilder()
@@ -192,7 +192,7 @@ fn decimal_normalize_plain(
     let exponent = digits.length().to_int64() - scale64 - 1L
     return decimal_normalize_scientific(sign, digits, exponent)
   }
-  if scale64 > 10000L {
+  if scale64 > max_decimal_scale {
     let exponent = digits.length().to_int64() - scale64 - 1L
     return decimal_normalize_scientific(sign, digits, exponent)
   }

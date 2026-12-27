@@ -907,7 +907,7 @@ fn mktime_json(input : Value) -> Value raise EvalError {
       carry_time_field(fields, 1, 0, 12.0, 1.0)
       for i in 0..<6 {
         let d = fields[i]
-        if d < -2147483648.0 || d > 2147483647.0 {
+        if d < int32_min_double || d > int32_max_double {
           raise TypeError("mktime requires parsed datetime inputs")
         }
       }

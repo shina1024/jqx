@@ -209,9 +209,6 @@ fn regex_rewrite_multiline(
 }
 
 ///|
-const REGEX_MAX_WIDTH = 0x7fffffff
-
-///|
 fn regex_fixed_width(pattern : @regex_engine.Pattern) -> Int32? {
   match pattern.desc {
     Char(_) => Some(1)
@@ -220,7 +217,7 @@ fn regex_fixed_width(pattern : @regex_engine.Pattern) -> Int32? {
     Sequence(parts) => {
       let mut width = 0
       for part in parts {
-        guard regex_fixed_width(part) is Some(n) && n <= REGEX_MAX_WIDTH - width else {
+        guard regex_fixed_width(part) is Some(n) && n <= max_regex_width - width else {
           return None
         }
         width += n
@@ -243,7 +240,7 @@ fn regex_fixed_width(pattern : @regex_engine.Pattern) -> Int32? {
       guard q.max == Some(q.min) && regex_fixed_width(inner) is Some(n) else {
         return None
       }
-      if q.min == 0 || n <= REGEX_MAX_WIDTH / q.min {
+      if q.min == 0 || n <= max_regex_width / q.min {
         Some(n * q.min)
       } else {
         None
@@ -326,9 +323,6 @@ fn regex_compile_cache_key(pattern : String, flags : String) -> String {
 let regex_compile_cache : Map[String, CompiledRegexPattern] = Map([])
 
 ///|
-const REGEX_COMPILE_CACHE_LIMIT : Int32 = 256
-
-///|
 fn regex_compile_pattern(
   pattern : String,
   flags : String,
@@ -338,7 +332,7 @@ fn regex_compile_pattern(
     Some(compiled) => compiled
     None => {
       let compiled = regex_compile_pattern_uncached(pattern, flags)
-      if regex_compile_cache.length() < REGEX_COMPILE_CACHE_LIMIT {
+      if regex_compile_cache.length() < regex_compile_cache_limit {
         regex_compile_cache[key] = compiled
       }
       compiled

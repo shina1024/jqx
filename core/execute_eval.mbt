@@ -125,51 +125,17 @@ fn eval_stages(
     Identity => next(input)
     Empty => false
     Literal(value) => next(value)
-    Field(name) =>
-      match input {
-        Object(o) =>
-          match o.get(name) {
-            Some(value) => next(value)
-            None => next(Value::null())
-          }
-        JNull => next(Value::null())
-        _ => index_type_error(input, Value::string(name))
-      }
+    Field(name) => next(jv_get_value(input, Value::string(name)))
     FieldOpt(name) =>
-      match input {
-        Object(o) =>
-          match o.get(name) {
-            Some(value) => next(value)
-            None => next(Value::null())
-          }
-        JNull => next(Value::null())
-        _ => false
+      match jv_field_access(input, name, optional=true) {
+        Some(value) => next(value)
+        None => false
       }
-    Index(i) =>
-      match input {
-        Array(a) => {
-          let idx = if i < 0 { a.length() + i } else { i }
-          if idx >= 0 && idx < a.length() {
-            next(a[idx])
-          } else {
-            next(Value::null())
-          }
-        }
-        JNull => next(Value::null())
-        _ => index_type_error(input, Value::number(i.to_double()))
-      }
+    Index(i) => next(jv_get_value(input, Value::number(i.to_double())))
     IndexOpt(i) =>
-      match input {
-        Array(a) => {
-          let idx = if i < 0 { a.length() + i } else { i }
-          if idx >= 0 && idx < a.length() {
-            next(a[idx])
-          } else {
-            next(Value::null())
-          }
-        }
-        JNull => next(Value::null())
-        _ => false
+      match jv_index_access(input, i, optional=true) {
+        Some(value) => next(value)
+        None => false
       }
     Slice(start, end) => {
       for value in execute_slice(start, end, input, optional=false) {

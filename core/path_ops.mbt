@@ -528,19 +528,9 @@ fn path_field_state(
     )
   }
   let next_path = path_with_segment(state.path, Key(name))
-  match state.value {
-    Object(o) =>
-      match o.get(name) {
-        Some(v) => [path_eval_state(v, next_path, true)]
-        None => [path_eval_state(Value::null(), next_path, true)]
-      }
-    JNull => [path_eval_state(Value::null(), next_path, true)]
-    _ =>
-      if optional {
-        []
-      } else {
-        index_type_error(state.value, Value::string(name))
-      }
+  match jv_field_access(state.value, name, optional~) {
+    Some(value) => [path_eval_state(value, next_path, true)]
+    None => []
   }
 }
 
@@ -554,22 +544,9 @@ fn path_index_state(
     raise TypeError(path_invalid_access_message(index.to_string(), state.value))
   }
   let next_path = path_with_segment(state.path, Index(index))
-  match state.value {
-    Array(a) => {
-      let resolved = if index < 0 { a.length() + index } else { index }
-      if resolved >= 0 && resolved < a.length() {
-        [path_eval_state(a[resolved], next_path, true)]
-      } else {
-        [path_eval_state(Value::null(), next_path, true)]
-      }
-    }
-    JNull => [path_eval_state(Value::null(), next_path, true)]
-    _ =>
-      if optional {
-        []
-      } else {
-        index_type_error(state.value, Value::number(index.to_double()))
-      }
+  match jv_index_access(state.value, index, optional~) {
+    Some(value) => [path_eval_state(value, next_path, true)]
+    None => []
   }
 }
 

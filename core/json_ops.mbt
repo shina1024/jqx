@@ -292,7 +292,7 @@ fn has_key(collection : Value, key : Value) -> Bool raise EvalError {
           if n == @double.infinity || n == @double.neg_infinity || n != n {
             false
           } else {
-            let idx = n.to_int()
+            let idx = jv_number_to_int32(n)
             idx >= 0 && idx < a.length()
           }
         _ =>
@@ -319,70 +319,6 @@ fn has_key(collection : Value, key : Value) -> Bool raise EvalError {
 fn[T] index_type_error(input : Value, key : Value) -> T raise EvalError {
   let key_desc = json_type_name(key) + " (" + json_value_dump_trunc(key) + ")"
   raise TypeError("Cannot index " + json_type_name(input) + " with " + key_desc)
-}
-
-///|
-/// jq's `jv_get`: index an object, array, string, or null with a key value.
-fn jv_get_value(input : Value, key : Value) -> Value raise EvalError {
-  match input {
-    Array(a) =>
-      match key {
-        Number(n, _) =>
-          if n != n {
-            Value::null()
-          } else {
-            let clamped = if n < -2147483648.0 {
-              -2147483648.0
-            } else if n > 2147483647.0 {
-              2147483647.0
-            } else {
-              n
-            }
-            let i = clamped.to_int()
-            let idx = if i < 0 { a.length() + i } else { i }
-            if idx >= 0 && idx < a.length() {
-              a[idx]
-            } else {
-              Value::null()
-            }
-          }
-        Object(bounds) => {
-          let (start, end) = parse_slice_bounds(a.length(), bounds)
-          Value::array(execute_slice_array(a, Some(start), Some(end)))
-        }
-        Array(_) => {
-          let out = []
-          for i in find_array_indices(a, key) {
-            out.push(Value::number(i.to_double()))
-          }
-          Value::array(out)
-        }
-        _ => index_type_error(input, key)
-      }
-    Object(o) =>
-      match key {
-        String(name) =>
-          match o.get(name) {
-            Some(v) => v
-            None => Value::null()
-          }
-        _ => index_type_error(input, key)
-      }
-    String(s) =>
-      match key {
-        Object(bounds) => {
-          let (start, end) = parse_slice_bounds(s.length(), bounds)
-          Value::string(execute_slice_string(s, Some(start), Some(end)))
-        }
-        _ => index_type_error(input, key)
-      }
-    JNull =>
-      match key {
-        String(_) | Number(_, _) | Object(_) => Value::null()
-        _ => index_type_error(input, key)
-      }
-    _ => index_type_error(input, key)
-  }
 }
 
 ///|
@@ -589,7 +525,7 @@ fn multiply_string_number(s : String, n : Double) -> Value raise EvalError {
   if n == @double.infinity {
     raise TypeError("Repeat string result too long")
   }
-  if n > 2147483647.0 {
+  if n > int32_max_double {
     raise TypeError("Repeat string result too long")
   }
   let count = n.to_int()

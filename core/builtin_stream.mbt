@@ -7,7 +7,7 @@ fn call_parse_non_negative_count(
     Number(n, _) =>
       if n != n || n == @double.neg_infinity || n < 0.0 {
         raise TypeError(negative_msg)
-      } else if n == @double.infinity || n > 2147483647.0 {
+      } else if n == @double.infinity || n > int32_max_double {
         None
       } else {
         let count = n.to_int()
@@ -27,7 +27,7 @@ fn call_parse_nth_index(value : Value) -> Int32? raise EvalError {
     Number(n, _) =>
       if n != n || n == @double.neg_infinity || n < 0.0 {
         raise TypeError("nth doesn't support negative indices")
-      } else if n == @double.infinity || n > 2147483647.0 {
+      } else if n == @double.infinity || n > int32_max_double {
         None
       } else {
         Some(n.to_int())

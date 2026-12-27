@@ -65,7 +65,7 @@ fn resolve_slice_bounds(
   if dend < 0.0 {
     dend = start.to_double()
   }
-  let mut end = if dend > 2147483647.0 { 2147483647 } else { dend.to_int() }
+  let mut end = if dend > int32_max_double { int32_max } else { dend.to_int() }
   if end > len {
     end = len
   }

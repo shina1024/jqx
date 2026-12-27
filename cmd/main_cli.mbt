@@ -272,7 +272,7 @@ fn execute_cli(
       stdout_text: None,
       stderr_lines: ["jqx: error: " + parsed.unwrap_err(), usage_summary_line()],
       halt_message: None,
-      exit_code: Some(2),
+      exit_code: Some(cli_fault_exit_code(Usage)),
     }
   }
   if cfg.show_help {
@@ -280,7 +280,7 @@ fn execute_cli(
       stdout_text: Some(cli_help_text()),
       stderr_lines: [],
       halt_message: None,
-      exit_code: Some(0),
+      exit_code: Some(cli_exit_ok),
     }
   }
   if cfg.show_version {
@@ -288,7 +288,7 @@ fn execute_cli(
       stdout_text: Some("jqx-" + cli_version() + "\n"),
       stderr_lines: [],
       halt_message: None,
-      exit_code: Some(0),
+      exit_code: Some(cli_exit_ok),
     }
   }
   if cfg.build_configuration {
@@ -296,7 +296,7 @@ fn execute_cli(
       stdout_text: Some("--moonbit\n"),
       stderr_lines: [],
       halt_message: None,
-      exit_code: Some(0),
+      exit_code: Some(cli_exit_ok),
     }
   }
   let named = match resolve_cli_named_args(cfg.named_args) {
@@ -306,14 +306,14 @@ fn execute_cli(
         stdout_text: None,
         stderr_lines: ["jqx: error: " + message, usage_summary_line()],
         halt_message: None,
-        exit_code: Some(2),
+        exit_code: Some(cli_fault_exit_code(Usage)),
       }
     Err(PlainError(message)) =>
       return {
         stdout_text: None,
         stderr_lines: ["jqx: error: " + message],
         halt_message: None,
-        exit_code: Some(2),
+        exit_code: Some(cli_fault_exit_code(Usage)),
       }
   }
   let positional = match resolve_cli_positional_args(cfg.positional_args) {
@@ -323,14 +323,14 @@ fn execute_cli(
         stdout_text: None,
         stderr_lines: ["jqx: error: " + message, usage_summary_line()],
         halt_message: None,
-        exit_code: Some(2),
+        exit_code: Some(cli_fault_exit_code(Usage)),
       }
     Err(PlainError(message)) =>
       return {
         stdout_text: None,
         stderr_lines: ["jqx: error: " + message],
         halt_message: None,
-        exit_code: Some(2),
+        exit_code: Some(cli_fault_exit_code(Usage)),
       }
   }
   let (color_palette, jq_colors_ok) = jq_colors_from_env()
@@ -346,7 +346,7 @@ fn execute_cli(
           jq_colors_ok,
         ),
         halt_message: None,
-        exit_code: Some(2),
+        exit_code: Some(cli_fault_exit_code(Io)),
       }
   }
   let argv0 = if args.length() > 0 { args[0] } else { "" }
@@ -381,7 +381,7 @@ fn execute_cli(
         jq_colors_ok,
       ),
       halt_message: None,
-      exit_code: Some(3),
+      exit_code: Some(cli_fault_exit_code(Compile)),
     }
   }
   let last_output : Array[@lib.Value?] = [None]
@@ -392,10 +392,9 @@ fn execute_cli(
   }
   let halted : Array[(Int32, String?)?] = [None]
   let stopped = [false]
-  let input_exit_code : Array[Int32?] = [None]
+  let last_input_fault : Array[CliFaultKind?] = [None]
   let fatal_open_error : Array[String?] = [None]
   let fatal_open_error_reported = [false]
-  let had_error = [false]
   let feed = CliInputFeed::make(cfg, stdin_text, stream_stdin~)
   let input_origin = fn() { feed.input_origin() }
   fn flush_warnings() {
@@ -407,14 +406,14 @@ fn execute_cli(
   }
   fn report_open_error(message : String) {
     stderr_lines.push(format_error_message(message))
-    input_exit_code[0] = Some(2)
+    last_input_fault[0] = Some(Io)
     stopped[0] = true
   }
   fn finish_open_error() {
     match fatal_open_error[0] {
       Some(message) =>
         if fatal_open_error_reported[0] {
-          input_exit_code[0] = Some(2)
+          last_input_fault[0] = Some(Io)
           stopped[0] = true
         } else {
           report_open_error(message)
@@ -472,7 +471,7 @@ fn execute_cli(
           ),
         )
         invalid_output = true
-        had_error[0] = true
+        last_input_fault[0] = Some(Runtime)
         break
       }
       last_output[0] = Some(value)
@@ -492,7 +491,7 @@ fn execute_cli(
         stopped[0] = true
       }
       Some(err) => {
-        had_error[0] = true
+        last_input_fault[0] = Some(cli_eval_error_fault(err))
         let (message, not_a_string) = match err {
           Thrown(value) =>
             match value {
@@ -566,7 +565,7 @@ fn execute_cli(
           }
         }
         Err(err) => {
-          had_error[0] = true
+          last_input_fault[0] = Some(Parse)
           stderr_lines.push(render_parse_error(err.to_string()))
           break
         }
@@ -577,12 +576,10 @@ fn execute_cli(
     Some((code, halt_message)) =>
       { stdout_text: None, stderr_lines, halt_message, exit_code: Some(code), }
     None => {
-      let exit_code = match input_exit_code[0] {
-        Some(code) => Some(code)
+      let exit_code = match last_input_fault[0] {
+        Some(kind) => Some(cli_fault_exit_code(kind))
         None =>
-          if had_error[0] {
-            Some(5)
-          } else if cfg.exit_status {
+          if cfg.exit_status {
             Some(compute_exit_status(last_output[0]))
           } else {
             None
@@ -644,8 +641,8 @@ fn format_error_message(msg : String, filename~ : String = "<stdin>") -> String 
 ///|
 fn compute_exit_status(last_output : @lib.Value?) -> Int32 {
   match last_output {
-    None => 4
-    Some(JFalse | JNull) => 1
-    Some(_) => 0
+    None => cli_exit_no_output
+    Some(JFalse | JNull) => cli_exit_false_or_null
+    Some(_) => cli_exit_ok
   }
 }

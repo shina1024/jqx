@@ -104,11 +104,7 @@ fn transpose_row_length(row : Value) -> Int32 raise EvalError {
 
 ///|
 fn transpose_row_index(row : Value, i : Int32) -> Value raise EvalError {
-  match row {
-    Array(a) => if i >= 0 && i < a.length() { a[i] } else { Value::null() }
-    JNull => Value::null()
-    _ => index_type_error(row, Value::number(i.to_double()))
-  }
+  jv_get_value(row, Value::number(i.to_double()))
 }
 
 ///|

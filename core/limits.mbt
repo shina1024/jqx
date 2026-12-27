@@ -32,3 +32,24 @@ pub const MAX_STRING_REPEAT_LENGTH : Int32 = 16777216
 
 ///|
 pub const JSON_BUFFER_COMPACT_THRESHOLD : Int32 = 32768
+
+///|
+let int32_max : Int32 = 2147483647
+
+///|
+let int32_min : Int32 = -2147483647 - 1
+
+///|
+let int32_max_double : Double = 2147483647.0
+
+///|
+let int32_min_double : Double = -2147483648.0
+
+///|
+let max_regex_width : Int32 = int32_max
+
+///|
+let regex_compile_cache_limit : Int32 = 256
+
+///|
+let max_decimal_scale : Int64 = 10000L

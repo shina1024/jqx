@@ -20,7 +20,7 @@ fn static_integer_literal_index(n : Double, repr : String?) -> Int32? {
   if n == 0.0 && 1.0 / n < 0.0 {
     return None
   }
-  if n < -2147483648.0 || n > 2147483647.0 {
+  if n < int32_min_double || n > int32_max_double {
     return None
   }
   let index = n.to_int()
