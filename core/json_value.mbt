@@ -11,6 +11,9 @@ pub enum Value {
 }
 
 ///|
+/// Objects stay immutable across the CLI, MoonBit, and JS/TS surfaces.
+/// Input and update order live in `key_order`; lookups use the shared
+/// immutable hash map rather than a mutable per-object index.
 #derive(Debug)
 struct JsonObject {
   map : @immut_hashmap.HashMap[String, Value]

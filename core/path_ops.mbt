@@ -1,4 +1,7 @@
 ///|
+/// Path segments stay value-shaped: dynamic indices, NaN, and unusual slice
+/// bounds are carried by `Raw(Value)` instead of a parallel index spelling.
+/// This keeps `path(.[nan])` and `getpath` fidelity in one representation.
 priv enum PathStep {
   Key(String)
   Index(Int32)
