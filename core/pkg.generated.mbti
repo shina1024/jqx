@@ -104,7 +104,7 @@ pub suberror FilterError {
   InvalidChar(Position, Char)
   InvalidEof(Position)
   InvalidNumber(Position, String)
-  Diagnostics(Array[String])
+  Diagnostics(Array[Diagnostic])
 }
 pub fn FilterError::equal(Self, Self) -> Bool
 pub fn FilterError::not_equal(Self, Self) -> Bool
@@ -165,6 +165,16 @@ pub fn CompiledFilter::filter(Self) -> Filter
 pub fn CompiledFilter::from_filter(Filter) -> Self
 pub fn CompiledFilter::reads_input(Self) -> Bool
 pub impl Show for CompiledFilter
+
+#derive(Eq, @debug.Debug)
+pub struct Diagnostic {
+  message : String
+  line : Int32
+  column : Int32
+  caret_length : Int32
+}
+pub fn Diagnostic::has_location(Self) -> Bool
+pub fn Diagnostic::text(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub enum Filter {

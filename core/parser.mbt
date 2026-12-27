@@ -11,7 +11,7 @@ pub suberror FilterError {
   InvalidChar(Position, Char)
   InvalidEof(Position)
   InvalidNumber(Position, String)
-  Diagnostics(Array[String])
+  Diagnostics(Array[Diagnostic])
 }
 
 ///|
@@ -48,7 +48,7 @@ pub impl Show for FilterError with fn output(self, logger) {
         if i > 0 {
           logger.write_char('\n')
         }
-        logger.write_string(lines[i])
+        logger.write_string(lines[i].text())
       }
   }
 }
@@ -145,7 +145,9 @@ pub fn compile_with_host(
   host : CompileHost,
 ) -> CompiledFilter raise FilterError {
   if is_blank_filter_input(input) {
-    raise Diagnostics(["Top-level program not given (try \".\")"])
+    raise Diagnostics([
+      diagnostic_raw("Top-level program not given (try \".\")"),
+    ])
   }
   let filter = parse_filter_ast(input, host~)
   validate_filter_compile_diagnostics(filter, input)
@@ -171,7 +173,9 @@ pub fn compile_with_initial_vars_and_host(
   host : CompileHost,
 ) -> CompiledFilter raise FilterError {
   if is_blank_filter_input(input) {
-    raise Diagnostics(["Top-level program not given (try \".\")"])
+    raise Diagnostics([
+      diagnostic_raw("Top-level program not given (try \".\")"),
+    ])
   }
   let filter = parse_filter_ast(input, host~)
   validate_filter_compile_diagnostics_with_vars(filter, input, vars)

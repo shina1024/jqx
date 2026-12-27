@@ -1376,7 +1376,7 @@ fn validate_filter_compile_diagnostics_with_vars(
     return
   }
   let cursors : Map[String, Int32] = Map([])
-  let lines : Array[String] = []
+  let lines : Array[Diagnostic] = []
   let mask = compile_build_code_mask(input)
   for entry in entries {
     let range_key = ":" +
@@ -1397,12 +1397,7 @@ fn validate_filter_compile_diagnostics_with_vars(
           cursors,
           "v:" + name + range_key,
         )
-        lines.push(
-          "$" +
-          name +
-          " is not defined " +
-          filter_position_suffix(input, offset),
-        )
+        lines.push(diagnostic_at(input, offset, "$" + name + " is not defined"))
       }
       UndefinedLabel(name) => {
         let all_offsets = compile_find_label_offsets(input, name, mask~)
@@ -1418,10 +1413,7 @@ fn validate_filter_compile_diagnostics_with_vars(
           "l:" + name + range_key,
         )
         lines.push(
-          "$*label-" +
-          name +
-          " is not defined " +
-          filter_position_suffix(input, offset),
+          diagnostic_at(input, offset, "$*label-" + name + " is not defined"),
         )
       }
       UnknownFunction(name, arity) => {
@@ -1443,11 +1435,11 @@ fn validate_filter_compile_diagnostics_with_vars(
           "f:" + name + "/" + arity.to_string() + range_key,
         )
         lines.push(
-          name +
-          "/" +
-          arity.to_string() +
-          " is not defined " +
-          filter_position_suffix(input, offset),
+          diagnostic_at(
+            input,
+            offset,
+            name + "/" + arity.to_string() + " is not defined",
+          ),
         )
       }
     }

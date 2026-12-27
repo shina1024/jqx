@@ -16,6 +16,32 @@ pub impl Show for Position with fn output(self, logger) {
 }
 
 ///|
+/// One compile diagnostic. `line == 0` marks a location-free message such as
+/// a missing module.
+#derive(Eq)
+pub struct Diagnostic {
+  message : String
+  line : Int32
+  column : Int32
+  caret_length : Int32
+}
+
+///|
+pub impl Show for Diagnostic with fn output(self, logger) {
+  if self.line > 0 {
+    logger
+    ..write_string(self.message)
+    ..write_string(" at <top-level>, line ")
+    ..write_object(self.line)
+    ..write_string(", column ")
+    ..write_object(self.column)
+    .write_string(":")
+  } else {
+    logger.write_string(self.message)
+  }
+}
+
+///|
 #derive(Eq)
 pub suberror JsonParseError {
   InvalidChar(Position, Char)
@@ -143,7 +169,7 @@ pub suberror CompileError {
   InvalidChar(Position, Char)
   InvalidEof(Position)
   InvalidNumber(Position, String)
-  Diagnostics(Array[String])
+  Diagnostics(Array[Diagnostic])
 }
 
 ///|
@@ -180,7 +206,7 @@ pub impl Show for CompileError with fn output(self, logger) {
         if i > 0 {
           logger.write_char('\n')
         }
-        logger.write_string(lines[i])
+        Show::output(lines[i], logger)
       }
   }
 }
@@ -334,7 +360,17 @@ fn compile_error_from_core(input : @core.FilterError) -> CompileError {
     InvalidChar(pos, ch) => InvalidChar(position_from_core(pos), ch)
     InvalidEof(pos) => InvalidEof(position_from_core(pos))
     InvalidNumber(pos, raw) => InvalidNumber(position_from_core(pos), raw)
-    Diagnostics(lines) => Diagnostics(lines)
+    Diagnostics(lines) =>
+      Diagnostics(
+        lines.map(fn(diag) {
+          {
+            message: diag.message,
+            line: diag.line,
+            column: diag.column,
+            caret_length: diag.caret_length,
+          }
+        }),
+      )
   }
 }
 

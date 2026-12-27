@@ -23,7 +23,7 @@ fn has_no_compile_diagnostic(diag : CompileDiagnostic?) -> Bool {
 ///|
 fn compile_diagnostic_lines(source : String) -> Array[String]? {
   try compile(source) catch {
-    Diagnostics(lines) => Some(lines)
+    Diagnostics(lines) => Some(lines.map(fn(diag) { diag.text() }))
     _ => None
   } noraise {
     _ => None
@@ -304,7 +304,7 @@ test "validate diagnostics reports unknown variable and label" {
     validate_filter_compile_diagnostics(Filter::var_("x"), "$x")
   catch {
     Diagnostics(lines) =>
-      lines.length() == 1 && lines[0].contains("$x is not defined")
+      lines.length() == 1 && lines[0].text().contains("$x is not defined")
     _ => false
   } noraise {
     _ => false
@@ -315,7 +315,8 @@ test "validate diagnostics reports unknown variable and label" {
     validate_filter_compile_diagnostics(Filter::break_("loop"), "break $loop")
   catch {
     Diagnostics(lines) =>
-      lines.length() == 1 && lines[0].contains("$*label-loop is not defined")
+      lines.length() == 1 &&
+      lines[0].text().contains("$*label-loop is not defined")
     _ => false
   } noraise {
     _ => false
@@ -328,7 +329,7 @@ test "validate diagnostics reports unknown variable and label" {
 test "validate diagnostics reports forward references from compile()" {
   guard (try compile("def f: g; def g: .; f") catch {
     Diagnostics(lines) =>
-      lines.length() == 1 && lines[0].contains("g/0 is not defined")
+      lines.length() == 1 && lines[0].text().contains("g/0 is not defined")
     _ => false
   } noraise {
     _ => false
@@ -349,9 +350,9 @@ test "compile reports unknown functions and respects builtin shadowing" {
   guard (try compile("nosuchfn") catch {
     Diagnostics(lines) =>
       lines.length() == 1 &&
-      lines[0].contains(
-        "nosuchfn/0 is not defined at <top-level>, line 1, column 1:",
-      )
+      lines[0]
+      .text()
+      .contains("nosuchfn/0 is not defined at <top-level>, line 1, column 1:")
     _ => false
   } noraise {
     _ => false
@@ -361,7 +362,9 @@ test "compile reports unknown functions and respects builtin shadowing" {
   guard (try compile("def f($x): x; f(1)") catch {
     Diagnostics(lines) =>
       lines.length() == 1 &&
-      lines[0].contains("x/0 is not defined at <top-level>, line 1, column 12:")
+      lines[0]
+      .text()
+      .contains("x/0 is not defined at <top-level>, line 1, column 12:")
     _ => false
   } noraise {
     _ => false
@@ -389,7 +392,7 @@ test "compile reports blank top-level filters like jq" {
   guard (try compile("") catch {
     Diagnostics(lines) =>
       lines.length() == 1 &&
-      lines[0] == "Top-level program not given (try \".\")"
+      lines[0].text() == "Top-level program not given (try \".\")"
     _ => false
   } noraise {
     _ => false
@@ -403,8 +406,10 @@ test "compile reports multiple string EOF diagnostics" {
   guard (try compile("\"abc\\u12") catch {
     Diagnostics(lines) =>
       lines.length() == 2 &&
-      lines[0].contains("Invalid \\uXXXX escape") &&
-      lines[1].contains(
+      lines[0].text().contains("Invalid \\uXXXX escape") &&
+      lines[1]
+      .text()
+      .contains(
         "syntax error, unexpected end of file, expecting QQSTRING_TEXT or QQSTRING_INTERP_START or QQSTRING_END",
       )
     _ => false
@@ -416,7 +421,9 @@ test "compile reports multiple string EOF diagnostics" {
   guard (try compile("\"abc") catch {
     Diagnostics(lines) =>
       lines.length() == 1 &&
-      lines[0].contains(
+      lines[0]
+      .text()
+      .contains(
         "syntax error, unexpected end of file, expecting QQSTRING_TEXT or QQSTRING_INTERP_START or QQSTRING_END",
       )
     _ => false
@@ -432,8 +439,8 @@ test "compile reports try, reduce, not, and operator recovery diagnostics" {
   guard (try compile("try . catch") catch {
     Diagnostics(lines) =>
       lines.length() == 2 &&
-      lines[0].contains("syntax error, unexpected end of file") &&
-      lines[1].contains("Possibly unterminated 'try' statement")
+      lines[0].text().contains("syntax error, unexpected end of file") &&
+      lines[1].text().contains("Possibly unterminated 'try' statement")
     _ => false
   } noraise {
     _ => false
@@ -443,7 +450,7 @@ test "compile reports try, reduce, not, and operator recovery diagnostics" {
   guard (try compile("reduce .[] as $x (0)") catch {
     Diagnostics(lines) =>
       lines.length() == 1 &&
-      lines[0].contains("unexpected ')', expecting '|' or ',' or ';'")
+      lines[0].text().contains("unexpected ')', expecting '|' or ',' or ';'")
     _ => false
   } noraise {
     _ => false
@@ -452,7 +459,7 @@ test "compile reports try, reduce, not, and operator recovery diagnostics" {
   }
   guard (try compile("not (true,false)") catch {
     Diagnostics(lines) =>
-      lines.length() == 1 && lines[0].contains("not/1 is not defined")
+      lines.length() == 1 && lines[0].text().contains("not/1 is not defined")
     _ => false
   } noraise {
     _ => false
@@ -461,7 +468,7 @@ test "compile reports try, reduce, not, and operator recovery diagnostics" {
   }
   guard (try compile("1 + * 2") catch {
     Diagnostics(lines) =>
-      lines.length() == 1 && lines[0].contains("unexpected '*'")
+      lines.length() == 1 && lines[0].text().contains("unexpected '*'")
     _ => false
   } noraise {
     _ => false
@@ -471,7 +478,9 @@ test "compile reports try, reduce, not, and operator recovery diagnostics" {
   guard (try compile("...") catch {
     Diagnostics(lines) =>
       lines.length() == 1 &&
-      lines[0].contains(
+      lines[0]
+      .text()
+      .contains(
         "unexpected end of file, expecting FORMAT or QQSTRING_START or '['",
       )
     _ => false

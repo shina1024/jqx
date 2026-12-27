@@ -4,7 +4,8 @@
 ///|
 fn compile_diagnostic_contains(source : String, message : String) -> Bool {
   guard (try compile(source) catch {
-    Diagnostics(lines) => lines.length() == 1 && lines[0].contains(message)
+    Diagnostics(lines) =>
+      lines.length() == 1 && lines[0].text().contains(message)
     _ => false
   } noraise {
     _ => false

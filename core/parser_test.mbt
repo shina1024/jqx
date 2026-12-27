@@ -531,7 +531,8 @@ test "parse call" {
 test "compile rejects undefined qualified callable names" {
   guard (try compile("foo::bar") catch {
     Diagnostics(lines) =>
-      lines.length() == 1 && lines[0].contains("foo::bar/0 is not defined")
+      lines.length() == 1 &&
+      lines[0].text().contains("foo::bar/0 is not defined")
     _ => false
   } noraise {
     _ => false
@@ -540,7 +541,8 @@ test "compile rejects undefined qualified callable names" {
   }
   guard (try compile("foo::bar(1)") catch {
     Diagnostics(lines) =>
-      lines.length() == 1 && lines[0].contains("foo::bar/1 is not defined")
+      lines.length() == 1 &&
+      lines[0].text().contains("foo::bar/1 is not defined")
     _ => false
   } noraise {
     _ => false

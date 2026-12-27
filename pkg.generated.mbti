@@ -22,7 +22,7 @@ pub suberror CompileError {
   InvalidChar(Position, Char)
   InvalidEof(Position)
   InvalidNumber(Position, String)
-  Diagnostics(Array[String])
+  Diagnostics(Array[Diagnostic])
 }
 pub fn CompileError::equal(Self, Self) -> Bool
 pub fn CompileError::not_equal(Self, Self) -> Bool
@@ -121,6 +121,15 @@ type CompiledFilter
 pub fn CompiledFilter::run(Self, @json.Json) -> Array[@json.Json] raise RuntimeError
 pub fn CompiledFilter::run_json_text(Self, StringView, max_nesting_depth? : Int32) -> Array[String] raise CompiledJsonTextRunError
 pub fn CompiledFilter::run_with_input(Self, @json.Json, () -> @json.Json? raise JsonReadError) -> Array[@json.Json] raise RuntimeError
+
+#derive(Eq)
+pub struct Diagnostic {
+  message : String
+  line : Int32
+  column : Int32
+  caret_length : Int32
+}
+pub impl Show for Diagnostic
 
 type JsonReader
 pub fn JsonReader::feed(Self, StringView) -> Unit

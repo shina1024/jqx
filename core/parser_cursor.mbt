@@ -232,16 +232,6 @@ fn filter_eof_position(input : StringView) -> Position {
 }
 
 ///|
-fn filter_position_suffix(input : StringView, offset : Int32) -> String {
-  let pos = filter_offset_to_position(input, offset)
-  "at <top-level>, line " +
-  pos.line.to_string() +
-  ", column " +
-  pos.column.to_string() +
-  ":"
-}
-
-///|
 fn filter_char_is_ws(c : Char) -> Bool {
   c == ' ' || c == '\t' || c == '\r' || c == '\n'
 }
@@ -341,55 +331,17 @@ fn filter_find_object_recovery_colon(
 }
 
 ///|
-fn filter_parse_diagnostic_position(line : String) -> Position? {
-  let marker = " at <top-level>, line "
-  match line.find(marker) {
-    Some(marker_index) => {
-      let rest_start = marker_index + marker.length()
-      let rest = line.exact_view(start=rest_start)
-      match rest.find(", column ") {
-        Some(column_marker) => {
-          let line_part = rest.exact_view(end=column_marker).to_owned()
-          let column_start = column_marker + ", column ".length()
-          let column_full = rest.exact_view(start=column_start)
-          let column_part = if column_full.has_suffix(":") {
-            column_full.exact_view(end=column_full.length() - 1).to_owned()
-          } else {
-            column_full.to_owned()
-          }
-          let parsed_line = try @string.parse_int(line_part) catch {
-            _ => None
-          } noraise {
-            value => Some(value)
-          }
-          let parsed_column = try @string.parse_int(column_part) catch {
-            _ => None
-          } noraise {
-            value => Some(value)
-          }
-          match (parsed_line, parsed_column) {
-            (Some(line_number), Some(column_number)) =>
-              Some({ line: line_number, column: column_number, })
-            _ => None
-          }
-        }
-        None => None
-      }
-    }
-    None => None
-  }
-}
-
-///|
 fn filter_error_first_offset(input : StringView, err : FilterError) -> Int32? {
   match err {
     Diagnostics(lines) => {
       for line in lines {
-        if line.length() > 0 {
-          match filter_parse_diagnostic_position(line) {
-            Some(pos) => return Some(filter_position_to_offset(input, pos))
-            None => ()
-          }
+        if line.has_location() {
+          return Some(
+            filter_position_to_offset(input, {
+              line: line.line,
+              column: line.column,
+            }),
+          )
         }
       }
       None
@@ -404,21 +356,21 @@ fn filter_error_first_offset(input : StringView, err : FilterError) -> Int32? {
 fn filter_error_to_diagnostics(
   input : StringView,
   err : FilterError,
-) -> Array[String]? {
+) -> Array[Diagnostic]? {
   match err {
     Diagnostics(lines) => Some(lines)
     InvalidChar(pos, _) => {
       let offset = filter_position_to_offset(input, pos)
       Some([
-        "syntax error, unexpected INVALID_CHARACTER " +
-        filter_position_suffix(input, offset),
+        diagnostic_at(
+          input, offset, "syntax error, unexpected INVALID_CHARACTER",
+        ),
       ])
     }
     InvalidEof(pos) => {
       let offset = filter_position_to_offset(input, pos)
       Some([
-        "syntax error, unexpected end of file " +
-        filter_position_suffix(input, offset),
+        diagnostic_at(input, offset, "syntax error, unexpected end of file"),
       ])
     }
     InvalidNumber(_, _) => None
@@ -433,10 +385,10 @@ fn filter_error_should_skip_object_hint(err : FilterError) -> Bool {
         false
       } else {
         let first = lines[0]
-        first.has_prefix("Cannot use ") ||
-        first.has_prefix("Invalid ") ||
-        first.contains("QQSTRING_TEXT") ||
-        first.contains("QQSTRING_INTERP")
+        first.message.has_prefix("Cannot use ") ||
+        first.message.has_prefix("Invalid ") ||
+        first.message.contains("QQSTRING_TEXT") ||
+        first.message.contains("QQSTRING_INTERP")
       }
     _ => false
   }
@@ -445,7 +397,7 @@ fn filter_error_should_skip_object_hint(err : FilterError) -> Bool {
 ///|
 fn[T] FilterCursor::raise_diagnostic(
   _ctx : FilterCursor,
-  lines : Array[String],
+  lines : Array[Diagnostic],
 ) -> T raise FilterError {
   raise Diagnostics(lines)
 }
@@ -456,9 +408,7 @@ fn[T] FilterCursor::raise_diagnostic_at(
   offset : Int32,
   prefix : String,
 ) -> T raise FilterError {
-  ctx.raise_diagnostic([
-    prefix + " " + filter_position_suffix(ctx.input, offset),
-  ])
+  ctx.raise_diagnostic([diagnostic_at(ctx.input, offset, prefix)])
 }
 
 ///|
@@ -589,16 +539,16 @@ fn[T] FilterCursor::raise_eof_expecting(
 ) -> T raise FilterError {
   let pos = filter_eof_position(ctx.input)
   match expecting {
-    Some(exp) =>
+    Some(exp) => {
+      let offset = filter_position_to_offset(ctx.input, pos)
       ctx.raise_diagnostic([
-        "syntax error, unexpected end of file, expecting " +
-        exp +
-        " at <top-level>, line " +
-        pos.line.to_string() +
-        ", column " +
-        pos.column.to_string() +
-        ":",
+        diagnostic_at(
+          ctx.input,
+          offset,
+          "syntax error, unexpected end of file, expecting " + exp,
+        ),
       ])
+    }
     None => raise InvalidEof(pos)
   }
 }
@@ -909,19 +859,19 @@ fn FilterCursor::scan_string_escape_token(
 }
 
 ///|
-fn FilterCursor::string_escape_error_line(
+fn FilterCursor::string_escape_error(
   ctx : FilterCursor,
   backslash_offset : Int32,
   snippet : String,
   message : String,
-) -> String {
+) -> Diagnostic {
   let prefix = message +
     " at line 1, column " +
     snippet.length().to_string() +
     " (while parsing '" +
     snippet +
     "')"
-  prefix + " " + filter_position_suffix(ctx.input, backslash_offset)
+  diagnostic_at(ctx.input, backslash_offset, prefix)
 }
 
 ///|
@@ -929,9 +879,9 @@ fn FilterCursor::decode_string_escape_token(
   ctx : FilterCursor,
   token : String,
   backslash_offset : Int32,
-) -> (String, Array[String]) {
+) -> (String, Array[Diagnostic]) {
   let snippet = "\"" + token + "\""
-  let errors : Array[String] = []
+  let errors : Array[Diagnostic] = []
   let buf = StringBuilder()
   let mut i = 0
   while i < token.length() {
@@ -942,9 +892,7 @@ fn FilterCursor::decode_string_escape_token(
     }
     if i + 1 >= token.length() {
       errors.push(
-        ctx.string_escape_error_line(
-          backslash_offset, snippet, "Invalid escape",
-        ),
+        ctx.string_escape_error(backslash_offset, snippet, "Invalid escape"),
       )
       return (buf.to_string(), errors)
     }
@@ -985,7 +933,7 @@ fn FilterCursor::decode_string_escape_token(
       'u' => {
         if i + 6 > token.length() {
           errors.push(
-            ctx.string_escape_error_line(
+            ctx.string_escape_error(
               backslash_offset, snippet, "Invalid \\uXXXX escape",
             ),
           )
@@ -995,7 +943,7 @@ fn FilterCursor::decode_string_escape_token(
           Some(value) => value
           None => {
             errors.push(
-              ctx.string_escape_error_line(
+              ctx.string_escape_error(
                 backslash_offset, snippet, "Invalid characters in \\uXXXX escape",
               ),
             )
@@ -1009,7 +957,7 @@ fn FilterCursor::decode_string_escape_token(
             token.unsafe_get(i).to_int().unsafe_to_char() != '\\' ||
             token.unsafe_get(i + 1).to_int().unsafe_to_char() != 'u' {
             errors.push(
-              ctx.string_escape_error_line(
+              ctx.string_escape_error(
                 backslash_offset, snippet, "Invalid \\uXXXX\\uXXXX surrogate pair escape",
               ),
             )
@@ -1019,7 +967,7 @@ fn FilterCursor::decode_string_escape_token(
             Some(value) => value
             None => {
               errors.push(
-                ctx.string_escape_error_line(
+                ctx.string_escape_error(
                   backslash_offset, snippet, "Invalid \\uXXXX\\uXXXX surrogate pair escape",
                 ),
               )
@@ -1028,7 +976,7 @@ fn FilterCursor::decode_string_escape_token(
           }
           if low < 0xDC00 || low > 0xDFFF {
             errors.push(
-              ctx.string_escape_error_line(
+              ctx.string_escape_error(
                 backslash_offset, snippet, "Invalid \\uXXXX\\uXXXX surrogate pair escape",
               ),
             )
@@ -1044,9 +992,7 @@ fn FilterCursor::decode_string_escape_token(
       }
       _ => {
         errors.push(
-          ctx.string_escape_error_line(
-            backslash_offset, snippet, "Invalid escape",
-          ),
+          ctx.string_escape_error(backslash_offset, snippet, "Invalid escape"),
         )
         return (buf.to_string(), errors)
       }
@@ -1059,10 +1005,13 @@ fn FilterCursor::decode_string_escape_token(
 fn[T] FilterCursor::raise_string_content_eof(
   ctx : FilterCursor,
   segment_start : Int32,
-  errors : Array[String],
+  errors : Array[Diagnostic],
 ) -> T raise FilterError {
-  let line = "syntax error, unexpected end of file, expecting QQSTRING_TEXT or QQSTRING_INTERP_START or QQSTRING_END " +
-    filter_position_suffix(ctx.input, segment_start)
+  let line = diagnostic_at(
+    ctx.input,
+    segment_start,
+    "syntax error, unexpected end of file, expecting QQSTRING_TEXT or QQSTRING_INTERP_START or QQSTRING_END",
+  )
   if errors.length() > 0 {
     errors.push(line)
     raise Diagnostics(errors)
@@ -1129,7 +1078,7 @@ fn FilterCursor::parse_string_literal(
     None => raise InvalidEof(filter_offset_to_position(ctx.input, ctx.offset))
   }
   let buf = StringBuilder()
-  let errors : Array[String] = []
+  let errors : Array[Diagnostic] = []
   let mut segment_start = quote_offset
   let mut closed = false
   while !closed {
@@ -1199,7 +1148,7 @@ fn FilterCursor::parse_string_parts(
   }
   let parts = []
   let mut text = StringBuilder()
-  let errors : Array[String] = []
+  let errors : Array[Diagnostic] = []
   fn flush_text() {
     let s = text.to_string()
     if s.length() > 0 {

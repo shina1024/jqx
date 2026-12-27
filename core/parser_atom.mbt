@@ -553,10 +553,17 @@ fn FilterCursor::parse_dot_expr(ctx : FilterCursor) -> Filter raise FilterError 
     ctx.offset + 1 < ctx.end_offset &&
     ctx.input.unsafe_get(ctx.offset + 1).to_int().unsafe_to_char() == '.' {
     let token_offset = ctx.offset
-    let first = "syntax error, unexpected .. " +
-      filter_position_suffix(ctx.input, token_offset)
-    let second = "try .[\"field\"] instead of .field for unusually named fields " +
-      filter_position_suffix(ctx.input, dot_offset)
+    let first = diagnostic_at(
+      ctx.input,
+      token_offset,
+      "syntax error, unexpected ..",
+    )
+    let second = diagnostic_at(
+      ctx.input,
+      dot_offset,
+      "try .[\"field\"] instead of .field for unusually named fields",
+      prev=filter_offset_to_position(ctx.input, token_offset),
+    )
     ctx.raise_diagnostic([first, second])
   }
   ctx.offset = saved_after_dot
@@ -623,16 +630,14 @@ fn FilterCursor::parse_postfix_dot_suffix(
         Some('[' | '"') => Some(ctx.parse_dot_suffix())
         Some('.') if !had_ws =>
           ctx.raise_syntax_error_at(dot_offset, "..", expecting="end of file")
-        None => {
-          let pos = filter_offset_to_position(ctx.input, dot_offset)
+        None =>
           ctx.raise_diagnostic([
-            "syntax error, unexpected end of file, expecting FORMAT or QQSTRING_START or '[' at <top-level>, line " +
-            pos.line.to_string() +
-            ", column " +
-            pos.column.to_string() +
-            ":",
+            diagnostic_at(
+              ctx.input,
+              dot_offset,
+              "syntax error, unexpected end of file, expecting FORMAT or QQSTRING_START or '['",
+            ),
           ])
-        }
         Some(_) =>
           ctx.raise_unexpected_at(
             ctx.offset,
@@ -815,18 +820,19 @@ fn FilterCursor::parse_primary(ctx : FilterCursor) -> Filter raise FilterError {
           let handler = match handler_result {
             Ok(value) => value
             Err(InvalidEof(pos)) => {
-              let try_pos = filter_offset_to_position(ctx.input, primary_offset)
+              let eof_offset = filter_position_to_offset(ctx.input, pos)
               ctx.raise_diagnostic([
-                "syntax error, unexpected end of file at <top-level>, line " +
-                pos.line.to_string() +
-                ", column " +
-                pos.column.to_string() +
-                ":",
-                "Possibly unterminated 'try' statement at <top-level>, line " +
-                try_pos.line.to_string() +
-                ", column " +
-                try_pos.column.to_string() +
-                ":",
+                diagnostic_at(
+                  ctx.input,
+                  eof_offset,
+                  "syntax error, unexpected end of file",
+                ),
+                diagnostic_at(
+                  ctx.input,
+                  primary_offset,
+                  "Possibly unterminated 'try' statement",
+                  prev=pos,
+                ),
               ])
             }
             Err(other) => raise other
@@ -897,24 +903,20 @@ fn FilterCursor::parse_primary(ctx : FilterCursor) -> Filter raise FilterError {
         ctx.skip_ws()
         if ctx.peek_char() is None {
           let eof = filter_eof_position(ctx.input)
-          let start = filter_offset_to_position(ctx.input, primary_offset)
+          let eof_offset = filter_position_to_offset(ctx.input, eof)
           let prefix = if has_else {
             "syntax error, unexpected end of file, expecting end or '|' or ','"
           } else {
             "syntax error, unexpected end of file"
           }
           ctx.raise_diagnostic([
-            prefix +
-            " at <top-level>, line " +
-            eof.line.to_string() +
-            ", column " +
-            eof.column.to_string() +
-            ":",
-            "Possibly unterminated 'if' statement at <top-level>, line " +
-            start.line.to_string() +
-            ", column " +
-            start.column.to_string() +
-            ":",
+            diagnostic_at(ctx.input, eof_offset, prefix),
+            diagnostic_at(
+              ctx.input,
+              primary_offset,
+              "Possibly unterminated 'if' statement",
+              prev=eof,
+            ),
           ])
         }
         guard ctx.try_keyword("end") else { ctx.invalid_char() }
@@ -1220,10 +1222,29 @@ fn FilterCursor::parse_object_literal(
           match filter_error_to_diagnostics(ctx.input, err) {
             Some(lines) => {
               let out = lines.copy()
-              out.push(
-                "May need parentheses around object key expression " +
-                filter_position_suffix(ctx.input, hint_offset),
-              )
+              let prev : Position? = if lines.length() > 0 &&
+                lines[lines.length() - 1].has_location() {
+                let last = lines[lines.length() - 1]
+                Some({ line: last.line, column: last.column, })
+              } else {
+                None
+              }
+              let hint = match prev {
+                Some(pos) =>
+                  diagnostic_at(
+                    ctx.input,
+                    hint_offset,
+                    "May need parentheses around object key expression",
+                    prev=pos,
+                  )
+                None =>
+                  diagnostic_at(
+                    ctx.input,
+                    hint_offset,
+                    "May need parentheses around object key expression",
+                  )
+              }
+              out.push(hint)
               ctx.error_consumed = true
               raise Diagnostics(out)
             }
