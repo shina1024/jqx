@@ -162,6 +162,153 @@ fn eval_filter(
 }
 
 ///|
+fn runtime_def_call_is_single(
+  definitions : RuntimeDefinition?,
+  closures : RuntimeFilterClosure?,
+  name : String,
+) -> Bool {
+  let mut scope = definitions
+  let mut current_name = name
+  let seen : Array[String] = []
+  while true {
+    if seen.contains(current_name) {
+      return false
+    }
+    seen.push(current_name)
+    if find_runtime_filter_closure(closures, current_name) is Some(_) {
+      return false
+    }
+    match find_runtime_definition(scope, current_name, 0) {
+      None => return false
+      Some(def_) =>
+        match def_.body {
+          Builtin(next_name) => {
+            scope = Some(def_)
+            current_name = next_name
+          }
+          Call(next_name, args) if args.length() == 0 => {
+            scope = Some(def_)
+            current_name = next_name
+          }
+          body => return filter_is_single(body)
+        }
+    }
+  }
+  false
+}
+
+///|
+/// Runtime-aware counterpart to `filter_is_single`. Definitions stay as calls
+/// so lexical scoping is preserved, but tail calls still need to know whether
+/// a definition call produces at most one value.
+fn runtime_filter_is_single_in_scope(
+  definitions : RuntimeDefinition?,
+  closures : RuntimeFilterClosure?,
+  filter : Filter,
+  depth : Int32,
+) -> Bool {
+  if depth >= 32 {
+    return false
+  }
+  match filter {
+    Identity
+    | Field(_)
+    | FieldOpt(_)
+    | Index(_)
+    | IndexOpt(_)
+    | Slice(_, _)
+    | SliceOpt(_, _)
+    | Literal(_)
+    | Var(_)
+    | Array(_)
+    | Empty => true
+    Object(items) => {
+      for kv in items {
+        if !runtime_filter_is_single_in_scope(
+            definitions,
+            closures,
+            kv.1,
+            depth + 1,
+          ) {
+          return false
+        }
+      }
+      true
+    }
+    Recurse | Iter | IterOpt | Break(_) | Comma(_, _) | Reduce(_, _, _, _) =>
+      false
+    Foreach(_, _, _, _, _) | TryCatch(_, _) => false
+    Pipe(left, right) =>
+      runtime_filter_is_single_in_scope(definitions, closures, left, depth + 1) &&
+      runtime_filter_is_single_in_scope(definitions, closures, right, depth + 1)
+    As(value, _, body) =>
+      runtime_filter_is_single_in_scope(definitions, closures, value, depth + 1) &&
+      runtime_filter_is_single_in_scope(definitions, closures, body, depth + 1)
+    IfElse(cond, then_branch, else_branch) =>
+      runtime_filter_is_single_in_scope(definitions, closures, cond, depth + 1) &&
+      runtime_filter_is_single_in_scope(
+        definitions,
+        closures,
+        then_branch,
+        depth + 1,
+      ) &&
+      runtime_filter_is_single_in_scope(
+        definitions,
+        closures,
+        else_branch,
+        depth + 1,
+      )
+    Fallback(left, right) =>
+      runtime_filter_is_single_in_scope(definitions, closures, left, depth + 1) &&
+      runtime_filter_is_single_in_scope(definitions, closures, right, depth + 1)
+    Not(inner) | Try(inner) | Label(_, inner) =>
+      runtime_filter_is_single_in_scope(definitions, closures, inner, depth + 1)
+    And(left, right)
+    | Or(left, right)
+    | Eq(left, right)
+    | Neq(left, right)
+    | Lt(left, right)
+    | Lte(left, right)
+    | Gt(left, right)
+    | Gte(left, right)
+    | Add(left, right)
+    | Sub(left, right)
+    | Mul(left, right)
+    | Div(left, right)
+    | Mod(left, right) =>
+      runtime_filter_is_single_in_scope(definitions, closures, left, depth + 1) &&
+      runtime_filter_is_single_in_scope(definitions, closures, right, depth + 1)
+    Scope(local_defs, body) => {
+      let mut scope = definitions
+      for def_ in local_defs {
+        scope = Some({
+          name: def_.0,
+          params: def_.1,
+          body: def_.2,
+          env: Map([]),
+          parent: scope,
+        })
+      }
+      runtime_filter_is_single_in_scope(scope, closures, body, depth + 1)
+    }
+    Builtin(name) => runtime_def_call_is_single(definitions, closures, name)
+    Call(name, args) if args.length() == 0 =>
+      runtime_def_call_is_single(definitions, closures, name)
+    Call(_, _) => false
+  }
+}
+
+///|
+fn runtime_filter_is_single(runtime : RuntimeContext, filter : Filter) -> Bool {
+  runtime_filter_is_single_in_scope(
+    runtime.current_definitions,
+    runtime.current_filter_closures,
+    filter,
+    0,
+  )
+}
+
+///|
 fn eval_stages(
   runtime : RuntimeContext,
   stages : Array[Filter],
@@ -177,7 +324,11 @@ fn eval_stages(
   }
   let stage = stages[at]
   let stage_tail = tail && at + 1 == stages.length()
-  let next_once = if tail { once && filter_is_single(stage) } else { false }
+  let next_once = if tail {
+    once && runtime_filter_is_single(runtime, stage)
+  } else {
+    false
+  }
   fn next(value : Value) -> Bool raise EvalError {
     eval_stages(
       runtime,
@@ -377,7 +528,7 @@ fn eval_stages(
           stopped
         }
         let body_once = if stage_tail {
-          once && filter_is_single(value)
+          once && runtime_filter_is_single(runtime, value)
         } else {
           false
         }
@@ -582,7 +733,7 @@ fn eval_stages(
     }
     IfElse(cond, then_branch, else_branch) => {
       let branch_once = if stage_tail {
-        once && filter_is_single(cond)
+        once && runtime_filter_is_single(runtime, cond)
       } else {
         false
       }
@@ -741,11 +892,8 @@ fn eval_stages(
       })
     Scope(defs, body) => {
       let previous_definitions = runtime.current_definitions
-      let lowered_definitions = lower_scope_definitions_with_runtime(
-        runtime, defs,
-      )
       let scoped_definitions = append_runtime_definitions(
-        previous_definitions, lowered_definitions, env,
+        previous_definitions, defs, env,
       )
       runtime.current_definitions = scoped_definitions
       defer {

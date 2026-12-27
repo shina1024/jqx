@@ -428,6 +428,47 @@ test "tail calls stay conservative through multi-output generators" {
 }
 
 ///|
+test "tail calls pass through single-output helper definitions" {
+  let null_json = Value::null()
+  @debug.assert_eq(
+    must_execute(
+      compile(
+        "def id: .; def f: if . == 0 then 0 else . - 1 | id | f end; 10000 | f",
+      ),
+      null_json,
+    ),
+    [Value::number(0.0)],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile(
+        "def b: .; def a: b; def f: if . == 0 then 0 else . - 1 | a | f end; 10000 | f",
+      ),
+      null_json,
+    ),
+    [Value::number(0.0)],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile(
+        "def id: .; def f: if . == 0 then 0 else . - 1 | (if true then id else id end) | f end; 10000 | f",
+      ),
+      null_json,
+    ),
+    [Value::number(0.0)],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile(
+        "def id: .; def f: if . == 0 then 0 else (id as $x | . - 1) | f end; 10000 | f",
+      ),
+      null_json,
+    ),
+    [Value::number(0.0)],
+  )
+}
+
+///|
 test "tail call step budget allows exactly the configured steps" {
   let host = RuntimeHost::default().with_limits(
     max_call_depth=64,

@@ -346,6 +346,34 @@ test "validate diagnostics reports forward references from compile()" {
 }
 
 ///|
+test "compile diagnostics keep definition bodies lexically scoped" {
+  guard (try compile("def g: . + $y; def f: 1 as $y | g; f") catch {
+    Diagnostics(lines) =>
+      lines.length() == 1 &&
+      lines[0]
+      .text()
+      .contains("$y is not defined at <top-level>, line 1, column 12:")
+    _ => false
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected definition body variable to stay outside call-site binding")
+  }
+  guard (try compile("def g: $y; def f: 1 as $y | g; f") catch {
+    Diagnostics(lines) =>
+      lines.length() == 1 &&
+      lines[0]
+      .text()
+      .contains("$y is not defined at <top-level>, line 1, column 8:")
+    _ => false
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected undefined variable diagnostic for definition body")
+  }
+}
+
+///|
 test "compile reports unknown functions and respects builtin shadowing" {
   guard (try compile("nosuchfn") catch {
     Diagnostics(lines) =>

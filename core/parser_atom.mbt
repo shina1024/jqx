@@ -305,6 +305,18 @@ fn FilterCursor::parse_bracket_postfix_inner(
     }
     return Filter::pipe(base, apply_optional_suffix(Filter::iter(), optional))
   }
+  let leading_defs = if ctx.peek_keyword("def") {
+    ctx.parse_definition_prefix()
+  } else {
+    []
+  }
+  fn with_leading_defs(filter : Filter) -> Filter {
+    if leading_defs.length() == 0 {
+      filter
+    } else {
+      Filter::scope(leading_defs, filter)
+    }
+  }
   let items : Array[BracketItem] = []
   let mut closed = false
   while !closed {
@@ -316,6 +328,9 @@ fn FilterCursor::parse_bracket_postfix_inner(
       _ => ()
     }
     let item_start = if ctx.peek_char() is Some(':') {
+      if leading_defs.length() > 0 {
+        ctx.raise_unexpected_at(ctx.offset)
+      }
       None
     } else {
       let expr_result : Result[Filter, FilterError] = try
@@ -367,7 +382,11 @@ fn FilterCursor::parse_bracket_postfix_inner(
       if item_start is None && end_expr is None {
         ctx.raise_unexpected_at(ctx.offset)
       }
-      items.push(BracketSlice(item_start, end_expr))
+      let scoped_start = match item_start {
+        Some(expr) => Some(with_leading_defs(expr))
+        None => None
+      }
+      items.push(BracketSlice(scoped_start, end_expr))
       ctx.skip_ws()
       if ctx.peek_char() is None {
         ctx.raise_eof_expecting(expecting="'|' or ',' or ']'")
@@ -381,7 +400,7 @@ fn FilterCursor::parse_bracket_postfix_inner(
     } else {
       match item_start {
         Some(expr) => {
-          items.push(BracketKey(expr))
+          items.push(BracketKey(with_leading_defs(expr)))
           ctx.skip_ws()
           match ctx.peek_char() {
             Some(',') => ctx.read_char() |> ignore
@@ -677,7 +696,7 @@ fn FilterCursor::parse_primary(ctx : FilterCursor) -> Filter raise FilterError {
   }
 
   fn parse_reduce_like(is_foreach : Bool) -> Filter raise FilterError {
-    let source = ctx.parse_comma(allow_as=false)
+    let source = ctx.parse_comma(allow_as=false, allow_def=false)
     ctx.skip_ws()
     guard ctx.try_keyword("as") else { ctx.invalid_char() }
     let pattern = ctx.parse_as_pattern()

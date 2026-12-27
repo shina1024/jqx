@@ -326,36 +326,6 @@ fn find_runtime_definition(
 }
 
 ///|
-fn collect_runtime_definitions(
-  scope : RuntimeDefinition?,
-) -> Array[(String, Array[String], Filter)] {
-  match scope {
-    Some(def_) => {
-      let out = collect_runtime_definitions(def_.parent)
-      out.push((def_.name, def_.params, def_.body))
-      out
-    }
-    None => []
-  }
-}
-
-///|
-fn lower_scope_definitions_with_runtime(
-  runtime : RuntimeContext,
-  defs : Array[(String, Array[String], Filter)],
-) -> Array[(String, Array[String], Filter)] {
-  let available = collect_runtime_definitions(runtime.current_definitions)
-  let lowered = []
-  for def_ in defs {
-    let lowered_body = lower_filter_with_defs(def_.2, available)
-    let lowered_def = (def_.0, def_.1, lowered_body)
-    lowered.push(lowered_def)
-    available.push(lowered_def)
-  }
-  lowered
-}
-
-///|
 fn filter_param_needs_direct_inline(filter : Filter, name : String) -> Bool {
   match filter {
     Call("path", args) =>

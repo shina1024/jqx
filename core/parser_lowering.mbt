@@ -39,7 +39,6 @@ fn FilterCursor::parse_scoped(
   if all_defs.length() == 0 {
     raw_filter
   } else {
-    let lowered_defs = lower_definition_sequence(all_defs)
-    Filter::scope(lowered_defs, raw_filter)
+    Filter::scope(all_defs, raw_filter)
   }
 }

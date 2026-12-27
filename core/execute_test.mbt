@@ -332,6 +332,56 @@ test "execute def edge semantics compatibility" {
 }
 
 ///|
+test "execute defs in query positions" {
+  let null_json = must_parse("null")
+  @debug.assert_eq(must_execute(compile("[def f: 1; f, f]"), null_json), [
+    Value::array([Value::number(1.0), Value::number(1.0)]),
+  ])
+  @debug.assert_eq(
+    must_execute(
+      compile("if false then 0 elif def f: true; f then 1 else 2 end"),
+      null_json,
+    ),
+    [Value::number(1.0)],
+  )
+  @debug.assert_eq(
+    must_execute(compile("if false then 0 else def f: 2; f end"), null_json),
+    [Value::number(2.0)],
+  )
+  @debug.assert_eq(
+    must_execute(compile("label $out | def g: (1, break $out); g"), null_json),
+    [Value::number(1.0)],
+  )
+  @debug.assert_eq(
+    must_execute(compile("reduce (1,2) as $x (def f: 0; f; . + $x)"), null_json),
+    [Value::number(3.0)],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile("foreach (1,2) as $x (0; . + $x; def f: .; f)"),
+      null_json,
+    ),
+    [Value::number(1.0), Value::number(3.0)],
+  )
+  @debug.assert_eq(must_execute(compile("select(def f: true; f)"), null_json), [
+    Value::null(),
+  ])
+  @debug.assert_eq(must_execute(compile("\"\\(def f: 1; f)\""), null_json), [
+    Value::string("1"),
+  ])
+  @debug.assert_eq(must_execute(compile("[10,20][def f: 1; f]"), null_json), [
+    Value::number(20.0),
+  ])
+  @debug.assert_eq(
+    must_execute(compile("[10,20][def f: 1; f, f]"), null_json),
+    [Value::number(20.0), Value::number(20.0)],
+  )
+  @debug.assert_eq(must_execute(compile("[10,20][def f: 0; f:2]"), null_json), [
+    Value::array([Value::number(10.0), Value::number(20.0)]),
+  ])
+}
+
+///|
 test "compile import/include missing module compatibility" {
   clear_module_sources()
   let import_error = try {

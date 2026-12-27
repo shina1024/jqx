@@ -120,6 +120,16 @@ fn FilterCursor::parse_pipe_no_comma(
   ctx : FilterCursor,
   allow_as~ : Bool = true,
 ) -> Filter raise FilterError {
+  ctx.skip_ws()
+  if ctx.peek_keyword("def") {
+    let defs = ctx.parse_definition_prefix()
+    let raw_filter = ctx.parse_pipe_no_comma(allow_as~)
+    return if defs.length() == 0 {
+      raw_filter
+    } else {
+      Filter::scope(defs, raw_filter)
+    }
+  }
   let mut left = ctx.parse_fallback(allow_as~)
   let mut parsing = true
   while parsing {
@@ -388,8 +398,7 @@ fn FilterCursor::parse_pipe_scoped(
   if defs.length() == 0 {
     raw_filter
   } else {
-    let lowered_defs = lower_definition_sequence(defs)
-    Filter::scope(lowered_defs, raw_filter)
+    Filter::scope(defs, raw_filter)
   }
 }
 
@@ -641,8 +650,20 @@ fn FilterCursor::parse_fallback(
 fn FilterCursor::parse_comma(
   ctx : FilterCursor,
   allow_as~ : Bool = true,
+  allow_def~ : Bool = true,
 ) -> Filter raise FilterError {
-  ctx.parse_pipe(allow_as~)
+  ctx.skip_ws()
+  if allow_def && ctx.peek_keyword("def") {
+    let defs = ctx.parse_definition_prefix()
+    let raw_filter = ctx.parse_pipe(allow_as~)
+    if defs.length() == 0 {
+      raw_filter
+    } else {
+      Filter::scope(defs, raw_filter)
+    }
+  } else {
+    ctx.parse_pipe(allow_as~)
+  }
 }
 
 ///|

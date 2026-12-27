@@ -135,6 +135,63 @@
     "compat_status": "pass"
   },
   {
+    "name": "def-variable-scope-isolated",
+    "filter": "def g: . + $y; def f: 1 as $y | g; f",
+    "input": "null",
+    "expect_error": true,
+    "expect_error_mode": "strict",
+    "source_kind": "compile_fail",
+    "compat_status": "pass"
+  },
+  {
+    "name": "def-in-array",
+    "filter": "[def f: 1; f, f]",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "def-in-if-branches",
+    "filter": "if false then 0 elif def f: true; f then 1 else def g: 2; g end",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "def-in-label-body",
+    "filter": "label $out | def g: (1, break $out); g",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "def-in-reduce-query",
+    "filter": "reduce (1,2) as $x (def f: 0; f; . + $x)",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "def-in-call-arg",
+    "filter": "select(def f: true; f)",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "def-in-string-interpolation",
+    "filter": "\"\\(def f: 1; f)\"",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "def-in-bracket-index",
+    "filter": "[10,20][def f: 1; f, f]",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "def-tail-recursion-helper",
+    "filter": "def id: .; def f: if . == 0 then 0 else . - 1 | id | f end; 10000 | f",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
     "name": "pow-basic",
     "filter": "pow(2;10)",
     "input": "null",
