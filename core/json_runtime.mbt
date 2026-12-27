@@ -1,6 +1,6 @@
 ///|
 pub fn execute_json(
-  filter : Filter,
+  filter : CompiledFilter,
   input : Json,
 ) -> Array[Json] raise EvalError {
   execute(filter, Value::from_json(input)) |> values_to_json
@@ -8,7 +8,7 @@ pub fn execute_json(
 
 ///|
 pub fn run_compiled_values(
-  filter : Filter,
+  filter : CompiledFilter,
   input : StringView,
   max_nesting_depth~ : Int32 = MAX_PARSE_DEPTH,
 ) -> Array[Value] raise RunError {
@@ -43,7 +43,7 @@ pub fn run_values(
 
 ///|
 pub fn run_compiled_json_text(
-  filter : Filter,
+  filter : CompiledFilter,
   input : StringView,
   max_nesting_depth~ : Int32 = MAX_PARSE_DEPTH,
 ) -> Array[String] raise RunError {

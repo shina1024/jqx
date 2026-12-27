@@ -361,7 +361,7 @@ fn execute_cli(
     initial_var_names.push(kv.0)
   }
   configure_module_search_paths(cfg, argv0~)
-  let compiled_result : Result[@lib.Filter, @lib.FilterError] = try
+  let compiled_result : Result[@lib.CompiledFilter, @lib.FilterError] = try
     @lib.compile_with_initial_vars_and_host(
       filter_text,
       initial_var_names,

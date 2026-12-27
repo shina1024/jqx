@@ -318,17 +318,29 @@ fn regex_compile_cache_key(pattern : String, flags : String) -> String {
 }
 
 ///|
+/// Process-wide cache of compiled regex patterns keyed by flags and pattern.
+/// Compilation is pure, so results are shared across compiled filters and
+/// executions instead of recompiling for every input value. Once the cache
+/// reaches its cap, new patterns compile without being stored so dynamic
+/// patterns cannot grow it without bound.
+let regex_compile_cache : Map[String, CompiledRegexPattern] = Map([])
+
+///|
+const REGEX_COMPILE_CACHE_LIMIT : Int32 = 256
+
+///|
 fn regex_compile_pattern(
-  runtime : RuntimeContext,
   pattern : String,
   flags : String,
 ) -> CompiledRegexPattern raise EvalError {
   let key = regex_compile_cache_key(pattern, flags)
-  match runtime.regex_compile_cache.get(key) {
+  match regex_compile_cache.get(key) {
     Some(compiled) => compiled
     None => {
       let compiled = regex_compile_pattern_uncached(pattern, flags)
-      runtime.regex_compile_cache[key] = compiled
+      if regex_compile_cache.length() < REGEX_COMPILE_CACHE_LIMIT {
+        regex_compile_cache[key] = compiled
+      }
       compiled
     }
   }
@@ -464,24 +476,22 @@ fn regex_next_search_start(
 
 ///|
 fn regex_has_match(
-  runtime : RuntimeContext,
   text : String,
   pattern : String,
   flags : String,
 ) -> Bool raise EvalError {
-  let compiled = regex_compile_pattern(runtime, pattern, flags)
+  let compiled = regex_compile_pattern(pattern, flags)
   let s = string_to_chars(text)
   regex_find_next_match(compiled, s, 0) is Some(_)
 }
 
 ///|
 fn regex_scan_values(
-  runtime : RuntimeContext,
   text : String,
   pattern : String,
   flags : String,
 ) -> Array[Value] raise EvalError {
-  let compiled = regex_compile_pattern(runtime, pattern, flags)
+  let compiled = regex_compile_pattern(pattern, flags)
   let s = string_to_chars(text)
   let mut search_start = 0
   let len = s.length()
@@ -518,12 +528,11 @@ fn regex_scan_values(
 
 ///|
 fn regex_split_tokens(
-  runtime : RuntimeContext,
   text : String,
   pattern : String,
   flags : String,
 ) -> Array[Value] raise EvalError {
-  let compiled = regex_compile_pattern(runtime, pattern, flags)
+  let compiled = regex_compile_pattern(pattern, flags)
   let s = string_to_chars(text)
   let mut search_start = 0
   let mut token_start = 0
@@ -557,12 +566,11 @@ fn regex_split_tokens(
 
 ///|
 fn regex_match_objects(
-  runtime : RuntimeContext,
   text : String,
   pattern : String,
   flags : String,
 ) -> Array[Value] raise EvalError {
-  let compiled = regex_compile_pattern(runtime, pattern, flags)
+  let compiled = regex_compile_pattern(pattern, flags)
   let s = string_to_chars(text)
   let global = split_regex_flag_enabled(flags, 'g')
   let mut search_start = 0
@@ -606,12 +614,11 @@ fn regex_match_objects(
 
 ///|
 fn regex_capture_objects(
-  runtime : RuntimeContext,
   text : String,
   pattern : String,
   flags : String,
 ) -> Array[Value] raise EvalError {
-  let compiled = regex_compile_pattern(runtime, pattern, flags)
+  let compiled = regex_compile_pattern(pattern, flags)
   let s = string_to_chars(text)
   let global = split_regex_flag_enabled(flags, 'g')
   let mut search_start = 0
@@ -697,7 +704,7 @@ fn regex_substitute_values(
   global~ : Bool,
   replacement_error : String,
 ) -> Array[String] raise EvalError {
-  let compiled = regex_compile_pattern(runtime, pattern, flags)
+  let compiled = regex_compile_pattern(pattern, flags)
   let s = string_to_chars(text)
   let len = s.length()
   let mut search_start = 0

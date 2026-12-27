@@ -15,11 +15,11 @@ pub fn call(String, FixedArray[Query[@core.Value, @core.Value]]) -> Query[@core.
 
 pub fn comma(Query[@core.Value, @core.Value], Query[@core.Value, @core.Value]) -> Query[@core.Value, @core.Value]
 
-pub fn compile(String) -> @core.Filter raise @core.FilterError
+pub fn compile(String) -> @core.CompiledFilter raise @core.FilterError
 
 pub fn eq(Query[@core.Value, @core.Value], Query[@core.Value, @core.Value]) -> Query[@core.Value, @core.Value]
 
-pub fn execute(@core.Filter, @core.Value) -> FixedArray[@core.Value] raise @core.EvalError
+pub fn execute(@core.CompiledFilter, @core.Value) -> FixedArray[@core.Value] raise @core.EvalError
 
 pub fn fallback(Query[@core.Value, @core.Value], Query[@core.Value, @core.Value]) -> Query[@core.Value, @core.Value]
 
@@ -55,9 +55,9 @@ pub fn query(Query[@core.Value, @core.Value], @core.Value) -> Result[FixedArray[
 
 pub fn query_json_text(Query[@core.Value, @core.Value], String) -> Result[FixedArray[String], String]
 
-pub fn run_compiled_json_text(@core.Filter, String) -> Result[FixedArray[String], JqxError]
+pub fn run_compiled_json_text(@core.CompiledFilter, String) -> Result[FixedArray[String], JqxError]
 
-pub fn run_compiled_values(@core.Filter, String) -> Result[FixedArray[@core.Value], JqxError]
+pub fn run_compiled_values(@core.CompiledFilter, String) -> Result[FixedArray[@core.Value], JqxError]
 
 pub fn run_json_text(String, String) -> Result[FixedArray[String], JqxError]
 
@@ -71,13 +71,13 @@ pub fn stream_finish(JsonTextStreamSession) -> Result[FixedArray[String], JqxErr
 
 pub fn stream_new(String) -> Result[JsonTextStreamSession, JqxError]
 
-pub fn stream_new_compiled(@core.Filter) -> JsonTextStreamSession
+pub fn stream_new_compiled(@core.CompiledFilter) -> JsonTextStreamSession
 
 pub fn try_catch(Query[@core.Value, @core.Value], Query[@core.Value, @core.Value]) -> Query[@core.Value, @core.Value]
 
-pub fn try_compile(String) -> Result[@core.Filter, JqxError]
+pub fn try_compile(String) -> Result[@core.CompiledFilter, JqxError]
 
-pub fn try_execute(@core.Filter, @core.Value) -> Result[FixedArray[@core.Value], JqxError]
+pub fn try_execute(@core.CompiledFilter, @core.Value) -> Result[FixedArray[@core.Value], JqxError]
 
 pub fn try_parse_json(String) -> Result[@core.Value, JqxError]
 
@@ -100,7 +100,7 @@ pub fn JqxError::to_string(Self) -> String
 pub impl Show for JqxError
 
 pub struct JsonTextStreamSession {
-  filter : @core.Filter
+  filter : @core.CompiledFilter
   reader : @core.JsonReader
   reads_input : Bool
   buffered : StringBuilder

@@ -270,13 +270,13 @@ fn js_compile_host() -> @core.CompileHost {
 
 ///|
 #export_name("compile")
-pub fn compile(input : String) -> @core.Filter raise @core.FilterError {
+pub fn compile(input : String) -> @core.CompiledFilter raise @core.FilterError {
   @core.compile_with_host(input, js_compile_host())
 }
 
 ///|
 #export_name("try_compile")
-pub fn try_compile(input : String) -> Result[@core.Filter, JqxError] {
+pub fn try_compile(input : String) -> Result[@core.CompiledFilter, JqxError] {
   Ok(@core.compile_with_host(input, js_compile_host())) catch {
     err => Err(filter_error_to_jqx_error(input, err))
   }
@@ -285,7 +285,7 @@ pub fn try_compile(input : String) -> Result[@core.Filter, JqxError] {
 ///|
 #export_name("execute")
 pub fn execute(
-  filter : @core.Filter,
+  filter : @core.CompiledFilter,
   input : @core.Value,
 ) -> FixedArray[@core.Value] raise @core.EvalError {
   FixedArray::from_iter(@core.execute(filter, input).iter())
@@ -294,7 +294,7 @@ pub fn execute(
 ///|
 #export_name("try_execute")
 pub fn try_execute(
-  filter : @core.Filter,
+  filter : @core.CompiledFilter,
   input : @core.Value,
 ) -> Result[FixedArray[@core.Value], JqxError] {
   Ok(FixedArray::from_iter(@core.execute(filter, input).iter())) catch {
@@ -320,7 +320,7 @@ fn run_error_to_jqx_error(
 /// parse input JSON, execute filter, and return JSON text outputs.
 #export_name("run_compiled_json_text")
 pub fn run_compiled_json_text(
-  filter : @core.Filter,
+  filter : @core.CompiledFilter,
   input : String,
 ) -> Result[FixedArray[String], JqxError] {
   Ok(FixedArray::from_iter(@core.run_compiled_json_text(filter, input).iter())) catch {
@@ -332,7 +332,7 @@ pub fn run_compiled_json_text(
 /// Convenience lane for precompiled filters.
 #export_name("run_compiled_values")
 pub fn run_compiled_values(
-  filter : @core.Filter,
+  filter : @core.CompiledFilter,
   input : String,
 ) -> Result[FixedArray[@core.Value], JqxError] {
   Ok(FixedArray::from_iter(@core.run_compiled_values(filter, input).iter())) catch {
@@ -372,7 +372,7 @@ pub fn run_values(
 /// Incremental JSON-text execution session used by the JS/TS streaming lane.
 /// Feed chunks with `stream_feed` and signal end of input with `stream_finish`.
 pub struct JsonTextStreamSession {
-  filter : @core.Filter
+  filter : @core.CompiledFilter
   reader : @core.JsonReader
   reads_input : Bool
   buffered : StringBuilder
@@ -381,11 +381,11 @@ pub struct JsonTextStreamSession {
 }
 
 ///|
-fn make_stream_session(filter : @core.Filter) -> JsonTextStreamSession {
+fn make_stream_session(filter : @core.CompiledFilter) -> JsonTextStreamSession {
   {
     filter,
     reader: @core.JsonReader::new(mode=@core.JsonReadMode::Values),
-    reads_input: @core.filter_reads_input(filter),
+    reads_input: filter.reads_input(),
     buffered: StringBuilder(),
     failed: None,
     finished: false,
@@ -403,7 +403,9 @@ pub fn stream_new(filter : String) -> Result[JsonTextStreamSession, JqxError] {
 
 ///|
 #export_name("stream_new_compiled")
-pub fn stream_new_compiled(filter : @core.Filter) -> JsonTextStreamSession {
+pub fn stream_new_compiled(
+  filter : @core.CompiledFilter,
+) -> JsonTextStreamSession {
   make_stream_session(filter)
 }
 

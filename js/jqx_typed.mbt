@@ -200,7 +200,8 @@ pub fn query(
   query : Query[@core.Value, @core.Value],
   input : @core.Value,
 ) -> Result[FixedArray[@core.Value], String] {
-  Ok(FixedArray::from_iter(@core.execute(query.filter, input).iter())) catch {
+  let compiled = @core.CompiledFilter::from_filter(query.filter)
+  Ok(FixedArray::from_iter(@core.execute(compiled, input).iter())) catch {
     err => Err(err.to_string())
   }
 }
@@ -211,10 +212,9 @@ pub fn query_json_text(
   query : Query[@core.Value, @core.Value],
   input : String,
 ) -> Result[FixedArray[String], String] {
+  let compiled = @core.CompiledFilter::from_filter(query.filter)
   Ok(
-    FixedArray::from_iter(
-      @core.run_compiled_json_text(query.filter, input).iter(),
-    ),
+    FixedArray::from_iter(@core.run_compiled_json_text(compiled, input).iter()),
   ) catch {
     err => Err(err.to_string())
   }

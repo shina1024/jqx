@@ -5,9 +5,9 @@
 
 ///|
 using @core {
+  type CompiledFilter,
   type LocalDateTime,
   type RuntimeHost,
-  type Filter,
   type JsonReadMode,
   type JsonReader,
   type Value,
@@ -36,7 +36,10 @@ pub fn must_parse(input : String) -> Value raise Failure {
 }
 
 ///|
-pub fn must_execute(f : Filter, j : Value) -> Array[Value] raise Failure {
+pub fn must_execute(
+  f : CompiledFilter,
+  j : Value,
+) -> Array[Value] raise Failure {
   execute(f, j) catch {
     err => fail("execute failed: " + err.to_string())
   }

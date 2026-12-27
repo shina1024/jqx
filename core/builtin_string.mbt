@@ -257,9 +257,7 @@ fn dispatch_string_builtin(
                 match input {
                   String(s) =>
                     out.push(
-                      Value::array(
-                        regex_split_tokens(runtime, s, pattern, flags),
-                      ),
+                      Value::array(regex_split_tokens(s, pattern, flags)),
                     )
                   _ =>
                     raise TypeError("split input and separator must be strings")
@@ -292,7 +290,7 @@ fn dispatch_string_builtin(
                 )
                 match input {
                   String(s) =>
-                    for part in regex_split_tokens(runtime, s, pattern, flags) {
+                    for part in regex_split_tokens(s, pattern, flags) {
                       out.push(part)
                     }
                   _ =>
@@ -333,7 +331,7 @@ fn dispatch_string_builtin(
               String(s) =>
                 out.push(
                   Value::boolean(
-                    regex_has_match(runtime, s, pattern_input.pattern, flags),
+                    regex_has_match(s, pattern_input.pattern, flags),
                   ),
                 )
               _ =>
@@ -372,12 +370,7 @@ fn dispatch_string_builtin(
             match input {
               String(s) =>
                 for
-                  matched in regex_scan_values(
-                    runtime,
-                    s,
-                    pattern_input.pattern,
-                    flags,
-                  ) {
+                  matched in regex_scan_values(s, pattern_input.pattern, flags) {
                   out.push(matched)
                 }
               _ =>
@@ -417,7 +410,6 @@ fn dispatch_string_builtin(
               String(s) =>
                 for
                   matched in regex_match_objects(
-                    runtime,
                     s,
                     pattern_input.pattern,
                     flags,
@@ -461,7 +453,6 @@ fn dispatch_string_builtin(
               String(s) =>
                 for
                   matched in regex_capture_objects(
-                    runtime,
                     s,
                     pattern_input.pattern,
                     flags,

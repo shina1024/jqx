@@ -24,7 +24,7 @@ pub fn compile(input : StringView) -> CompiledFilter raise CompileError {
   let filter = @core.compile_with_host(input, default_compile_host()) catch {
     err => raise compile_error_from_core(err)
   }
-  { filter, }
+  { compiled: filter, }
 }
 
 ///|
@@ -32,7 +32,7 @@ fn CompiledFilter::execute(
   self : CompiledFilter,
   input : Json,
 ) -> Array[Json] raise RuntimeError {
-  @core.execute_json(self.filter, input) catch {
+  @core.execute_json(self.compiled, input) catch {
     err => raise runtime_error_from_core(err)
   }
 }
@@ -80,7 +80,7 @@ pub fn CompiledFilter::run_json_text(
   input : StringView,
   max_nesting_depth~ : Int32 = @core.MAX_PARSE_DEPTH,
 ) -> Array[String] raise CompiledJsonTextRunError {
-  @core.run_compiled_json_text(self.filter, input, max_nesting_depth~) catch {
+  @core.run_compiled_json_text(self.compiled, input, max_nesting_depth~) catch {
     err => raise compiled_json_text_run_error_from_core(err)
   }
 }
@@ -146,7 +146,7 @@ pub fn CompiledFilter::run_with_input(
     }
   }
   let values = @core.execute_with_input(
-    self.filter,
+    self.compiled,
     @core.Value::from_json(input),
     read_next,
   ) catch {

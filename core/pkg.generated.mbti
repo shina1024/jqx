@@ -25,29 +25,29 @@ pub fn clear_module_search_paths() -> Unit
 
 pub fn clear_module_sources() -> Unit
 
-pub fn compile(StringView) -> Filter raise FilterError
+pub fn compile(StringView) -> CompiledFilter raise FilterError
 
-pub fn compile_with_host(StringView, CompileHost) -> Filter raise FilterError
+pub fn compile_with_host(StringView, CompileHost) -> CompiledFilter raise FilterError
 
-pub fn compile_with_initial_vars(StringView, Array[String]) -> Filter raise FilterError
+pub fn compile_with_initial_vars(StringView, Array[String]) -> CompiledFilter raise FilterError
 
-pub fn compile_with_initial_vars_and_host(StringView, Array[String], CompileHost) -> Filter raise FilterError
+pub fn compile_with_initial_vars_and_host(StringView, Array[String], CompileHost) -> CompiledFilter raise FilterError
 
 pub fn eval_error_message(EvalError) -> String
 
 pub fn eval_error_outputs(EvalError) -> Array[Value]
 
-pub fn execute(Filter, Value) -> Array[Value] raise EvalError
+pub fn execute(CompiledFilter, Value) -> Array[Value] raise EvalError
 
-pub fn execute_for_cli(Filter, Value) -> (Array[Value], String?)
+pub fn execute_for_cli(CompiledFilter, Value) -> (Array[Value], String?)
 
-pub fn execute_json(Filter, @json.Json) -> Array[@json.Json] raise EvalError
+pub fn execute_json(CompiledFilter, @json.Json) -> Array[@json.Json] raise EvalError
 
-pub fn execute_with_host(Filter, Value, RuntimeHost) -> Array[Value] raise EvalError
+pub fn execute_with_host(CompiledFilter, Value, RuntimeHost) -> Array[Value] raise EvalError
 
-pub fn execute_with_input(Filter, Value, () -> Result[Value?, String], input_origin? : () -> (Value, Int32)) -> Array[Value] raise EvalError
+pub fn execute_with_input(CompiledFilter, Value, () -> Result[Value?, String], input_origin? : () -> (Value, Int32)) -> Array[Value] raise EvalError
 
-pub fn execute_with_input_host(Filter, Value, () -> Result[Value?, String], RuntimeHost, input_origin? : () -> (Value, Int32)) -> Array[Value] raise EvalError
+pub fn execute_with_input_host(CompiledFilter, Value, () -> Result[Value?, String], RuntimeHost, input_origin? : () -> (Value, Int32)) -> Array[Value] raise EvalError
 
 pub fn filesystem_module_loader() -> (String, Array[String]) -> ModuleSource?
 
@@ -59,9 +59,9 @@ pub fn parse_json(StringView, max_nesting_depth? : Int32) -> @json.Json raise Pa
 
 pub fn register_module_source(String, String) -> Unit
 
-pub fn run_compiled_json_text(Filter, StringView, max_nesting_depth? : Int32) -> Array[String] raise RunError
+pub fn run_compiled_json_text(CompiledFilter, StringView, max_nesting_depth? : Int32) -> Array[String] raise RunError
 
-pub fn run_compiled_values(Filter, StringView, max_nesting_depth? : Int32) -> Array[Value] raise RunError
+pub fn run_compiled_values(CompiledFilter, StringView, max_nesting_depth? : Int32) -> Array[Value] raise RunError
 
 pub fn run_json(StringView, @json.Json) -> Array[@json.Json] raise RunError
 
@@ -159,6 +159,12 @@ pub struct CompileHost {
 }
 pub fn CompileHost::default() -> Self
 pub fn CompileHost::with_module_loader(Self, (String, Array[String]) -> ModuleSource?) -> Self
+
+type CompiledFilter
+pub fn CompiledFilter::filter(Self) -> Filter
+pub fn CompiledFilter::from_filter(Filter) -> Self
+pub fn CompiledFilter::reads_input(Self) -> Bool
+pub impl Show for CompiledFilter
 
 #derive(Eq, @debug.Debug)
 pub enum Filter {

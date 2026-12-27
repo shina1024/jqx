@@ -243,7 +243,6 @@ priv struct RuntimeContext {
   host : RuntimeHost
   mut input_next : (() -> Value? raise EvalError)?
   mut input_origin : (() -> (Value, Int32))?
-  regex_compile_cache : Map[String, CompiledRegexPattern]
 }
 
 ///|
@@ -256,7 +255,6 @@ fn RuntimeContext::with_host(host : RuntimeHost) -> RuntimeContext {
     host,
     input_next: None,
     input_origin: None,
-    regex_compile_cache: Map([]),
   }
 }
 
@@ -564,18 +562,26 @@ fn execute_runtime_def_call(
 }
 
 ///|
-pub fn execute(filter : Filter, input : Value) -> Array[Value] raise EvalError {
+pub fn execute(
+  filter : CompiledFilter,
+  input : Value,
+) -> Array[Value] raise EvalError {
   execute_with_host(filter, input, RuntimeHost::default())
 }
 
 ///|
 pub fn execute_with_host(
-  filter : Filter,
+  filter : CompiledFilter,
   input : Value,
   host : RuntimeHost,
 ) -> Array[Value] raise EvalError {
   let runtime = RuntimeContext::with_host(host)
-  execute_with_runtime(runtime, filter, input, initial_env_for_host(host))
+  execute_with_runtime_full(
+    runtime,
+    filter.filter,
+    input,
+    initial_env_for_host(host),
+  )
 }
 
 ///|
@@ -587,7 +593,7 @@ fn default_input_origin() -> (Value, Int32) {
 /// Executes a filter with a pull-based input source shared by `input` and
 /// `inputs`. The callback returns the next input value, or `None` at EOF.
 pub fn execute_with_input(
-  filter : Filter,
+  filter : CompiledFilter,
   input : Value,
   next_input : () -> Result[Value?, String],
   input_origin~ : () -> (Value, Int32) = default_input_origin,
@@ -605,7 +611,7 @@ pub fn execute_with_input(
 /// Executes a filter with a host capability object and a pull-based input
 /// source shared by `input` and `inputs`.
 pub fn execute_with_input_host(
-  filter : Filter,
+  filter : CompiledFilter,
   input : Value,
   next_input : () -> Result[Value?, String],
   host : RuntimeHost,
@@ -622,12 +628,17 @@ pub fn execute_with_input_host(
     read_next,
     Some(input_origin),
   )
-  execute_with_runtime(runtime, filter, input, initial_env_for_host(host))
+  let env = initial_env_for_host(host)
+  if filter.mentions_input {
+    execute_streaming_with_runtime(runtime, filter.filter, input, env)
+  } else {
+    execute_with_runtime_full(runtime, filter.filter, input, env)
+  }
 }
 
 ///|
 pub fn execute_for_cli(
-  filter : Filter,
+  filter : CompiledFilter,
   input : Value,
 ) -> (Array[Value], String?) {
   try (execute(filter, input), None) catch {

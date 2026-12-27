@@ -133,7 +133,7 @@ fn parse_filter_ast(
 }
 
 ///|
-pub fn compile(input : StringView) -> Filter raise FilterError {
+pub fn compile(input : StringView) -> CompiledFilter raise FilterError {
   compile_with_host(input, CompileHost::default())
 }
 
@@ -143,13 +143,13 @@ pub fn compile(input : StringView) -> Filter raise FilterError {
 pub fn compile_with_host(
   input : StringView,
   host : CompileHost,
-) -> Filter raise FilterError {
+) -> CompiledFilter raise FilterError {
   if is_blank_filter_input(input) {
     raise Diagnostics(["Top-level program not given (try \".\")"])
   }
   let filter = parse_filter_ast(input, host~)
   validate_filter_compile_diagnostics(filter, input)
-  filter
+  CompiledFilter::make(filter)
 }
 
 ///|
@@ -159,7 +159,7 @@ pub fn compile_with_host(
 pub fn compile_with_initial_vars(
   input : StringView,
   vars : Array[String],
-) -> Filter raise FilterError {
+) -> CompiledFilter raise FilterError {
   compile_with_initial_vars_and_host(input, vars, CompileHost::default())
 }
 
@@ -169,11 +169,11 @@ pub fn compile_with_initial_vars_and_host(
   input : StringView,
   vars : Array[String],
   host : CompileHost,
-) -> Filter raise FilterError {
+) -> CompiledFilter raise FilterError {
   if is_blank_filter_input(input) {
     raise Diagnostics(["Top-level program not given (try \".\")"])
   }
   let filter = parse_filter_ast(input, host~)
   validate_filter_compile_diagnostics_with_vars(filter, input, vars)
-  filter
+  CompiledFilter::make(filter)
 }

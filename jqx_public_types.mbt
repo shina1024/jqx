@@ -220,7 +220,7 @@ pub impl Show for RuntimeError with fn output(self, logger) {
 
 ///|
 struct CompiledFilter {
-  filter : @core.Filter
+  compiled : @core.CompiledFilter
 }
 
 ///|
