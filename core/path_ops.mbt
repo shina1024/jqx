@@ -32,12 +32,6 @@ fn path_step_to_value(step : PathStep) -> Value {
 fn path_step_from_value(segment : Value) -> PathStep {
   match segment {
     String(name) => Key(name)
-    Number(n, _) =>
-      if n != n || n == @double.infinity || n == @double.neg_infinity {
-        Raw(Value::number(n))
-      } else {
-        Index(n.to_int())
-      }
     _ => Raw(segment)
   }
 }
@@ -58,40 +52,7 @@ fn getpath_on_input(input : Value, path : Value) -> Value raise EvalError {
       validate_path_depth(parts)
       let mut current = input
       for key in parts {
-        let cur = current
-        current = match cur {
-          Object(o) =>
-            match key {
-              String(name) =>
-                match o.get(name) {
-                  Some(v) => v
-                  None => Value::null()
-                }
-              _ => index_type_error(cur, key)
-            }
-          Array(a) =>
-            match key {
-              Number(n, _) =>
-                if n != n || n == @double.infinity || n == @double.neg_infinity {
-                  Value::null()
-                } else {
-                  let i = n.to_int()
-                  let idx = if i < 0 { a.length() + i } else { i }
-                  if idx >= 0 && idx < a.length() {
-                    a[idx]
-                  } else {
-                    Value::null()
-                  }
-                }
-              _ => index_type_error(cur, key)
-            }
-          JNull =>
-            match key {
-              Number(_, _) | String(_) | Object(_) => Value::null()
-              _ => index_type_error(cur, key)
-            }
-          _ => index_type_error(cur, key)
-        }
+        current = jv_get_value(current, key)
       }
       current
     }
@@ -126,8 +87,10 @@ fn validate_path_depth(path : Array[Value]) -> Unit raise EvalError {
 fn parse_setpath_array_index(n : Double) -> Int32 raise EvalError {
   if n != n {
     raise TypeError("Cannot set array element at NaN index")
-  } else if n == @double.infinity || n == @double.neg_infinity {
+  } else if n == @double.infinity {
     raise TypeError("Array index too large")
+  } else if n == @double.neg_infinity {
+    raise TypeError("Out of bounds negative array index")
   } else {
     let max_index = MAX_ARRAY_EXPAND_INDEX.to_double()
     let min_index = (-1 - MAX_ARRAY_EXPAND_INDEX).to_double()
@@ -162,74 +125,93 @@ fn setpath_on_input_at(
   }
   let key = path[offset]
   let next_offset = offset + 1
-  match input {
-    Object(o) =>
-      match key {
-        String(name) => {
-          let child = match o.get(name) {
-            Some(v) => v
-            None => Value::null()
+  match key {
+    Object(bounds) => {
+      let sub = jv_get_value(input, key)
+      let updated = setpath_on_input_at(sub, path, next_offset, value)
+      let start_value = match bounds.get("start") {
+        Some(v) => v
+        None => raise TypeError("Array/string slice indices must be integers")
+      }
+      let end_value = match bounds.get("end") {
+        Some(v) => v
+        None => raise TypeError("Array/string slice indices must be integers")
+      }
+      set_slice_with_bounds(input, start_value, end_value, updated)
+    }
+    _ =>
+      match input {
+        Object(o) =>
+          match key {
+            String(name) => {
+              let child = match o.get(name) {
+                Some(v) => v
+                None => Value::null()
+              }
+              let updated = setpath_on_input_at(child, path, next_offset, value)
+              Object(o.set(name, updated))
+            }
+            _ => index_type_error(input, key)
           }
-          let updated = setpath_on_input_at(child, path, next_offset, value)
-          Object(o.set(name, updated))
-        }
+        Array(a) =>
+          match key {
+            Number(n, _) => {
+              let i = parse_setpath_array_index(n)
+              if i < 0 {
+                let idx = a.length() + i
+                if idx < 0 {
+                  raise TypeError("Out of bounds negative array index")
+                } else {
+                  let out = a.copy()
+                  out[idx] = setpath_on_input_at(
+                    out[idx],
+                    path,
+                    next_offset,
+                    value,
+                  )
+                  Value::array(out)
+                }
+              } else {
+                let out = a.copy()
+                while out.length() <= i {
+                  out.push(Value::null())
+                }
+                out[i] = setpath_on_input_at(out[i], path, next_offset, value)
+                Value::array(out)
+              }
+            }
+            Array(_) =>
+              raise TypeError("Cannot update field at array index of array")
+            _ => index_type_error(input, key)
+          }
+        JNull =>
+          match key {
+            String(name) => {
+              let updated = setpath_on_input_at(
+                Value::null(),
+                path,
+                next_offset,
+                value,
+              )
+              Value::object_from_entries([(name, updated)])
+            }
+            Number(n, _) => {
+              let i = parse_setpath_array_index(n)
+              if i < 0 {
+                raise TypeError("Out of bounds negative array index")
+              } else {
+                let out = []
+                while out.length() <= i {
+                  out.push(Value::null())
+                }
+                out[i] = setpath_on_input_at(out[i], path, next_offset, value)
+                Value::array(out)
+              }
+            }
+            _ => index_type_error(input, key)
+          }
         _ => index_type_error(input, key)
       }
-    Array(a) =>
-      match key {
-        Number(n, _) => {
-          let i = parse_setpath_array_index(n)
-          if i < 0 {
-            let idx = a.length() + i
-            if idx < 0 {
-              raise TypeError("Out of bounds negative array index")
-            } else {
-              let out = a.copy()
-              out[idx] = setpath_on_input_at(out[idx], path, next_offset, value)
-              Value::array(out)
-            }
-          } else {
-            let out = a.copy()
-            while out.length() <= i {
-              out.push(Value::null())
-            }
-            out[i] = setpath_on_input_at(out[i], path, next_offset, value)
-            Value::array(out)
-          }
-        }
-        Object(_) =>
-          raise TypeError("Array/string slice indices must be integers")
-        Array(_) =>
-          raise TypeError("Cannot update field at array index of array")
-        _ => index_type_error(input, key)
-      }
-    JNull =>
-      match key {
-        String(name) => {
-          let updated = setpath_on_input_at(
-            Value::null(),
-            path,
-            next_offset,
-            value,
-          )
-          Value::object_from_entries([(name, updated)])
-        }
-        Number(n, _) => {
-          let i = parse_setpath_array_index(n)
-          if i < 0 {
-            raise TypeError("Out of bounds negative array index")
-          } else {
-            let out = []
-            while out.length() <= i {
-              out.push(Value::null())
-            }
-            out[i] = setpath_on_input_at(out[i], path, next_offset, value)
-            Value::array(out)
-          }
-        }
-        _ => index_type_error(input, key)
-      }
-    _ => index_type_error(input, key)
   }
 }
 
@@ -363,16 +345,7 @@ fn delpaths_on_input_at(
         // A slice is a view. Resolve every subsequent index against that
         // view before grouping deletions by index in the original array.
         while offset < path.length() && path[offset] is Object(bounds) {
-          guard bounds.get("start") is Some(start) &&
-            bounds.get("end") is Some(end) else {
-            raise TypeError("Array/string slice indices must be integers")
-          }
-          let lo = normalize_slice_index(call_parse_slice_index(start), len, 0)
-          let hi = normalize_slice_index(
-            call_parse_slice_index(end, end=true),
-            len,
-            len,
-          )
+          let (lo, hi) = parse_slice_bounds(len, bounds)
           base += lo
           len = if hi > lo { hi - lo } else { 0 }
           offset += 1
@@ -686,6 +659,20 @@ fn append_recurse_path_states(
 }
 
 ///|
+fn path_raw_step_state(
+  state : PathEvalState,
+  value : Value,
+) -> Array[PathEvalState] raise EvalError {
+  if !state.valid {
+    raise TypeError(
+      path_invalid_access_message(value.to_json_string(), state.value),
+    )
+  }
+  let next_value = jv_get_value(state.value, value)
+  [path_eval_state(next_value, path_with_segment(state.path, Raw(value)), true)]
+}
+
+///|
 fn path_getpath_step(
   state : PathEvalState,
   step : PathStep,
@@ -693,15 +680,8 @@ fn path_getpath_step(
   match step {
     Key(name) => path_field_state(state, name, false)
     Index(index) => path_index_state(state, index, false)
-    Raw(value) =>
-      match value {
-        Number(_, _) => {
-          let next_path = path_with_segment(state.path, Raw(value))
-          [path_eval_state(Value::null(), next_path, true)]
-        }
-        _ => raise TypeError("Path must be specified as an array")
-      }
-    Slice(_, _) => raise TypeError("Path must be specified as an array")
+    Slice(start, end) => path_slice_state(state, start, end, false)
+    Raw(value) => path_raw_step_state(state, value)
   }
 }
 
@@ -903,6 +883,14 @@ fn path_filter_state_with_bindings(
       } noraise {
         states => states
       }
+    Try(inner) =>
+      try
+        path_filter_state_with_bindings(runtime, inner, state, env, bindings)
+      catch {
+        _ => []
+      } noraise {
+        states => states
+      }
     Field(name) => path_field_state(state, name, false)
     FieldOpt(name) => path_field_state(state, name, true)
     Index(index) => path_index_state(state, index, false)
@@ -944,6 +932,23 @@ fn path_filter_state_with_bindings(
         [state]
       } else {
         []
+      }
+    Call("_slice", args) =>
+      if args.length() != 2 {
+        raise UnknownFunction("_slice")
+      } else {
+        let starts = execute_with_runtime(runtime, args[0], state.value, env)
+        let ends = execute_with_runtime(runtime, args[1], state.value, env)
+        let out = []
+        for start_value in starts {
+          for end_value in ends {
+            let bounds = slice_bounds_value(start_value, end_value)
+            for next_state in path_raw_step_state(state, bounds) {
+              out.push(next_state)
+            }
+          }
+        }
+        out
       }
     Call(name, args) =>
       if args.length() == 0 {

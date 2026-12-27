@@ -44,6 +44,49 @@ fn json_type_with_value_preview(j : Value) -> String {
 }
 
 ///|
+/// Dump a value for an error message like jq's `jv_dump_string_trunc` with
+/// jq's 30-byte buffer: long output is cut on a character boundary and ends
+/// with `...` plus the closing delimiter for strings, arrays, and objects.
+fn json_value_dump_trunc(value : Value) -> String {
+  let dumped = value.to_json_string()
+  if builtin_utf8_byte_length(dumped) <= 29 {
+    return dumped
+  }
+  let delim = match dumped.unsafe_get(0).to_int().unsafe_to_char() {
+    '"' => Some('"')
+    '[' => Some(']')
+    '{' => Some('}')
+    _ => None
+  }
+  let limit = if delim is Some(_) { 25 } else { 26 }
+  let buf = StringBuilder()
+  let mut used = 0
+  for ch in dumped {
+    let code = ch.to_int()
+    let bytes = if code <= 0x7f {
+      1
+    } else if code <= 0x7ff {
+      2
+    } else if code <= 0xffff {
+      3
+    } else {
+      4
+    }
+    if used + bytes > limit {
+      break
+    }
+    used += bytes
+    buf.write_char(ch)
+  }
+  buf.write_string("...")
+  match delim {
+    Some(d) => buf.write_char(d)
+    None => ()
+  }
+  buf.to_string()
+}
+
+///|
 fn json_number_value(n : Double) -> Value {
   Value::number(n)
 }
@@ -274,24 +317,28 @@ fn has_key(collection : Value, key : Value) -> Bool raise EvalError {
 
 ///|
 fn[T] index_type_error(input : Value, key : Value) -> T raise EvalError {
-  let key_desc = match key {
-    String(_) => "string (" + key.to_json_string() + ")"
-    Number(_, _) => "number (" + key.to_json_string() + ")"
-    _ => json_type_name(key)
-  }
+  let key_desc = json_type_name(key) + " (" + json_value_dump_trunc(key) + ")"
   raise TypeError("Cannot index " + json_type_name(input) + " with " + key_desc)
 }
 
 ///|
-fn nth_on_input(input : Value, key : Value) -> Value raise EvalError {
+/// jq's `jv_get`: index an object, array, string, or null with a key value.
+fn jv_get_value(input : Value, key : Value) -> Value raise EvalError {
   match input {
     Array(a) =>
       match key {
         Number(n, _) =>
-          if n != n || n == @double.infinity || n == @double.neg_infinity {
+          if n != n {
             Value::null()
           } else {
-            let i = n.to_int()
+            let clamped = if n < -2147483648.0 {
+              -2147483648.0
+            } else if n > 2147483647.0 {
+              2147483647.0
+            } else {
+              n
+            }
+            let i = clamped.to_int()
             let idx = if i < 0 { a.length() + i } else { i }
             if idx >= 0 && idx < a.length() {
               a[idx]
@@ -299,15 +346,48 @@ fn nth_on_input(input : Value, key : Value) -> Value raise EvalError {
               Value::null()
             }
           }
+        Object(bounds) => {
+          let (start, end) = parse_slice_bounds(a.length(), bounds)
+          Value::array(execute_slice_array(a, Some(start), Some(end)))
+        }
+        Array(_) => {
+          let out = []
+          for i in find_array_indices(a, key) {
+            out.push(Value::number(i.to_double()))
+          }
+          Value::array(out)
+        }
+        _ => index_type_error(input, key)
+      }
+    Object(o) =>
+      match key {
+        String(name) =>
+          match o.get(name) {
+            Some(v) => v
+            None => Value::null()
+          }
+        _ => index_type_error(input, key)
+      }
+    String(s) =>
+      match key {
+        Object(bounds) => {
+          let (start, end) = parse_slice_bounds(s.length(), bounds)
+          Value::string(execute_slice_string(s, Some(start), Some(end)))
+        }
         _ => index_type_error(input, key)
       }
     JNull =>
       match key {
-        Number(_, _) | String(_) => Value::null()
+        String(_) | Number(_, _) | Object(_) => Value::null()
         _ => index_type_error(input, key)
       }
     _ => index_type_error(input, key)
   }
+}
+
+///|
+fn nth_on_input(input : Value, key : Value) -> Value raise EvalError {
+  jv_get_value(input, key)
 }
 
 ///|

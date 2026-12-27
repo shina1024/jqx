@@ -7,18 +7,37 @@ priv enum BracketItem {
 }
 
 ///|
+/// Static index/slice folding must preserve jq path components, so only
+/// canonical integer literals are folded. Other numeric literals go through the
+/// dynamic lowering so their original value and numeric repr reach `path`.
+fn static_integer_literal_index(n : Double, repr : String?) -> Int32? {
+  if n != n || n == @double.infinity || n == @double.neg_infinity {
+    return None
+  }
+  if n.floor() != n {
+    return None
+  }
+  if n == 0.0 && 1.0 / n < 0.0 {
+    return None
+  }
+  if n < -2147483648.0 || n > 2147483647.0 {
+    return None
+  }
+  let index = n.to_int()
+  match repr {
+    None => Some(index)
+    Some(text) => if text == index.to_string() { Some(index) } else { None }
+  }
+}
+
+///|
 fn bracket_static_selector_from_filter(filter : Filter) -> Filter? {
   match filter {
     Literal(String(name)) => Some(Filter::field(name))
-    Literal(Number(n, _)) =>
-      if n == n && n != @double.infinity && n != @double.neg_infinity {
-        if n.floor() == n {
-          Some(Filter::index(n.to_int()))
-        } else {
-          None
-        }
-      } else {
-        None
+    Literal(Number(n, repr)) =>
+      match static_integer_literal_index(n, repr) {
+        Some(index) => Some(Filter::index(index))
+        None => None
       }
     _ => None
   }
@@ -118,27 +137,9 @@ fn FilterCursor::lower_bracket_keys_on_base(
 }
 
 ///|
-fn slice_start_index_from_filter(filter : Filter) -> Int32? {
+fn slice_static_index_from_filter(filter : Filter) -> Int32? {
   match filter {
-    Literal(Number(n, _)) =>
-      if n == n && n != @double.infinity && n != @double.neg_infinity {
-        Some(n.floor().to_int())
-      } else {
-        None
-      }
-    _ => None
-  }
-}
-
-///|
-fn slice_end_index_from_filter(filter : Filter) -> Int32? {
-  match filter {
-    Literal(Number(n, _)) =>
-      if n == n && n != @double.infinity && n != @double.neg_infinity {
-        Some(n.ceil().to_int())
-      } else {
-        None
-      }
+    Literal(Number(n, repr)) => static_integer_literal_index(n, repr)
     _ => None
   }
 }
@@ -164,11 +165,11 @@ fn FilterCursor::lower_bracket_slice_on_base(
   }
 
   let start_static = match start_expr {
-    Some(v) => slice_start_index_from_filter(v)
+    Some(v) => slice_static_index_from_filter(v)
     None => None
   }
   let end_static = match end_expr {
-    Some(v) => slice_end_index_from_filter(v)
+    Some(v) => slice_static_index_from_filter(v)
     None => None
   }
   let start_is_static = match start_expr {

@@ -68,14 +68,14 @@ test "execute getpath errors" {
     fail("expected getpath array string-index error")
   }
   guard (try execute(compile("getpath([true])"), must_parse("null")) catch {
-    err => err.to_string() == "Cannot index null with boolean"
+    err => err.to_string() == "Cannot index null with boolean (true)"
   } noraise {
     _ => false
   }) else {
     fail("expected getpath null boolean-index error")
   }
   guard (try execute(compile("getpath([[]])"), must_parse("null")) catch {
-    err => err.to_string() == "Cannot index null with array"
+    err => err.to_string() == "Cannot index null with array ([])"
   } noraise {
     _ => false
   }) else {
@@ -168,7 +168,7 @@ test "execute setpath errors" {
   guard (try
     execute(compile("setpath([{}];2)"), must_parse("{\"a\":1}"))
   catch {
-    err => err.to_string() == "Cannot index object with object"
+    err => err.to_string() == "Cannot index object with object ({})"
   } noraise {
     _ => false
   }) else {
@@ -177,7 +177,7 @@ test "execute setpath errors" {
   guard (try
     execute(compile("setpath([[\"a\"]];2)"), must_parse("{\"a\":1}"))
   catch {
-    err => err.to_string() == "Cannot index object with array"
+    err => err.to_string() == "Cannot index object with array ([\"a\"])"
   } noraise {
     _ => false
   }) else {
@@ -212,14 +212,14 @@ test "execute setpath errors" {
     fail("expected setpath number index error")
   }
   guard (try execute(compile("setpath([true];2)"), must_parse("null")) catch {
-    err => err.to_string() == "Cannot index null with boolean"
+    err => err.to_string() == "Cannot index null with boolean (true)"
   } noraise {
     _ => false
   }) else {
     fail("expected setpath null boolean-index error")
   }
   guard (try execute(compile("setpath([[]];2)"), must_parse("null")) catch {
-    err => err.to_string() == "Cannot index null with array"
+    err => err.to_string() == "Cannot index null with array ([])"
   } noraise {
     _ => false
   }) else {
@@ -795,4 +795,83 @@ test "execute paths errors" {
   }) else {
     fail("expected paths predicate number-index error")
   }
+}
+
+///|
+test "path preserves raw index and slice keys" {
+  let arr = must_parse("[1,2,3]")
+  let cases = [
+    ("path(.[1.5])", "[1.5]"),
+    ("path(.[1.0])", "[1.0]"),
+    ("path(.[1e2])", "[1E+2]"),
+    ("path(.[1.5]?)", "[1.5]"),
+    ("path(.[1.5:2.5])", "[{\"start\":1.5,\"end\":2.5}]"),
+    ("path(.[1.0:2.0])", "[{\"start\":1.0,\"end\":2.0}]"),
+    ("path(.[null:2])", "[{\"start\":null,\"end\":2}]"),
+    ("path(.[1:null])", "[{\"start\":1,\"end\":null}]"),
+    ("path(.[{\"start\":0,\"end\":1}])", "[{\"start\":0,\"end\":1}]"),
+    (
+      "path(.[{\"start\":0,\"end\":1,\"extra\":2}])", "[{\"start\":0,\"end\":1,\"extra\":2}]",
+    ),
+    ("path(getpath([1.5]))", "[1.5]"),
+    ("path(getpath([{\"start\":0,\"end\":1}]))", "[{\"start\":0,\"end\":1}]"),
+    (
+      "path(getpath([{\"start\":0,\"end\":1}, 0]))", "[{\"start\":0,\"end\":1},0]",
+    ),
+  ]
+  for c in cases {
+    @debug.assert_eq(
+      must_execute(compile(c.0), arr).map(v => v.to_json_string()),
+      [c.1],
+    )
+  }
+}
+
+///|
+test "getpath setpath and delpaths support slice object keys" {
+  let arr = must_parse("[1,2,3]")
+  let text = must_parse("\"abcdef\"")
+  @debug.assert_eq(
+    must_execute(compile("getpath([{\"start\":0,\"end\":1}])"), arr),
+    [must_parse("[1]")],
+  )
+  @debug.assert_eq(
+    must_execute(compile("getpath([{\"start\":1.5,\"end\":2.5}])"), text),
+    [must_parse("\"bc\"")],
+  )
+  @debug.assert_eq(
+    must_execute(compile("getpath([[1,2]])"), must_parse("[1,2,1,2]")),
+    [must_parse("[0,2]")],
+  )
+  @debug.assert_eq(
+    must_execute(compile("setpath([{\"start\":0,\"end\":1}]; [9])"), arr),
+    [must_parse("[9,2,3]")],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile("setpath([{\"start\":0,\"end\":1}]; [9])"),
+      must_parse("null"),
+    ),
+    [must_parse("[9]")],
+  )
+  @debug.assert_eq(
+    must_execute(compile("setpath([{\"start\":0,\"end\":1}, 0]; 9)"), arr),
+    [must_parse("[9,2,3]")],
+  )
+  @debug.assert_eq(
+    must_execute(compile("delpaths([[{\"start\":0,\"end\":-0.5}]])"), arr),
+    [must_parse("[]")],
+  )
+  @debug.assert_eq(
+    must_execute(compile("del(.[{\"start\":0,\"end\":1}])"), arr),
+    [must_parse("[2,3]")],
+  )
+  @debug.assert_eq(
+    must_execute(compile(".[{\"start\":0,\"end\":1}] = [9]"), arr),
+    [must_parse("[9,2,3]")],
+  )
+  @debug.assert_eq(
+    must_execute(compile("pick(.[{\"start\":0,\"end\":1}])"), arr),
+    [must_parse("[1]")],
+  )
 }

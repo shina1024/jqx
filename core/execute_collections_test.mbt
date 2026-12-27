@@ -307,6 +307,18 @@ test "execute slice compatibility" {
   @debug.assert_eq(must_execute(compile(".[:2]"), arr), [
     Value::array([Value::number(1.0), Value::number(2.0)]),
   ])
+  @debug.assert_eq(must_execute(compile(".[0:-0.5]"), arr), [
+    Value::array([Value::number(1.0), Value::number(2.0), Value::number(3.0)]),
+  ])
+  @debug.assert_eq(must_execute(compile(".[1:-0.5]"), arr), [
+    Value::array([Value::number(2.0), Value::number(3.0)]),
+  ])
+  @debug.assert_eq(must_execute(compile(".[{\"start\":0,\"end\":1}]"), arr), [
+    Value::array([Value::number(1.0)]),
+  ])
+  @debug.assert_eq(must_execute(compile(".[[1,2]]"), must_parse("[1,2,1,2]")), [
+    must_parse("[0,2]"),
+  ])
   let s = must_parse("\"abcd\"")
   @debug.assert_eq(must_execute(compile(".[1:3]"), s), [Value::string("bc")])
   @debug.assert_eq(must_execute(compile(".[-2:]"), s), [Value::string("cd")])
@@ -317,11 +329,20 @@ test "execute slice compatibility" {
   @debug.assert_eq(must_execute(compile(".[1:2]?"), n), [Value::null()])
   let num = must_parse("1")
   guard (try execute(compile(".[1:2]"), num) catch {
-    err => err.to_string() == "Cannot index number with object"
+    err =>
+      err.to_string() ==
+      "Cannot index number with object ({\"start\":1,\"end\":2})"
   } noraise {
     _ => false
   }) else {
     fail("expected type error for number slice")
+  }
+  guard (try execute(compile(".[{\"start\":0}]"), arr) catch {
+    err => err.to_string() == "Array/string slice indices must be integers"
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected missing slice bound error")
   }
   @debug.assert_eq(must_execute(compile(".[1:2]?"), num), [])
 }

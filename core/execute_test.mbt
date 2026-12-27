@@ -382,6 +382,17 @@ test "execute first/last/nth compatibility" {
   @debug.assert_eq(must_execute(compile("nth(-1)"), arr), [Value::number(3.0)])
   @debug.assert_eq(must_execute(compile("nth(9)"), arr), [Value::null()])
   @debug.assert_eq(must_execute(compile("nth(1.9)"), arr), [Value::number(2.0)])
+  @debug.assert_eq(
+    must_execute(compile("nth([1,2])"), must_parse("[1,2,1,2]")),
+    [must_parse("[0,2]")],
+  )
+  @debug.assert_eq(must_execute(compile("nth({\"start\":0,\"end\":1})"), arr), [
+    must_parse("[1]"),
+  ])
+  @debug.assert_eq(
+    must_execute(compile("nth(\"a\")"), must_parse("{\"a\":1}")),
+    [Value::number(1.0)],
+  )
   @debug.assert_eq(must_execute(compile("nth((0,-1,9))"), arr), [
     Value::number(1.0),
     Value::number(3.0),
@@ -440,7 +451,7 @@ test "execute first/last/nth errors" {
     fail("expected nth array string-key error")
   }
   guard (try execute(compile("nth(true)"), must_parse("null")) catch {
-    err => err.to_string() == "Cannot index null with boolean"
+    err => err.to_string() == "Cannot index null with boolean (true)"
   } noraise {
     _ => false
   }) else {
@@ -2528,7 +2539,7 @@ test "execute index/rindex/indices errors" {
     fail("expected string index(number) type error")
   }
   guard (try execute(compile("index(true)"), must_parse("\"hello\"")) catch {
-    err => err.to_string() == "Cannot index string with boolean"
+    err => err.to_string() == "Cannot index string with boolean (true)"
   } noraise {
     _ => false
   }) else {

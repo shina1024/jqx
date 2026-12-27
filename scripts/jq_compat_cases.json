@@ -2076,5 +2076,164 @@
     "expect_error_mode": "strict",
     "source_kind": "compile_fail",
     "compat_status": "pass"
+  },
+  {
+    "name": "path-fractional-index",
+    "filter": "path(.[1.5])",
+    "input": "[1,2,3]",
+    "compat_status": "pass"
+  },
+  {
+    "name": "path-fractional-slice",
+    "filter": "path(.[1.5:2.5])",
+    "input": "[1,2,3]",
+    "compat_status": "pass"
+  },
+  {
+    "name": "path-number-literal-repr",
+    "filter": "path(.[1.0]), path(.[1e2])",
+    "input": "[1,2,3]",
+    "compat_status": "pass"
+  },
+  {
+    "name": "path-slice-object",
+    "filter": "path(.[{\"start\":0,\"end\":1}])",
+    "input": "[1,2,3]",
+    "compat_status": "pass"
+  },
+  {
+    "name": "path-slice-object-extra-keys",
+    "filter": "path(.[{\"start\":0,\"end\":1,\"extra\":2}])",
+    "input": "[1,2,3]",
+    "compat_status": "pass"
+  },
+  {
+    "name": "path-null-slice-bound",
+    "filter": "path(.[null:2]), path(.[1:null])",
+    "input": "[1,2,3]",
+    "compat_status": "pass"
+  },
+  {
+    "name": "path-dynamic-slice-bounds",
+    "filter": "1 as $x | path(.[0:$x])",
+    "input": "[1,2,3]",
+    "compat_status": "pass"
+  },
+  {
+    "name": "path-optional-fractional-index",
+    "filter": "path(.[1.5]?)",
+    "input": "[1,2,3]",
+    "compat_status": "pass"
+  },
+  {
+    "name": "getpath-slice-object",
+    "filter": "getpath([{\"start\":0,\"end\":1}])",
+    "input": "[1,2,3]",
+    "compat_status": "pass"
+  },
+  {
+    "name": "getpath-slice-object-string",
+    "filter": "getpath([{\"start\":1.5,\"end\":2.5}])",
+    "input": "\"abcdef\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "getpath-array-indexes",
+    "filter": "getpath([[1,2]])",
+    "input": "[1,2,1,2]",
+    "compat_status": "pass"
+  },
+  {
+    "name": "setpath-slice-object",
+    "filter": "setpath([{\"start\":0,\"end\":1}]; [9])",
+    "input": "[1,2,3]",
+    "compat_status": "pass"
+  },
+  {
+    "name": "setpath-slice-object-null-input",
+    "filter": "setpath([{\"start\":0,\"end\":1}]; [9])",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "setpath-slice-nested",
+    "filter": "setpath([{\"start\":0,\"end\":1}, 0]; 9)",
+    "input": "[1,2,3]",
+    "compat_status": "pass"
+  },
+  {
+    "name": "slice-negative-fractional-end",
+    "filter": ".[0:-0.5], .[1:-0.5]",
+    "input": "[1,2,3]",
+    "compat_status": "pass"
+  },
+  {
+    "name": "slice-object-index",
+    "filter": ".[{\"start\":0,\"end\":1}]",
+    "input": "[1,2,3]",
+    "compat_status": "pass"
+  },
+  {
+    "name": "slice-object-missing-end-error",
+    "filter": ".[{\"start\":0}]",
+    "input": "[1,2,3]",
+    "expect_error": true,
+    "compat_status": "pass"
+  },
+  {
+    "name": "delpaths-slice-negative-fractional",
+    "filter": "delpaths([[{\"start\":0,\"end\":-0.5}]])",
+    "input": "[1,2,3]",
+    "compat_status": "pass"
+  },
+  {
+    "name": "del-slice-object",
+    "filter": "del(.[{\"start\":0,\"end\":1}])",
+    "input": "[1,2,3]",
+    "compat_status": "pass"
+  },
+  {
+    "name": "assign-slice-object",
+    "filter": ".[{\"start\":0,\"end\":1}] = [9]",
+    "input": "[1,2,3]",
+    "compat_status": "pass"
+  },
+  {
+    "name": "pick-slice-object",
+    "filter": "pick(.[{\"start\":0,\"end\":1}])",
+    "input": "[1,2,3]",
+    "compat_status": "pass"
+  },
+  {
+    "name": "nth-array-key",
+    "filter": "nth([1,2])",
+    "input": "[1,2,1,2]",
+    "compat_status": "pass"
+  },
+  {
+    "name": "nth-slice-object",
+    "filter": "nth({\"start\":0,\"end\":1})",
+    "input": "[1,2,3]",
+    "compat_status": "pass"
+  },
+  {
+    "name": "index-array-key",
+    "filter": ".[[1,2]]",
+    "input": "[1,2,1,2]",
+    "compat_status": "pass"
+  },
+  {
+    "name": "index-error-value-dump",
+    "filter": ".[true]",
+    "input": "[1,2,3]",
+    "expect_error": true,
+    "compat_status": "pass"
+  },
+  {
+    "name": "setpath-negative-infinite-error",
+    "filter": "setpath([-infinite]; 1)",
+    "input": "[1,2,3]",
+    "expect_error": true,
+    "compat_status": "pass"
   }
 ]

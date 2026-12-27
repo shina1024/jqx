@@ -1,35 +1,4 @@
 ///|
-fn call_parse_slice_index(
-  value : Value,
-  end~ : Bool = false,
-) -> Int32? raise EvalError {
-  let int_min = -2147483647 - 1
-  let int_max = 2147483647
-  match value {
-    JNull => None
-    Number(n, _) =>
-      if n != n {
-        None
-      } else if n == @double.infinity {
-        Some(int_max)
-      } else if n == @double.neg_infinity {
-        Some(int_min)
-      } else {
-        let rounded = if end { n.ceil() } else { n.floor() }
-        let index = if rounded > int_max.to_double() {
-          int_max
-        } else if rounded < int_min.to_double() {
-          int_min
-        } else {
-          rounded.to_int()
-        }
-        Some(index)
-      }
-    _ => raise TypeError("Array/string slice indices must be integers")
-  }
-}
-
-///|
 fn pick_static_path_segments(filter : Filter) -> Array[Value]? {
   match filter {
     Builtin("first") => Some([Value::number(0.0)])
@@ -115,10 +84,14 @@ fn dispatch_path_builtin(
         let ends = execute_with_runtime(runtime, args[1], input, env)
         let out = []
         for start_value in starts {
-          let start = call_parse_slice_index(start_value)
           for end_value in ends {
-            let end = call_parse_slice_index(end_value, end=true)
-            for v in execute_slice(start, end, input, optional=false) {
+            for
+              v in execute_slice_values(
+                start_value,
+                end_value,
+                input,
+                optional=false,
+              ) {
               out.push(v)
             }
           }
@@ -134,11 +107,11 @@ fn dispatch_path_builtin(
         let values = execute_with_runtime(runtime, args[2], input, env)
         let out = []
         for start_value in starts {
-          let start = call_parse_slice_index(start_value)
           for end_value in ends {
-            let end = call_parse_slice_index(end_value, end=true)
             for value in values {
-              out.push(set_slice_on_input(input, start, end, value))
+              out.push(
+                set_slice_with_bounds(input, start_value, end_value, value),
+              )
             }
           }
         }
