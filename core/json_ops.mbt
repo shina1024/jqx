@@ -375,35 +375,6 @@ fn json_compare_pair(
 }
 
 ///|
-fn execute_compare(
-  runtime : RuntimeContext,
-  op : String,
-  left : Filter,
-  right : Filter,
-  input : Value,
-  env : Map[String, Value],
-) -> Array[Value] raise EvalError {
-  let l = execute_with_runtime(runtime, left, input, env)
-  let r = execute_with_runtime(runtime, right, input, env)
-  let out = []
-  for j in 0..<r.length() {
-    let b = r[j]
-    for i in 0..<l.length() {
-      let compared = json_compare_pair(
-        op,
-        l[i],
-        b,
-        runtime.host.max_value_depth,
-      ) catch {
-        err => raise_with_prefix(out, err)
-      }
-      out.push(compared)
-    }
-  }
-  out
-}
-
-///|
 fn arith_operand_desc(op : String, value : Value) -> String {
   match (op, value) {
     ("-", String(s)) => format_filter_string_type_with_preview(s)
@@ -528,30 +499,6 @@ fn json_arith_pair(
 }
 
 ///|
-fn execute_arith(
-  runtime : RuntimeContext,
-  op : String,
-  left : Filter,
-  right : Filter,
-  input : Value,
-  env : Map[String, Value],
-) -> Array[Value] raise EvalError {
-  let l = execute_with_runtime(runtime, left, input, env)
-  let r = execute_with_runtime(runtime, right, input, env)
-  let out = []
-  for j in 0..<r.length() {
-    let b = r[j]
-    for i in 0..<l.length() {
-      let computed = json_arith_pair(runtime, op, l[i], b) catch {
-        err => raise_with_prefix(out, err)
-      }
-      out.push(computed)
-    }
-  }
-  out
-}
-
-///|
 fn multiply_string_number(s : String, n : Double) -> Value raise EvalError {
   if n != n || n < 0.0 || n == @double.neg_infinity {
     return Value::null()
@@ -658,30 +605,6 @@ fn merge_objects_recursive(
     }
   }
   last_result.unwrap()
-}
-
-///|
-fn execute_add(
-  runtime : RuntimeContext,
-  left : Filter,
-  right : Filter,
-  input : Value,
-  env : Map[String, Value],
-) -> Array[Value] raise EvalError {
-  let l = execute_with_runtime(runtime, left, input, env)
-  let r = execute_with_runtime(runtime, right, input, env)
-  let out = []
-  for j in 0..<r.length() {
-    let b = r[j]
-    for i in 0..<l.length() {
-      let a = l[i]
-      let combined = json_add_pair(a, b) catch {
-        err => raise_with_prefix(out, err)
-      }
-      out.push(combined)
-    }
-  }
-  out
 }
 
 ///|

@@ -485,11 +485,12 @@ fn find_runtime_filter_closure(
 }
 
 ///|
-fn execute_runtime_filter_closure(
+fn eval_runtime_filter_closure(
   runtime : RuntimeContext,
   closure : RuntimeFilterClosure,
   input : Value,
-) -> Array[Value] raise EvalError {
+  next : (Value) -> Bool raise EvalError,
+) -> Bool raise EvalError {
   let previous_definitions = runtime.current_definitions
   let prev_closures = runtime.current_filter_closures
   runtime.current_definitions = closure.definitions
@@ -498,26 +499,37 @@ fn execute_runtime_filter_closure(
     runtime.current_definitions = previous_definitions
     runtime.current_filter_closures = prev_closures
   }
-  execute_with_runtime(
+  let next_outer : (Value) -> Bool raise EvalError = fn(value) raise EvalError {
+    runtime.current_definitions = previous_definitions
+    runtime.current_filter_closures = prev_closures
+    let stopped = next(value)
+    runtime.current_definitions = closure.definitions
+    runtime.current_filter_closures = closure.closures
+    stopped
+  }
+  eval_filter(
     runtime,
     closure.arg,
     input,
     clone_runtime_env(closure.env),
+    next_outer,
   )
 }
 
 ///|
-fn execute_runtime_def_call(
+fn eval_runtime_def_call(
   runtime : RuntimeContext,
   def_ : RuntimeDefinition,
   args : Array[Filter],
   input : Value,
   env : Map[String, Value],
-) -> Array[Value] raise EvalError {
+  next : (Value) -> Bool raise EvalError,
+) -> Bool raise EvalError {
   if runtime.call_depth >= runtime.host.max_call_depth {
     raise TypeError("Function call depth exceeded")
   }
-  runtime.call_depth += 1
+  let previous_call_depth = runtime.call_depth
+  runtime.call_depth = previous_call_depth + 1
   let closure_args = []
   let closure_seeds = []
   for i in 0..<def_.params.length() {
@@ -548,17 +560,27 @@ fn execute_runtime_def_call(
 
   let previous_definitions = runtime.current_definitions
   let prev_closures = runtime.current_filter_closures
-  runtime.current_definitions = Some(def_)
-  runtime.current_filter_closures = append_runtime_filter_closures(
-    runtime.current_filter_closures,
-    closure_seeds,
+  let scoped_closures = append_runtime_filter_closures(
+    prev_closures, closure_seeds,
   )
+  runtime.current_definitions = Some(def_)
+  runtime.current_filter_closures = scoped_closures
   defer {
-    runtime.call_depth -= 1
+    runtime.call_depth = previous_call_depth
     runtime.current_definitions = previous_definitions
     runtime.current_filter_closures = prev_closures
   }
-  execute_with_runtime(runtime, expanded, input, env)
+  let next_outer : (Value) -> Bool raise EvalError = fn(value) raise EvalError {
+    runtime.call_depth = previous_call_depth
+    runtime.current_definitions = previous_definitions
+    runtime.current_filter_closures = prev_closures
+    let stopped = next(value)
+    runtime.call_depth = previous_call_depth + 1
+    runtime.current_definitions = Some(def_)
+    runtime.current_filter_closures = scoped_closures
+    stopped
+  }
+  eval_filter(runtime, expanded, input, env, next_outer)
 }
 
 ///|
@@ -576,7 +598,7 @@ pub fn execute_with_host(
   host : RuntimeHost,
 ) -> Array[Value] raise EvalError {
   let runtime = RuntimeContext::with_host(host)
-  execute_with_runtime_full(
+  execute_with_runtime(
     runtime,
     filter.filter,
     input,
@@ -629,11 +651,7 @@ pub fn execute_with_input_host(
     Some(input_origin),
   )
   let env = initial_env_for_host(host)
-  if filter.mentions_input {
-    execute_streaming_with_runtime(runtime, filter.filter, input, env)
-  } else {
-    execute_with_runtime_full(runtime, filter.filter, input, env)
-  }
+  execute_with_runtime(runtime, filter.filter, input, env)
 }
 
 ///|
@@ -649,11 +667,7 @@ pub fn execute_for_cli(
 }
 
 ///|
-/// Runs a filter that pulls from `input` / `inputs` through the streaming
-/// prefix evaluator so each pulled value reaches downstream stages before the
-/// next value is read. This keeps per-value input metadata accurate and
-/// preserves outputs produced before a pull error.
-fn execute_streaming_with_runtime(
+fn execute_with_runtime(
   runtime : RuntimeContext,
   filter : Filter,
   input : Value,
@@ -664,513 +678,10 @@ fn execute_streaming_with_runtime(
     out.push(value)
     false
   }
-  try ignore(eval_prefix_filter(runtime, filter, input, env, emit)) catch {
+  try ignore(eval_filter(runtime, filter, input, env, emit)) catch {
     err => raise_with_prefix(out, err)
   } noraise {
     _ => ()
   }
   out
-}
-
-///|
-fn execute_with_runtime(
-  runtime : RuntimeContext,
-  filter : Filter,
-  input : Value,
-  env : Map[String, Value],
-) -> Array[Value] raise EvalError {
-  if runtime.input_next is Some(_) && filter_mentions_input(filter) {
-    execute_streaming_with_runtime(runtime, filter, input, env)
-  } else {
-    execute_with_runtime_full(runtime, filter, input, env)
-  }
-}
-
-///|
-fn execute_with_runtime_full(
-  runtime : RuntimeContext,
-  filter : Filter,
-  input : Value,
-  env : Map[String, Value],
-) -> Array[Value] raise EvalError {
-  match filter {
-    Identity => [input]
-    Scope(defs, body) => {
-      let previous_definitions = runtime.current_definitions
-      let lowered_definitions = lower_scope_definitions_with_runtime(
-        runtime, defs,
-      )
-      runtime.current_definitions = append_runtime_definitions(
-        runtime.current_definitions,
-        lowered_definitions,
-        env,
-      )
-      defer {
-        runtime.current_definitions = previous_definitions
-      }
-      execute_with_runtime(runtime, body, input, env)
-    }
-    Literal(v) => [v]
-    Field(name) =>
-      match input {
-        Object(o) =>
-          match o.get(name) {
-            Some(v) => [v]
-            None => [Value::null()]
-          }
-        JNull => [Value::null()]
-        _ => index_type_error(input, Value::string(name))
-      }
-    FieldOpt(name) =>
-      match input {
-        Object(o) =>
-          match o.get(name) {
-            Some(v) => [v]
-            None => [Value::null()]
-          }
-        JNull => [Value::null()]
-        _ => []
-      }
-    Index(i) =>
-      match input {
-        Array(a) => {
-          let idx = if i < 0 { a.length() + i } else { i }
-          if idx >= 0 && idx < a.length() {
-            [a[idx]]
-          } else {
-            [Value::null()]
-          }
-        }
-        JNull => [Value::null()]
-        _ => index_type_error(input, Value::number(i.to_double()))
-      }
-    IndexOpt(i) =>
-      match input {
-        Array(a) => {
-          let idx = if i < 0 { a.length() + i } else { i }
-          if idx >= 0 && idx < a.length() {
-            [a[idx]]
-          } else {
-            [Value::null()]
-          }
-        }
-        JNull => [Value::null()]
-        _ => []
-      }
-    Slice(start, end) => execute_slice(start, end, input, optional=false)
-    SliceOpt(start, end) => execute_slice(start, end, input, optional=true)
-    Iter =>
-      match input {
-        Array(a) => a
-        Object(o) => {
-          let out = []
-          for kv in object_entries_sorted(o) {
-            out.push(kv.1)
-          }
-          out
-        }
-        _ =>
-          raise TypeError("Cannot iterate over " + json_type_with_value(input))
-      }
-    IterOpt =>
-      match input {
-        Array(a) => a
-        Object(o) => {
-          let out = []
-          for kv in object_entries_sorted(o) {
-            out.push(kv.1)
-          }
-          out
-        }
-        _ => []
-      }
-    Recurse => {
-      let out = []
-      append_recurse_values(input, out)
-      out
-    }
-    Var(name) =>
-      match env.get(name) {
-        Some(v) => [v]
-        None =>
-          if name == "ENV" {
-            [runtime.host.env_value()]
-          } else if name == "__loc__" {
-            [
-              Value::object_from_entries([
-                ("file", Value::string("<top-level>")),
-                ("line", Value::number(1.0)),
-              ]),
-            ]
-          } else {
-            raise UnknownVariable(name)
-          }
-      }
-    As(value, name, body) => {
-      let out = []
-      let values = execute_with_runtime(runtime, value, input, env)
-      for v in values {
-        let previous = env_bind_temp(env, name, v)
-        let body_values = {
-          defer env_restore_temp(env, name, previous)
-          execute_with_runtime(runtime, body, input, env)
-        }
-        for v2 in body_values {
-          out.push(v2)
-        }
-      }
-      out
-    }
-    Label(name, body) =>
-      try execute_with_runtime(runtime, body, input, env) catch {
-        err =>
-          match err {
-            BreakSignal(target, values) =>
-              if target == name {
-                values
-              } else {
-                raise err
-              }
-            _ => raise err
-          }
-      } noraise {
-        values => values
-      }
-    Break(name) => raise BreakSignal(name, [])
-    Try(inner) =>
-      try execute_with_runtime(runtime, inner, input, env) catch {
-        err =>
-          match err {
-            BreakSignal(_, _) | HaltSignal(_, _, _) => raise err
-            Partial(values, _, _) => values
-            _ => []
-          }
-      } noraise {
-        values => values
-      }
-    TryCatch(inner, handler) =>
-      try execute_with_runtime(runtime, inner, input, env) catch {
-        err =>
-          match err {
-            BreakSignal(_, _) | HaltSignal(_, _, _) => raise err
-            _ => {
-              let prefix = eval_error_prefix(err)
-              let handled = try
-                execute_with_runtime(
-                  runtime,
-                  handler,
-                  eval_error_to_catch_input(err),
-                  env,
-                )
-              catch {
-                err2 => raise_with_prefix(prefix, err2)
-              } noraise {
-                values => values
-              }
-              append_json_values(prefix, handled)
-              prefix
-            }
-          }
-      } noraise {
-        values => values
-      }
-    Reduce(source, name, init, update) => {
-      let mut accs = execute_with_runtime(runtime, init, input, env)
-      let items = execute_with_runtime(runtime, source, input, env)
-      for item in items {
-        let previous = env_bind_temp(env, name, item)
-        let next_accs = {
-          defer env_restore_temp(env, name, previous)
-          let next_accs = []
-          for acc in accs {
-            for v in execute_with_runtime(runtime, update, acc, env) {
-              next_accs.push(v)
-            }
-          }
-          next_accs
-        }
-        accs = next_accs
-      }
-      accs
-    }
-    Foreach(source, name, init, update, extract) => {
-      let items = execute_with_runtime(runtime, source, input, env)
-      let accs = execute_with_runtime(runtime, init, input, env)
-      let out = []
-      for seed in accs {
-        let mut states = [seed]
-        for item in items {
-          let previous = env_bind_temp(env, name, item)
-          let next_states = {
-            defer env_restore_temp(env, name, previous)
-            let next_states = []
-            for acc in states {
-              let update_values = try
-                execute_with_runtime(runtime, update, acc, env)
-              catch {
-                err => raise_with_prefix(out, err)
-              } noraise {
-                values => values
-              }
-              for v in update_values {
-                next_states.push(v)
-              }
-            }
-            for acc in next_states {
-              let extract_values = try
-                execute_with_runtime(runtime, extract, acc, env)
-              catch {
-                err => raise_with_prefix(out, err)
-              } noraise {
-                values => values
-              }
-              append_json_values(out, extract_values)
-            }
-            next_states
-          }
-          states = next_states
-        }
-      }
-      out
-    }
-    Pipe(left, right) => {
-      let out = []
-      let left_values = try
-        execute_with_runtime(runtime, left, input, env)
-      catch {
-        err => raise_with_prefix(out, err)
-      } noraise {
-        values => values
-      }
-      for v in left_values {
-        let right_values = try
-          execute_with_runtime(runtime, right, v, env)
-        catch {
-          err => raise_with_prefix(out, err)
-        } noraise {
-          values => values
-        }
-        append_json_values(out, right_values)
-      }
-      out
-    }
-    Comma(left, right) => {
-      let out = []
-      let left_values = try
-        execute_with_runtime(runtime, left, input, env)
-      catch {
-        err => raise_with_prefix(out, err)
-      } noraise {
-        values => values
-      }
-      append_json_values(out, left_values)
-      let right_values = try
-        execute_with_runtime(runtime, right, input, env)
-      catch {
-        err => raise_with_prefix(out, err)
-      } noraise {
-        values => values
-      }
-      append_json_values(out, right_values)
-      out
-    }
-    Array(items) => {
-      let out = []
-      for f in items {
-        let values = try execute_with_runtime(runtime, f, input, env) catch {
-          err => raise eval_error_without_prefix(err)
-        } noraise {
-          values => values
-        }
-        for v in values {
-          out.push(v)
-        }
-      }
-      [Value::array(out)]
-    }
-    Object(items) => {
-      let mut partials = [(Map([]), [])]
-      for kv in items {
-        let key = kv.0
-        let f = kv.1
-        let vals = try execute_with_runtime(runtime, f, input, env) catch {
-          err => raise eval_error_without_prefix(err)
-        } noraise {
-          values => values
-        }
-        if vals.length() == 0 {
-          return []
-        }
-        let next = []
-        for partial in partials {
-          let base_map = partial.0
-          let base_order = partial.1
-          for i in 0..<vals.length() {
-            let v = vals[i]
-            // The last branch can reuse the consumed partial's map/order;
-            // earlier branches copy before the reuse mutates them.
-            let m = if i + 1 == vals.length() {
-              base_map
-            } else {
-              base_map.copy()
-            }
-            let order = if i + 1 == vals.length() {
-              base_order
-            } else {
-              base_order.copy()
-            }
-            if !m.contains(key) {
-              order.push(key)
-            }
-            m[key] = v
-            next.push((m, order))
-          }
-        }
-        partials = next
-      }
-      let out = []
-      for partial in partials {
-        out.push(Value::object_with_order(partial.0, partial.1))
-      }
-      out
-    }
-    Builtin(name) =>
-      match find_runtime_filter_closure(runtime.current_filter_closures, name) {
-        Some(closure) => execute_runtime_filter_closure(runtime, closure, input)
-        None =>
-          match find_runtime_definition(runtime.current_definitions, name, 0) {
-            Some(def_) =>
-              execute_runtime_def_call(runtime, def_, [], input, env)
-            None => dispatch_nullary_builtin(runtime, name, input)
-          }
-      }
-    Call(name, args) =>
-      match find_runtime_filter_closure(runtime.current_filter_closures, name) {
-        Some(closure) if args.length() == 0 =>
-          execute_runtime_filter_closure(runtime, closure, input)
-        _ =>
-          match
-            find_runtime_definition(
-              runtime.current_definitions,
-              name,
-              args.length(),
-            ) {
-            Some(def_) =>
-              execute_runtime_def_call(runtime, def_, args, input, env)
-            None => dispatch_builtin_call(runtime, name, args, input, env)
-          }
-      }
-    Eq(left, right) => {
-      let l = execute_with_runtime(runtime, left, input, env)
-      let r = execute_with_runtime(runtime, right, input, env)
-      let out = []
-      for j in 0..<r.length() {
-        let b = r[j]
-        for i in 0..<l.length() {
-          let a = l[i]
-          let equal = json_equal_checked(
-            a,
-            b,
-            max_depth=runtime.host.max_value_depth,
-          ) catch {
-            err => raise_with_prefix(out, err)
-          }
-          out.push(Value::boolean(equal))
-        }
-      }
-      out
-    }
-    Neq(left, right) => {
-      let l = execute_with_runtime(runtime, left, input, env)
-      let r = execute_with_runtime(runtime, right, input, env)
-      let out = []
-      for j in 0..<r.length() {
-        let b = r[j]
-        for i in 0..<l.length() {
-          let a = l[i]
-          let equal = json_equal_checked(
-            a,
-            b,
-            max_depth=runtime.host.max_value_depth,
-          ) catch {
-            err => raise_with_prefix(out, err)
-          }
-          out.push(Value::boolean(!equal))
-        }
-      }
-      out
-    }
-    Lt(left, right) => execute_compare(runtime, "<", left, right, input, env)
-    Lte(left, right) => execute_compare(runtime, "<=", left, right, input, env)
-    Gt(left, right) => execute_compare(runtime, ">", left, right, input, env)
-    Gte(left, right) => execute_compare(runtime, ">=", left, right, input, env)
-    And(left, right) => {
-      let out = []
-      for l in execute_with_runtime(runtime, left, input, env) {
-        if is_truthy(l) {
-          for r in execute_with_runtime(runtime, right, input, env) {
-            out.push(Value::boolean(is_truthy(r)))
-          }
-        } else {
-          out.push(Value::boolean(false))
-        }
-      }
-      out
-    }
-    Or(left, right) => {
-      let out = []
-      for l in execute_with_runtime(runtime, left, input, env) {
-        if is_truthy(l) {
-          out.push(Value::boolean(true))
-        } else {
-          for r in execute_with_runtime(runtime, right, input, env) {
-            out.push(Value::boolean(is_truthy(r)))
-          }
-        }
-      }
-      out
-    }
-    Not(inner) => {
-      let out = []
-      for v in execute_with_runtime(runtime, inner, input, env) {
-        out.push(Value::boolean(!is_truthy(v)))
-      }
-      out
-    }
-    Add(left, right) => execute_add(runtime, left, right, input, env)
-    Sub(left, right) => execute_arith(runtime, "-", left, right, input, env)
-    Mul(left, right) => execute_arith(runtime, "*", left, right, input, env)
-    Div(left, right) => execute_arith(runtime, "/", left, right, input, env)
-    Mod(left, right) => execute_arith(runtime, "%", left, right, input, env)
-    IfElse(cond, then_branch, else_branch) => {
-      let out = []
-      for cond_value in execute_with_runtime(runtime, cond, input, env) {
-        if is_truthy(cond_value) {
-          for v in execute_with_runtime(runtime, then_branch, input, env) {
-            out.push(v)
-          }
-        } else {
-          for v in execute_with_runtime(runtime, else_branch, input, env) {
-            out.push(v)
-          }
-        }
-      }
-      out
-    }
-    Fallback(left, right) => {
-      let l = execute_with_runtime(runtime, left, input, env)
-      let truthy_values = []
-      for v in l {
-        if is_truthy(v) {
-          truthy_values.push(v)
-        }
-      }
-      if truthy_values.length() > 0 {
-        truthy_values
-      } else {
-        execute_with_runtime(runtime, right, input, env)
-      }
-    }
-    Empty => []
-  }
 }

@@ -1,5 +1,5 @@
 ///|
-// Source under test: core/execute_prefix.mbt
+// Source under test: core/execute_eval.mbt
 
 ///|
 test "prefix consumers stop unbounded generators" {
@@ -51,6 +51,43 @@ test "prefix consumers stop unbounded generators" {
       Value::number(2.0),
       Value::number(3.0),
       Value::number(4.0),
+    ],
+  )
+}
+
+///|
+test "prefix consumers stop through user definitions and parameters" {
+  let null_json = Value::null()
+  @debug.assert_eq(
+    must_execute(compile("def f: range(1000000000); first(f)"), null_json),
+    [Value::number(0.0)],
+  )
+  @debug.assert_eq(
+    must_execute(compile("def f: range(1000000000); limit(3; f)"), null_json),
+    [Value::number(0.0), Value::number(1.0), Value::number(2.0)],
+  )
+  @debug.assert_eq(
+    must_execute(compile("def f(g): first(g); f(range(1000000000))"), null_json),
+    [Value::number(0.0)],
+  )
+}
+
+///|
+test "push-sink evaluation restores lexical state before downstream" {
+  let null_json = Value::null()
+  @debug.assert_eq(
+    must_execute(compile("def f: 1; (def f: 2; f) | f"), null_json),
+    [Value::number(1.0)],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile("foreach (1,2,3) as $x (0; . + $x; [$x, .])"),
+      null_json,
+    ),
+    [
+      Value::array([Value::number(1.0), Value::number(1.0)]),
+      Value::array([Value::number(2.0), Value::number(3.0)]),
+      Value::array([Value::number(3.0), Value::number(6.0)]),
     ],
   )
 }

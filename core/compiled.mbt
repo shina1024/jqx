@@ -5,17 +5,12 @@
 /// AST to decide input routing.
 struct CompiledFilter {
   filter : Filter
-  mentions_input : Bool
   reads_input : Bool
 }
 
 ///|
 fn CompiledFilter::make(filter : Filter) -> CompiledFilter {
-  {
-    filter,
-    mentions_input: filter_mentions_input(filter),
-    reads_input: filter_reads_input(filter),
-  }
+  { filter, reads_input: filter_reads_input(filter), }
 }
 
 ///|

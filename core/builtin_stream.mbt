@@ -219,7 +219,7 @@ fn filter_has_truthy_output(
 ) -> Bool raise EvalError {
   let found = [false]
   ignore(
-    eval_prefix_filter(runtime, filter, input, env, fn(value) {
+    eval_filter(runtime, filter, input, env, fn(value) {
       if is_truthy(value) {
         found[0] = true
         true
@@ -259,7 +259,7 @@ fn append_while_outputs(
     out.push(value)
     false
   }
-  try ignore(eval_prefix_while(runtime, cond, update, value, env, emit)) catch {
+  try ignore(eval_while(runtime, cond, update, value, env, emit)) catch {
     err => raise_with_prefix(out, err)
   } noraise {
     _ => ()
@@ -279,7 +279,7 @@ fn append_until_outputs(
     out.push(value)
     false
   }
-  try ignore(eval_prefix_until(runtime, cond, update, value, env, emit)) catch {
+  try ignore(eval_until(runtime, cond, update, value, env, emit)) catch {
     err => raise_with_prefix(out, err)
   } noraise {
     _ => ()
@@ -300,9 +300,7 @@ fn append_recurse_outputs(
     false
   }
   try
-    ignore(
-      eval_prefix_recurse(runtime, next_filter, cond_filter, value, env, emit),
-    )
+    ignore(eval_recurse(runtime, next_filter, cond_filter, value, env, emit))
   catch {
     err => raise_with_prefix(out, err)
   } noraise {
@@ -524,13 +522,7 @@ fn dispatch_stream_builtin(
       if args.length() != 1 {
         raise UnknownFunction("first")
       } else {
-        let values = execute_prefix_with_runtime(
-          runtime,
-          args[0],
-          input,
-          env,
-          1,
-        )
+        let values = execute_with_limit(runtime, args[0], input, env, 1)
         if values.length() == 0 {
           Some([])
         } else {
@@ -559,7 +551,7 @@ fn dispatch_stream_builtin(
       } else if args.length() == 2 {
         let out = []
         ignore(
-          eval_prefix_nth(runtime, args, input, env, fn(value) {
+          eval_nth(runtime, args, input, env, fn(value) {
             out.push(value)
             false
           }),
@@ -582,10 +574,7 @@ fn dispatch_stream_builtin(
             ) {
             Some(0) => ()
             Some(count) =>
-              for
-                v in execute_prefix_with_runtime(
-                  runtime, stream, input, env, count,
-                ) {
+              for v in execute_with_limit(runtime, stream, input, env, count) {
                 out.push(v)
               }
             None =>
@@ -761,13 +750,7 @@ fn dispatch_stream_builtin(
       if args.length() != 1 {
         raise UnknownFunction("isempty")
       } else {
-        let values = execute_prefix_with_runtime(
-          runtime,
-          args[0],
-          input,
-          env,
-          1,
-        )
+        let values = execute_with_limit(runtime, args[0], input, env, 1)
         Some([Value::boolean(values.length() == 0)])
       }
     "flatten" =>
