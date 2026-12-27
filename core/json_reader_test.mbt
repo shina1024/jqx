@@ -104,3 +104,15 @@ test "json reader matches jq scalar delimiter and container errors" {
     Value::string("FATAL:Expected value before ',' at line 1, column 2"),
   ])
 }
+
+///|
+test "json reader reports unterminated containers ending in a scalar" {
+  let (object, _) = read_all(JsonReadMode::Values, "{\"a\":1")
+  @debug.assert_eq(object, [
+    Value::string("FATAL:Unfinished JSON term at EOF at line 1, column 6"),
+  ])
+  let (array, _) = read_all(JsonReadMode::Values, "[1")
+  @debug.assert_eq(array, [
+    Value::string("FATAL:Unfinished JSON term at EOF at line 1, column 2"),
+  ])
+}

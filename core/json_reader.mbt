@@ -50,6 +50,8 @@ struct JsonReader {
   mode : JsonReadMode
   seq : Bool
   max_depth : Int32
+  mut strip_bom : Bool
+  mut strict_parse : Bool
   mut text : String
   mut offset : Int32
   mut line : Int32
@@ -57,6 +59,7 @@ struct JsonReader {
   mut eof : Bool
   mut done : Bool
   mut fatal : String?
+  mut last_parse_error : ParseError?
   mut lex_state : JsonReadLexState
   mut token : StringBuilder
   mut levels : Array[JsonReadLevel]
@@ -80,6 +83,8 @@ pub fn JsonReader::new(
     mode,
     seq,
     max_depth,
+    strip_bom: true,
+    strict_parse: false,
     text: "",
     offset: 0,
     line: 1,
@@ -87,6 +92,7 @@ pub fn JsonReader::new(
     eof: false,
     done: false,
     fatal: None,
+    last_parse_error: None,
     lex_state: if seq {
       LexSeekRecord
     } else {
@@ -103,6 +109,14 @@ pub fn JsonReader::new(
     token_start_line: 1,
     start_checked: false,
   }
+}
+
+///|
+fn JsonReader::new_parse(max_depth : Int32) -> JsonReader {
+  let reader = JsonReader::new(mode=Values, max_depth~)
+  reader.strip_bom = false
+  reader.strict_parse = true
+  reader
 }
 
 ///|
@@ -243,26 +257,147 @@ fn JsonReader::error_at(
 }
 
 ///|
-fn parse_error_message_for_token(token : String, err : ParseError) -> String {
-  ignore(token)
-  match err {
-    InvalidNumericLiteral(_) | InvalidNumericLiteralAtEof(_) =>
-      "Invalid numeric literal"
-    InvalidLiteral(_) | InvalidLiteralAtEof(_) => "Invalid literal"
-    InvalidStringLiteral(_) | InvalidStringLiteralAtEof(_) =>
-      "Invalid string literal; expected \", but got '"
-    InvalidEscape(_) => "Invalid escape"
-    InvalidUnicodeEscape(_) => "Invalid \\uXXXX escape"
-    InvalidUnicodeEscapeCharacters(_) => "Invalid characters in \\uXXXX escape"
-    InvalidSurrogateEscape(_) => "Invalid \\uXXXX\\uXXXX surrogate pair escape"
-    InvalidStringControl(_) =>
-      "Invalid string: control characters from U+0000 through U+001F must be escaped"
-    UnfinishedString(_) => "Unfinished string at EOF"
-    ExpectedJsonValue => "Expected JSON value"
-    UnfinishedJsonTermAtEof(_) => "Unfinished JSON term at EOF"
-    UnexpectedExtraJsonValues => "Unexpected extra JSON values"
-    InvalidChar(_, c) => "Invalid character " + Repr(c).to_string()
-    DepthLimitExceeded => "Exceeds depth limit for parsing"
+fn JsonReader::fail_parse(self : JsonReader, err : ParseError) -> Unit {
+  self.last_parse_error = Some(err)
+  self.fatal = Some(err.to_string())
+  self.done = true
+}
+
+///|
+fn JsonReader::take_parse_error(self : JsonReader) -> ParseError? {
+  let err = self.last_parse_error
+  self.last_parse_error = None
+  err
+}
+
+///|
+fn JsonReader::strict_invalid_char(self : JsonReader, ch : Char) -> Bool {
+  self.fail_parse(InvalidChar({ line: self.line, column: self.col, }, ch))
+  false
+}
+
+///|
+fn JsonReader::strict_single_quote_error(self : JsonReader) -> Unit {
+  let mut last_line = self.line
+  let mut last_col = self.col
+  let mut found = false
+  while self.offset < self.text.length() {
+    let ch = self.text.unsafe_get(self.offset).to_int().unsafe_to_char()
+    self.offset += 1
+    let char_line = self.line
+    let char_col = self.col + 1
+    if ch == '\n' {
+      self.line += 1
+      self.col = 0
+    } else {
+      self.col += 1
+    }
+    last_line = char_line
+    last_col = char_col
+    if ch == '\'' {
+      found = true
+      break
+    }
+  }
+  if found {
+    if self.offset < self.text.length() {
+      self.fail_parse(
+        InvalidStringLiteral({ line: self.line, column: self.col + 1, }),
+      )
+    } else {
+      self.fail_parse(
+        InvalidStringLiteralAtEof({ line: self.line, column: self.col, }),
+      )
+    }
+  } else {
+    self.fail_parse(
+      InvalidStringLiteralAtEof({ line: last_line, column: last_col, }),
+    )
+  }
+}
+
+///|
+fn JsonReader::strict_check_normal_char(self : JsonReader, ch : Char) -> Bool {
+  if is_ascii_ws(ch) {
+    return true
+  }
+  if self.levels.length() == 0 {
+    if ch == ']' || ch == '}' || ch == ',' || ch == ':' {
+      return self.strict_invalid_char(ch)
+    }
+    if ch == '\'' {
+      self.strict_single_quote_error()
+      return false
+    }
+    return true
+  }
+  let top = self.levels[self.levels.length() - 1]
+  if top.is_array {
+    if top.phase == 0 {
+      if ch == ']' {
+        return true
+      }
+      if ch == '}' || ch == ',' || ch == ':' {
+        return self.strict_invalid_char(ch)
+      }
+      if ch == '\'' {
+        self.strict_single_quote_error()
+        return false
+      }
+      return true
+    }
+    if top.phase == 1 {
+      if ch == ']' || ch == '}' || ch == ',' || ch == ':' {
+        return self.strict_invalid_char(ch)
+      }
+      if ch == '\'' {
+        self.strict_single_quote_error()
+        return false
+      }
+      return true
+    }
+    if ch == ']' || ch == ',' {
+      return true
+    }
+    return self.strict_invalid_char(ch)
+  }
+  if top.phase == 0 {
+    if ch == '}' || ch == '"' {
+      return true
+    }
+    if ch == '\'' {
+      self.strict_single_quote_error()
+      return false
+    }
+    return self.strict_invalid_char(ch)
+  }
+  if top.phase == 1 {
+    match top.slot {
+      Key =>
+        if ch == '"' {
+          true
+        } else if ch == '\'' {
+          self.strict_single_quote_error()
+          false
+        } else {
+          self.strict_invalid_char(ch)
+        }
+      Field(_) => if ch == ':' { true } else { self.strict_invalid_char(ch) }
+      ValueSlot(_) =>
+        if ch == ']' || ch == '}' || ch == ',' || ch == ':' {
+          self.strict_invalid_char(ch)
+        } else if ch == '\'' {
+          self.strict_single_quote_error()
+          false
+        } else {
+          true
+        }
+      Index(_) => abort("unreachable")
+    }
+  } else if ch == '}' || ch == ',' {
+    true
+  } else {
+    self.strict_invalid_char(ch)
   }
 }
 
@@ -360,12 +495,49 @@ fn JsonReader::finish_atom(self : JsonReader, eof : Bool) -> Unit {
   let raw = self.token.to_string()
   self.token = StringBuilder()
   self.lex_state = LexNormal
-  self.finish_scalar(parse(raw)) catch {
-    err => {
-      let message = parse_error_message_for_token(raw, err)
-      let message = if eof { message + " at EOF" } else { message }
-      self.error_at(message, self.current_path())
-    }
+  match parse_json_bare_token(raw) {
+    Ok(value) => self.finish_scalar(value)
+    Err(err) =>
+      if self.strict_parse {
+        let pos = { line: self.line, column: self.col, }
+        let parse_err = match err {
+          JsonScalarError::InvalidNumericLiteral =>
+            if eof {
+              InvalidNumericLiteralAtEof(pos)
+            } else {
+              InvalidNumericLiteral(pos)
+            }
+          JsonScalarError::InvalidLiteral =>
+            if eof {
+              InvalidLiteralAtEof(pos)
+            } else {
+              InvalidLiteral(pos)
+            }
+          JsonScalarError::InvalidStringLiteral(at_eof) =>
+            if at_eof || eof {
+              InvalidStringLiteralAtEof(pos)
+            } else {
+              InvalidStringLiteral(pos)
+            }
+          JsonScalarError::InvalidEscape => ParseError::InvalidEscape(pos)
+          JsonScalarError::InvalidUnicodeEscape =>
+            ParseError::InvalidUnicodeEscape(pos)
+          JsonScalarError::InvalidUnicodeEscapeCharacters =>
+            ParseError::InvalidUnicodeEscapeCharacters(pos)
+          JsonScalarError::InvalidSurrogateEscape =>
+            ParseError::InvalidSurrogateEscape(pos)
+          JsonScalarError::InvalidStringControl =>
+            ParseError::InvalidStringControl(pos)
+          JsonScalarError::UnfinishedString => ParseError::UnfinishedString(pos)
+        }
+        self.fail_parse(parse_err)
+      } else {
+        let mut message = json_scalar_error_message(err)
+        if eof {
+          message = message + " at EOF"
+        }
+        self.error_at(message, self.current_path())
+      }
   }
 }
 
@@ -417,7 +589,11 @@ fn JsonReader::handle_comma(self : JsonReader) -> Unit {
 ///|
 fn JsonReader::open_container(self : JsonReader, array : Bool) -> Unit {
   if self.levels.length() >= self.max_depth {
-    self.error_at("Exceeds depth limit for parsing", self.current_path())
+    if self.strict_parse {
+      self.fail_parse(DepthLimitExceeded)
+    } else {
+      self.error_at("Exceeds depth limit for parsing", self.current_path())
+    }
     return
   }
   if self.levels.length() > 0 {
@@ -590,13 +766,32 @@ fn JsonReader::process_normal_char(self : JsonReader, ch : Char) -> Unit {
 fn JsonReader::finish_input(self : JsonReader) -> Unit {
   if self.lex_state is LexBare {
     self.finish_atom(true)
+    if self.fatal is None && self.levels.length() > 0 {
+      if self.strict_parse {
+        self.fail_parse(
+          UnfinishedJsonTermAtEof({ line: self.line, column: self.col, }),
+        )
+      } else {
+        self.error_at("Unfinished JSON term at EOF", self.current_path())
+      }
+    }
   } else if (match self.lex_state {
       LexString | LexEscaped => true
       _ => false
     }) {
-    self.error_at("Unfinished string at EOF", self.current_path())
+    if self.strict_parse {
+      self.fail_parse(UnfinishedString({ line: self.line, column: self.col, }))
+    } else {
+      self.error_at("Unfinished string at EOF", self.current_path())
+    }
   } else if self.levels.length() > 0 {
-    self.error_at("Unfinished JSON term at EOF", self.current_path())
+    if self.strict_parse {
+      self.fail_parse(
+        UnfinishedJsonTermAtEof({ line: self.line, column: self.col, }),
+      )
+    } else {
+      self.error_at("Unfinished JSON term at EOF", self.current_path())
+    }
   }
   if self.fatal is None {
     self.done = true
@@ -647,7 +842,7 @@ pub fn JsonReader::next(self : JsonReader) -> JsonReadItem? {
   }
   if !self.start_checked && self.text.length() > 0 {
     self.start_checked = true
-    if self.text.unsafe_get(0) == '\u{FEFF}' {
+    if self.strip_bom && self.text.unsafe_get(0) == '\u{FEFF}' {
       self.offset = 1
     }
   }
@@ -717,12 +912,40 @@ pub fn JsonReader::next(self : JsonReader) -> JsonReadItem? {
           let raw = self.token.to_string()
           self.token = StringBuilder()
           self.lex_state = LexNormal
-          self.finish_scalar(parse(raw)) catch {
-            err =>
-              self.error_at(
-                parse_error_message_for_token(raw, err),
-                self.current_path(),
-              )
+          match parse_json_string_token(raw) {
+            Ok(value) => self.finish_scalar(Value::string(value))
+            Err(err) =>
+              if self.strict_parse {
+                let pos = { line: self.line, column: self.col, }
+                let parse_err = match err {
+                  JsonScalarError::InvalidEscape =>
+                    ParseError::InvalidEscape(pos)
+                  JsonScalarError::InvalidUnicodeEscape =>
+                    ParseError::InvalidUnicodeEscape(pos)
+                  JsonScalarError::InvalidUnicodeEscapeCharacters =>
+                    ParseError::InvalidUnicodeEscapeCharacters(pos)
+                  JsonScalarError::InvalidSurrogateEscape =>
+                    ParseError::InvalidSurrogateEscape(pos)
+                  JsonScalarError::InvalidStringControl =>
+                    ParseError::InvalidStringControl(pos)
+                  JsonScalarError::InvalidStringLiteral(at_eof) =>
+                    if at_eof {
+                      InvalidStringLiteralAtEof(pos)
+                    } else {
+                      InvalidStringLiteral(pos)
+                    }
+                  JsonScalarError::InvalidNumericLiteral
+                  | JsonScalarError::InvalidLiteral => InvalidStringLiteral(pos)
+                  JsonScalarError::UnfinishedString =>
+                    ParseError::UnfinishedString(pos)
+                }
+                self.fail_parse(parse_err)
+              } else {
+                self.error_at(
+                  json_scalar_error_message(err),
+                  self.current_path(),
+                )
+              }
           }
         }
         continue
@@ -736,7 +959,13 @@ pub fn JsonReader::next(self : JsonReader) -> JsonReadItem? {
         if is_reader_delimiter(ch) {
           self.finish_atom(false)
           if self.lex_state is LexNormal && self.fatal is None && !self.done {
-            self.process_normal_char(ch)
+            if self.strict_parse {
+              if self.strict_check_normal_char(ch) {
+                self.process_normal_char(ch)
+              }
+            } else {
+              self.process_normal_char(ch)
+            }
           }
           if self.levels.length() == 0 &&
             (ch == ',' || ch == ']' || ch == '}' || ch == ':') &&
@@ -750,7 +979,14 @@ pub fn JsonReader::next(self : JsonReader) -> JsonReadItem? {
         } else {
           self.token.write_char(ch)
         }
-      LexNormal => self.process_normal_char(ch)
+      LexNormal =>
+        if self.strict_parse {
+          if self.strict_check_normal_char(ch) {
+            self.process_normal_char(ch)
+          }
+        } else {
+          self.process_normal_char(ch)
+        }
     }
   }
   if self.pending_index < self.pending.length() {
