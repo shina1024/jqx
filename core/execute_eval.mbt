@@ -168,25 +168,32 @@ fn runtime_call_is_single(
   name : String,
   args : Array[Filter],
   depth : Int32,
-  expand_parameterized_calls : Bool,
+  budget : Array[Int32],
+  active_calls : Array[String],
 ) -> Bool {
   if depth >= 32 {
     return false
   }
   if args.length() > 0 {
-    if !expand_parameterized_calls {
+    if budget[0] <= 0 {
+      return false
+    }
+    let key = name + "/" + args.length().to_string()
+    if active_calls.contains(key) {
       return false
     }
     match find_runtime_definition(definitions, name, args.length()) {
       None => false
       Some(def_) => {
+        budget[0] -= 1
         for arg in args {
           if !runtime_filter_is_single_in_scope(
               definitions,
               closures,
               arg,
               depth + 1,
-              expand_parameterized_calls,
+              budget,
+              active_calls,
             ) {
             return false
           }
@@ -200,12 +207,15 @@ fn runtime_call_is_single(
           def_.params,
           placeholder_args,
         )
+        let next_active = active_calls.copy()
+        next_active.push(key)
         runtime_filter_is_single_in_scope(
           Some(def_),
           closures,
           body,
           depth + 1,
-          false,
+          budget,
+          next_active,
         )
       }
     }
@@ -225,7 +235,8 @@ fn runtime_call_is_single(
             closure.closures,
             closure.arg,
             depth + 1,
-            expand_parameterized_calls,
+            budget,
+            active_calls,
           )
         None => ()
       }
@@ -258,7 +269,8 @@ fn runtime_filter_is_single_in_scope(
   closures : RuntimeFilterClosure?,
   filter : Filter,
   depth : Int32,
-  expand_parameterized_calls : Bool,
+  budget : Array[Int32],
+  active_calls : Array[String],
 ) -> Bool {
   if depth >= 32 {
     return false
@@ -282,7 +294,8 @@ fn runtime_filter_is_single_in_scope(
             closures,
             kv.1,
             depth + 1,
-            expand_parameterized_calls,
+            budget,
+            active_calls,
           ) {
           return false
         }
@@ -298,14 +311,16 @@ fn runtime_filter_is_single_in_scope(
         closures,
         left,
         depth + 1,
-        expand_parameterized_calls,
+        budget,
+        active_calls,
       ) &&
       runtime_filter_is_single_in_scope(
         definitions,
         closures,
         right,
         depth + 1,
-        expand_parameterized_calls,
+        budget,
+        active_calls,
       )
     As(value, _, body) =>
       runtime_filter_is_single_in_scope(
@@ -313,14 +328,16 @@ fn runtime_filter_is_single_in_scope(
         closures,
         value,
         depth + 1,
-        expand_parameterized_calls,
+        budget,
+        active_calls,
       ) &&
       runtime_filter_is_single_in_scope(
         definitions,
         closures,
         body,
         depth + 1,
-        expand_parameterized_calls,
+        budget,
+        active_calls,
       )
     IfElse(cond, then_branch, else_branch) =>
       runtime_filter_is_single_in_scope(
@@ -328,21 +345,24 @@ fn runtime_filter_is_single_in_scope(
         closures,
         cond,
         depth + 1,
-        expand_parameterized_calls,
+        budget,
+        active_calls,
       ) &&
       runtime_filter_is_single_in_scope(
         definitions,
         closures,
         then_branch,
         depth + 1,
-        expand_parameterized_calls,
+        budget,
+        active_calls,
       ) &&
       runtime_filter_is_single_in_scope(
         definitions,
         closures,
         else_branch,
         depth + 1,
-        expand_parameterized_calls,
+        budget,
+        active_calls,
       )
     Fallback(left, right) =>
       runtime_filter_is_single_in_scope(
@@ -350,14 +370,16 @@ fn runtime_filter_is_single_in_scope(
         closures,
         left,
         depth + 1,
-        expand_parameterized_calls,
+        budget,
+        active_calls,
       ) &&
       runtime_filter_is_single_in_scope(
         definitions,
         closures,
         right,
         depth + 1,
-        expand_parameterized_calls,
+        budget,
+        active_calls,
       )
     Not(inner) | Try(inner) | Label(_, inner) =>
       runtime_filter_is_single_in_scope(
@@ -365,7 +387,8 @@ fn runtime_filter_is_single_in_scope(
         closures,
         inner,
         depth + 1,
-        expand_parameterized_calls,
+        budget,
+        active_calls,
       )
     And(left, right)
     | Or(left, right)
@@ -385,14 +408,16 @@ fn runtime_filter_is_single_in_scope(
         closures,
         left,
         depth + 1,
-        expand_parameterized_calls,
+        budget,
+        active_calls,
       ) &&
       runtime_filter_is_single_in_scope(
         definitions,
         closures,
         right,
         depth + 1,
-        expand_parameterized_calls,
+        budget,
+        active_calls,
       )
     Scope(local_defs, body) => {
       let mut scope = definitions
@@ -410,7 +435,8 @@ fn runtime_filter_is_single_in_scope(
         closures,
         body,
         depth + 1,
-        expand_parameterized_calls,
+        budget,
+        active_calls,
       )
     }
     Builtin(name) =>
@@ -420,7 +446,8 @@ fn runtime_filter_is_single_in_scope(
         name,
         [],
         depth + 1,
-        expand_parameterized_calls,
+        budget,
+        active_calls,
       )
     Call(name, args) =>
       runtime_call_is_single(
@@ -429,19 +456,23 @@ fn runtime_filter_is_single_in_scope(
         name,
         args,
         depth + 1,
-        expand_parameterized_calls,
+        budget,
+        active_calls,
       )
   }
 }
 
 ///|
 fn runtime_filter_is_single(runtime : RuntimeContext, filter : Filter) -> Bool {
+  let budget : Array[Int32] = [64]
+  let active_calls : Array[String] = []
   runtime_filter_is_single_in_scope(
     runtime.current_definitions,
     runtime.current_filter_closures,
     filter,
     0,
-    true,
+    budget,
+    active_calls,
   )
 }
 

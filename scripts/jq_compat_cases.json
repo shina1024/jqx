@@ -210,6 +210,12 @@
     "compat_status": "pass"
   },
   {
+    "name": "def-tail-recursion-nested-helper",
+    "filter": "def apply(g): g; def apply2(g): apply(g); def f: if . == 0 then 0 else . - 1 | apply2(.) | f end; 10000 | f",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
     "name": "def-tail-recursion-closure-param-helper",
     "filter": "def id: .; def apply(g): g; def f(g): if . == 0 then 0 else . - 1 | apply(g) | f(g) end; 10000 | f(id)",
     "input": "null",

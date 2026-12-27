@@ -496,6 +496,15 @@ test "tail calls pass through single-output helper definitions" {
   @debug.assert_eq(
     must_execute(
       compile(
+        "def apply(g): g; def apply2(g): apply(g); def f: if . == 0 then 0 else . - 1 | apply2(.) | f end; 10000 | f",
+      ),
+      null_json,
+    ),
+    [Value::number(0.0)],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile(
         "def id: .; def apply(g): g; def f(g): if . == 0 then 0 else . - 1 | apply(g) | f(g) end; 10000 | f(id)",
       ),
       null_json,
