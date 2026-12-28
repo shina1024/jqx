@@ -875,3 +875,105 @@ test "getpath setpath and delpaths support slice object keys" {
     [must_parse("[1]")],
   )
 }
+
+///|
+test "execute path control flow compatibility" {
+  let obj = must_parse("{\"a\":[1,2,3],\"b\":4}")
+  @debug.assert_eq(must_execute(compile("path(first(.[]))"), obj), [
+    Value::array([Value::string("a")]),
+  ])
+  @debug.assert_eq(must_execute(compile("path(limit(2; .[]))"), obj), [
+    Value::array([Value::string("a")]),
+    Value::array([Value::string("b")]),
+  ])
+  @debug.assert_eq(must_execute(compile("path(skip(1; .[]))"), obj), [
+    Value::array([Value::string("b")]),
+  ])
+  @debug.assert_eq(must_execute(compile("path(nth(1; .[]))"), obj), [
+    Value::array([Value::string("b")]),
+  ])
+  @debug.assert_eq(
+    must_execute(
+      compile("path(recurse(.[]?))"),
+      must_parse("{\"a\":{\"b\":1}}"),
+    ),
+    [
+      Value::array([]),
+      Value::array([Value::string("a")]),
+      Value::array([Value::string("a"), Value::string("b")]),
+    ],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile("path(if true then .a else .b end)"),
+      must_parse("{\"a\":1,\"b\":2}"),
+    ),
+    [Value::array([Value::string("a")])],
+  )
+  @debug.assert_eq(
+    must_execute(compile("path(.a // .b)"), must_parse("{\"a\":null,\"b\":2}")),
+    [Value::array([Value::string("b")])],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile("path(label $x | .a, break $x)"),
+      must_parse("{\"a\":1,\"b\":2}"),
+    ),
+    [Value::array([Value::string("a")])],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile("path(reduce .[] as $x (.; .))"),
+      must_parse("{\"a\":1,\"b\":2}"),
+    ),
+    [Value::array([])],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile("path(foreach (1) as $x (.; .))"),
+      must_parse("{\"a\":1,\"b\":2}"),
+    ),
+    [Value::array([])],
+  )
+  @debug.assert_eq(must_execute(compile("path(first)"), must_parse("[1,2]")), [
+    Value::array([Value::number(0.0)]),
+  ])
+  @debug.assert_eq(must_execute(compile("path(last)"), must_parse("[1,2]")), [
+    Value::array([Value::number(-1.0)]),
+  ])
+  @debug.assert_eq(
+    must_execute(compile("path(nth(-1))"), must_parse("[1,2]")),
+    [Value::array([Value::number(-1.0)])],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile("path(def f: .a; f | .b)"),
+      must_parse("{\"a\":{\"b\":1}}"),
+    ),
+    [Value::array([Value::string("a"), Value::string("b")])],
+  )
+  @debug.assert_eq(
+    must_execute(compile("path(select(true,true))"), must_parse("{\"a\":1}")),
+    [Value::array([]), Value::array([])],
+  )
+  guard (try
+    execute(compile("path(.a as $x | $x)"), must_parse("{\"a\":1}"))
+  catch {
+    err => err.to_string() == "Invalid path expression with result 1"
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected invalid path expression for variable result")
+  }
+  guard (try
+    execute(compile("path(try error(\"x\") catch .a)"), must_parse("{\"a\":1}"))
+  catch {
+    err =>
+      err.to_string() ==
+      "Invalid path expression near attempt to access element \"a\" of \"x\""
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected invalid path expression in catch handler")
+  }
+}

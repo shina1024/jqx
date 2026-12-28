@@ -40,6 +40,39 @@ fn lower_with_null_defaults_for_patterns(
 }
 
 ///|
+fn FilterCursor::lower_as_alternatives(
+  ctx : FilterCursor,
+  source : Filter,
+  patterns : Array[AsPattern],
+  body : Filter,
+) -> Filter {
+  let input_tmp = ctx.fresh_as_tmp()
+  let input_var = Filter::var_(input_tmp)
+  let source_tmp = ctx.fresh_as_tmp()
+  let source_var = Filter::var_(source_tmp)
+  let mut branch = ctx.lower_as_pattern_with_source(
+    source_var,
+    patterns[patterns.length() - 1],
+    body,
+  )
+  for i in 0..<(patterns.length() - 1) {
+    let idx = patterns.length() - 2 - i
+    let candidate = ctx.lower_as_pattern_with_source(
+      source_var,
+      patterns[idx],
+      body,
+    )
+    branch = Filter::try_catch(candidate, Filter::pipe(input_var, branch))
+  }
+  branch = lower_with_null_defaults_for_patterns(branch, patterns)
+  Filter::as_(
+    Filter::identity(),
+    input_tmp,
+    Filter::as_(source, source_tmp, branch),
+  )
+}
+
+///|
 fn as_pattern_key_access(base : Filter, key : Filter) -> Filter {
   Filter::pipe(base, Filter::call("getpath", [Array([key])]))
 }

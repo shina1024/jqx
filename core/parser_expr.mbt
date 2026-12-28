@@ -150,24 +150,7 @@ fn FilterCursor::parse_pipe_no_comma(
         } else {
           ctx.parse_pipe_no_comma(allow_as~)
         }
-        let source_tmp = ctx.fresh_as_tmp()
-        let source_var = Filter::var_(source_tmp)
-        let mut branch = ctx.lower_as_pattern_with_source(
-          source_var,
-          patterns[patterns.length() - 1],
-          body,
-        )
-        for i in 0..<(patterns.length() - 1) {
-          let idx = patterns.length() - 2 - i
-          let candidate = ctx.lower_as_pattern_with_source(
-            source_var,
-            patterns[idx],
-            body,
-          )
-          branch = Filter::try_catch(candidate, branch)
-        }
-        branch = lower_with_null_defaults_for_patterns(branch, patterns)
-        return Filter::as_(left, source_tmp, branch)
+        return ctx.lower_as_alternatives(left, patterns, body)
       } else {
         ctx.expect_as_pipe()
         let right = if ctx.peek_keyword("def") {
@@ -207,24 +190,7 @@ fn FilterCursor::parse_pipe_no_comma(
               } else {
                 ctx.parse_pipe_no_comma(allow_as~)
               }
-              let source_tmp = ctx.fresh_as_tmp()
-              let source_var = Filter::var_(source_tmp)
-              let mut branch = ctx.lower_as_pattern_with_source(
-                source_var,
-                patterns[patterns.length() - 1],
-                body,
-              )
-              for i in 0..<(patterns.length() - 1) {
-                let idx = patterns.length() - 2 - i
-                let candidate = ctx.lower_as_pattern_with_source(
-                  source_var,
-                  patterns[idx],
-                  body,
-                )
-                branch = Filter::try_catch(candidate, branch)
-              }
-              branch = lower_with_null_defaults_for_patterns(branch, patterns)
-              right = Filter::as_(right, source_tmp, branch)
+              right = ctx.lower_as_alternatives(right, patterns, body)
             } else {
               ctx.expect_as_pipe()
               let body = if ctx.peek_keyword("def") {
@@ -294,24 +260,7 @@ fn FilterCursor::parse_pipe(
         } else {
           ctx.parse_comma(allow_as~)
         }
-        let source_tmp = ctx.fresh_as_tmp()
-        let source_var = Filter::var_(source_tmp)
-        let mut branch = ctx.lower_as_pattern_with_source(
-          source_var,
-          patterns[patterns.length() - 1],
-          body,
-        )
-        for i in 0..<(patterns.length() - 1) {
-          let idx = patterns.length() - 2 - i
-          let candidate = ctx.lower_as_pattern_with_source(
-            source_var,
-            patterns[idx],
-            body,
-          )
-          branch = Filter::try_catch(candidate, branch)
-        }
-        branch = lower_with_null_defaults_for_patterns(branch, patterns)
-        return Filter::as_(left, source_tmp, branch)
+        return ctx.lower_as_alternatives(left, patterns, body)
       } else {
         ctx.expect_as_pipe()
         let right = if ctx.peek_keyword("def") {
@@ -351,24 +300,7 @@ fn FilterCursor::parse_pipe(
               } else {
                 ctx.parse_comma(allow_as~)
               }
-              let source_tmp = ctx.fresh_as_tmp()
-              let source_var = Filter::var_(source_tmp)
-              let mut branch = ctx.lower_as_pattern_with_source(
-                source_var,
-                patterns[patterns.length() - 1],
-                body,
-              )
-              for i in 0..<(patterns.length() - 1) {
-                let idx = patterns.length() - 2 - i
-                let candidate = ctx.lower_as_pattern_with_source(
-                  source_var,
-                  patterns[idx],
-                  body,
-                )
-                branch = Filter::try_catch(candidate, branch)
-              }
-              branch = lower_with_null_defaults_for_patterns(branch, patterns)
-              right = Filter::as_(right, source_tmp, branch)
+              right = ctx.lower_as_alternatives(right, patterns, body)
             } else {
               ctx.expect_as_pipe()
               let body = if ctx.peek_keyword("def") {
