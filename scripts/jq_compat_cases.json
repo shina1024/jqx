@@ -2900,6 +2900,17 @@
     "compat_status": "pass"
   },
   {
+    "name": "label-break-as-alternative-pattern",
+    "filter": "label $out | . as [$a] ?// $b | {$a, $b}, break $out",
+    "input": "[7]",
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-destructuring-break",
+    "compat_reason": "jq 1.8.2 catches break inside destructuring alternatives and retries the next pattern; jqx propagates break and returns only the first pattern as required by the vendored fixture and upstream fix 6c8be16e2b84eab5fe7b33979fe7c497f2a0c795 (#3592)",
+    "compat_removal_condition": "latest jq release propagates break through destructuring alternatives and matches this fixture, incorporating upstream fix 6c8be16e2b84eab5fe7b33979fe7c497f2a0c795",
+    "compat_stale_policy": "fail"
+  },
+  {
     "name": "walk-array-multiple-outputs",
     "filter": "walk(if type == \"number\" then ., .+1 else . end)",
     "input": "[1,2]",

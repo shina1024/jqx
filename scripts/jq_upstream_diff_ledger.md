@@ -10,7 +10,7 @@
 
 | Corpus | Total | Passing | Declared Temporary Exceptions | Broken | Stale Exception Metadata |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| maintained | 271 | 266 | 5 | 0 | 0 |
+| maintained | 456 | 450 | 6 | 0 | 0 |
 | upstream | 998 | 948 | 50 | 0 | 0 |
 
 ## Temporary Exceptions
@@ -20,6 +20,7 @@
 - [maintained; all platforms] cli-earlier-error-null (`jq-1.8.2-earlier-input-error`): jq 1.8.2 replaces an earlier error status with the last input status; jqx retains 5 as required by upstream tests/shtest (#3753); remove when latest jq release retains exit status 5 after later inputs while matching stdout and stderr.
 - [maintained; all platforms] cli-earlier-error-raw-nul (`jq-1.8.2-earlier-input-error`): jq 1.8.2 replaces an earlier error status with the last input status; jqx retains 5 as required by upstream tests/shtest (#3753); remove when latest jq release retains exit status 5 after later inputs while matching stdout and stderr.
 - [maintained; all platforms] cli-earlier-error-success (`jq-1.8.2-earlier-input-error`): jq 1.8.2 replaces an earlier error status with the last input status; jqx retains 5 as required by upstream tests/shtest (#3753); remove when latest jq release retains exit status 5 after later inputs while matching stdout and stderr.
+- [maintained; all platforms] label-break-as-alternative-pattern (`jq-1.8.2-destructuring-break`): jq 1.8.2 catches break inside destructuring alternatives and retries the next pattern; jqx propagates break and returns only the first pattern as required by the vendored fixture and upstream fix 6c8be16e2b84eab5fe7b33979fe7c497f2a0c795 (#3592); remove when latest jq release propagates break through destructuring alternatives and matches this fixture, incorporating upstream fix 6c8be16e2b84eab5fe7b33979fe7c497f2a0c795.
 - [upstream; all platforms] upstream-base64-test-l50 (`jq-1.8.2-base64-padding`): jq 1.8.2 stops decoding at the first padding character and ignores trailing data; jqx rejects data after padding as required by the vendored fixture and upstream fix 3e208ae2b67e3963a6ca5eca99005556046fef82 (#3732); remove when latest jq release rejects data after base64 padding and matches this fixture, incorporating upstream fix 3e208ae2b67e3963a6ca5eca99005556046fef82.
 - [upstream; all platforms] upstream-base64-test-l54 (`jq-1.8.2-base64-padding`): jq 1.8.2 stops decoding at the first padding character and ignores trailing data; jqx rejects data after padding as required by the vendored fixture and upstream fix 3e208ae2b67e3963a6ca5eca99005556046fef82 (#3732); remove when latest jq release rejects data after base64 padding and matches this fixture, incorporating upstream fix 3e208ae2b67e3963a6ca5eca99005556046fef82.
 - [upstream; all platforms] upstream-base64-test-l58 (`jq-1.8.2-base64-padding`): jq 1.8.2 stops decoding at the first padding character and ignores trailing data; jqx rejects data after padding as required by the vendored fixture and upstream fix 3e208ae2b67e3963a6ca5eca99005556046fef82 (#3732); remove when latest jq release rejects data after base64 padding and matches this fixture, incorporating upstream fix 3e208ae2b67e3963a6ca5eca99005556046fef82.
@@ -82,13 +83,14 @@
 ## Upstream Drift Summary
 
 - upstream cases old/new: 998 -> 998
-- upstream cases added/removed/changed: 0 / 0 / 11
-- upstream differences old/new: 47 -> 47
-- upstream differences new/resolved/changed: 0 / 0 / 11
+- upstream cases added/removed/changed: 0 / 0 / 0
+- upstream differences old/new: 47 -> 49
+- upstream differences new/resolved/changed: 2 / 0 / 8
 
 ## New Upstream Differences
 
-- none
+- upstream-jq-test-l2018 (`temporary-exception`)
+- upstream-optional-test-l4 (`temporary-exception`)
 
 ## Resolved Upstream Differences
 
@@ -96,31 +98,18 @@
 
 ## Upstream Difference Behavior Changes
 
-- upstream-jq-test-l1209 (`output-mismatch` -> `temporary-exception`)
-- upstream-jq-test-l1213 (`output-mismatch` -> `temporary-exception`)
-- upstream-jq-test-l1217 (`output-mismatch` -> `temporary-exception`)
-- upstream-jq-test-l2067 (`output-mismatch` -> `temporary-exception`)
-- upstream-jq-test-l2071 (`runtime-error-vs-jq-success` -> `temporary-exception`)
-- upstream-jq-test-l2076 (`runtime-error-vs-jq-success` -> `temporary-exception`)
-- upstream-jq-test-l949 (`output-mismatch` -> `temporary-exception`)
-- upstream-jq-test-l954 (`unknown-function` -> `temporary-exception`)
-- upstream-onig-test-l10 (`output-mismatch` -> `temporary-exception`)
-- upstream-onig-test-l14 (`output-mismatch` -> `temporary-exception`)
-- upstream-onig-test-l18 (`output-mismatch` -> `temporary-exception`)
+- upstream-jq-test-l2110 (`temporary-exception` -> `temporary-exception`)
+- upstream-jq-test-l2114 (`temporary-exception` -> `temporary-exception`)
+- upstream-jq-test-l2225 (`temporary-exception` -> `temporary-exception`)
+- upstream-jq-test-l2994 (`temporary-exception` -> `temporary-exception`)
+- upstream-jq-test-l954 (`temporary-exception` -> `temporary-exception`)
+- upstream-onig-test-l103 (`temporary-exception` -> `temporary-exception`)
+- upstream-onig-test-l112 (`temporary-exception` -> `temporary-exception`)
+- upstream-optional-test-l9 (`temporary-exception` -> `temporary-exception`)
 
 ## Upstream Case Behavior Changes
 
-- upstream-jq-test-l1209: compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-jq-test-l1213: compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-jq-test-l1217: compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-jq-test-l2067: compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-jq-test-l2071: compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-jq-test-l2076: compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-jq-test-l949: compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-jq-test-l954: compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-onig-test-l10: compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-onig-test-l14: compat_status, compat_ledger_id, compat_reason, compat_removal_condition
-- upstream-onig-test-l18: compat_status, compat_ledger_id, compat_reason, compat_removal_condition
+- none
 
 ## Added Upstream Cases
 
