@@ -1403,6 +1403,15 @@ test "execute reverse errors" {
   }) else {
     fail("expected reverse string index error")
   }
+  guard (try
+    execute(compile("reverse"), must_parse("\"\\u00E9\\uD83D\\uDE00\""))
+  catch {
+    err => err.to_string() == "Cannot index string with number (1)"
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected reverse non-BMP string index error")
+  }
   guard (try execute(compile("reverse"), must_parse("{\"a\":1}")) catch {
     err => err.to_string() == "Cannot index object with number (0)"
   } noraise {

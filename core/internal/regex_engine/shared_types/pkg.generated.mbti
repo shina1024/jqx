@@ -16,9 +16,11 @@ pub struct Category(Int32)
 pub fn Category::add(Self, Self) -> Self
 pub fn Category::dummy() -> Self
 pub fn Category::equal(Self, Self) -> Bool
+pub fn Category::final_newline() -> Self
 pub fn Category::hash(Self) -> Int32
 pub fn Category::hash_combine(Self, Hasher) -> Unit
 pub fn Category::inexistant() -> Self
+pub fn Category::inexistant_or_final_newline() -> Self
 pub fn Category::inexistant_or_newline() -> Self
 pub fn Category::inexistant_or_non_word() -> Self
 pub fn Category::intersects(Self, Self) -> Bool

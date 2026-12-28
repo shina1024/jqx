@@ -179,13 +179,13 @@ fn set_slice_with_bounds(
 
 ///|
 fn execute_slice_string(s : String, start : Int32?, end : Int32?) -> String {
-  let len = s.length()
+  let len = string_codepoint_length(s)
   let lo = normalize_slice_index(start, len, 0)
   let hi = normalize_slice_index(end, len, len)
   if hi <= lo {
     ""
   } else {
-    s.exact_view(start=lo, end=hi).to_owned()
+    string_codepoint_slice(s, lo, hi)
   }
 }
 
@@ -207,7 +207,7 @@ fn execute_slice_values(
     }
     String(s) => {
       let (start, end) = resolve_slice_bounds(
-        s.length(),
+        string_codepoint_length(s),
         start_value,
         end_value,
       )

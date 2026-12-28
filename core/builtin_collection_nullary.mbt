@@ -8,7 +8,7 @@ fn dispatch_nullary_collection_builtin(
       match input {
         Array(a) => [Value::number(a.length().to_double())]
         Object(o) => [Value::number(o.length().to_double())]
-        String(s) => [Value::number(s.length().to_double())]
+        String(s) => [Value::number(string_codepoint_length(s).to_double())]
         JNull => [Value::number(0.0)]
         Number(n, repr) => [json_number_abs_value(n, repr)]
         _ =>
@@ -168,12 +168,14 @@ fn dispatch_nullary_collection_builtin(
           } else {
             index_type_error(input, Value::number(0.0))
           }
-        String(s) =>
-          if s.length() == 0 {
+        String(s) => {
+          let len = string_codepoint_length(s)
+          if len == 0 {
             [Value::array([])]
           } else {
-            index_type_error(input, Value::number((s.length() - 1).to_double()))
+            index_type_error(input, Value::number((len - 1).to_double()))
           }
+        }
         Object(o) =>
           if o.length() == 0 {
             [Value::array([])]

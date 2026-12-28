@@ -352,6 +352,59 @@ test "execute sort compatibility" {
 }
 
 ///|
+test "execute unicode string ordering compatibility" {
+  let null_input = must_parse("null")
+  @debug.assert_eq(must_execute(compile("\"10\" < \"2\""), null_input), [
+    Value::boolean(true),
+  ])
+  @debug.assert_eq(must_execute(compile("\"aa\" < \"b\""), null_input), [
+    Value::boolean(true),
+  ])
+  @debug.assert_eq(
+    must_execute(compile("sort"), must_parse("[\"10\",\"2\",\"a\",\"1\"]")),
+    [
+      Value::array([
+        Value::string("1"),
+        Value::string("10"),
+        Value::string("2"),
+        Value::string("a"),
+      ]),
+    ],
+  )
+  @debug.assert_eq(
+    must_execute(compile("[min, max]"), must_parse("[\"2\",\"10\"]")),
+    [Value::array([Value::string("10"), Value::string("2")])],
+  )
+  @debug.assert_eq(
+    must_execute(compile("unique"), must_parse("[\"2\",\"10\",\"2\"]")),
+    [Value::array([Value::string("10"), Value::string("2")])],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile("group_by(.k) | map(map(.k))"),
+      must_parse("[{\"k\":\"2\"},{\"k\":\"10\"},{\"k\":\"2\"}]"),
+    ),
+    [
+      Value::array([
+        Value::array([Value::string("10")]),
+        Value::array([Value::string("2"), Value::string("2")]),
+      ]),
+    ],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile("bsearch(\"10\")"),
+      must_parse("[\"1\",\"10\",\"2\",\"a\"]"),
+    ),
+    [Value::number(1.0)],
+  )
+  @debug.assert_eq(
+    must_execute(compile(". < {\"2\":1}"), must_parse("{\"10\":1}")),
+    [Value::boolean(true)],
+  )
+}
+
+///|
 test "execute sort errors" {
   guard (try execute(compile("sort"), must_parse("1")) catch {
     err =>

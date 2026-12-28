@@ -1,0 +1,41 @@
+// Generated file, DON'T EDIT IT
+package "shina1024/jqx/core/internal/regex_unicode"
+
+import {
+  "shina1024/jqx/core/internal/regex_engine/shared_types/rechar_set",
+}
+
+// Values
+pub fn grapheme_cluster_end(Array[Char], Int32) -> Int32?
+
+pub fn is_grapheme_boundary(Array[Char], Int32) -> Bool
+
+pub fn lookup_posix_class(String) -> @rechar_set.RecharSet?
+
+pub fn lookup_unicode_property(String) -> @rechar_set.RecharSet?
+
+pub fn unicode_case_fold_char(Int32) -> Int32
+
+pub fn unicode_case_fold_set(@rechar_set.RecharSet) -> @rechar_set.RecharSet
+
+pub fn unicode_is_multi_fold_key(ReadOnlyArray[Int32]) -> Bool
+
+pub fn unicode_is_multi_fold_target(Int32) -> Bool
+
+pub fn unicode_multi_fold_expansions_for_set(@rechar_set.RecharSet) -> Array[ReadOnlyArray[Int32]]
+
+pub fn unicode_multi_fold_key_for_char(Int32) -> ReadOnlyArray[Int32]?
+
+pub fn unicode_multi_fold_targets_for_sets(ReadOnlyArray[@rechar_set.RecharSet]) -> @rechar_set.RecharSet?
+
+pub fn unicode_valid_set() -> @rechar_set.RecharSet
+
+pub fn unicode_word_set() -> @rechar_set.RecharSet
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

@@ -42,6 +42,11 @@ pub fn Category::newline() -> Category {
 }
 
 ///|
+pub fn Category::final_newline() -> Category {
+  Category(16)
+}
+
+///|
 pub fn Category::inexistant_or_newline() -> Category {
   Category(1 | 8)
 }
@@ -49,6 +54,11 @@ pub fn Category::inexistant_or_newline() -> Category {
 ///|
 pub fn Category::inexistant_or_non_word() -> Category {
   Category(1 | 4)
+}
+
+///|
+pub fn Category::inexistant_or_final_newline() -> Category {
+  Category(1 | 16)
 }
 
 ///|

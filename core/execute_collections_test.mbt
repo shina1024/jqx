@@ -348,6 +348,35 @@ test "execute slice compatibility" {
 }
 
 ///|
+test "execute unicode string length and slice compatibility" {
+  @debug.assert_eq(
+    must_execute(compile("length"), must_parse("\"\\uD83D\\uDE00\"")),
+    [Value::number(1.0)],
+  )
+  @debug.assert_eq(
+    must_execute(compile("length"), must_parse("\"\\u00E9\\uD83D\\uDE00\"")),
+    [Value::number(2.0)],
+  )
+  let s = must_parse("\"\\u00E9\\uD83D\\uDE00a\"")
+  @debug.assert_eq(must_execute(compile(".[1:2]"), s), [
+    Value::string("\u{1F600}"),
+  ])
+  @debug.assert_eq(must_execute(compile(".[0:3]"), s), [
+    Value::string("\u{00E9}\u{1F600}a"),
+  ])
+  @debug.assert_eq(must_execute(compile(".[:2]"), s), [
+    Value::string("\u{00E9}\u{1F600}"),
+  ])
+  @debug.assert_eq(must_execute(compile(".[2:]"), s), [Value::string("a")])
+  @debug.assert_eq(must_execute(compile(".[-2:]"), s), [
+    Value::string("\u{1F600}a"),
+  ])
+  @debug.assert_eq(must_execute(compile(".[-2:-1]"), s), [
+    Value::string("\u{1F600}"),
+  ])
+}
+
+///|
 test "execute dynamic slice compatibility" {
   @debug.assert_eq(
     must_execute(compile(".[:rindex(\"x\")]"), must_parse("\"正xyz\"")),
@@ -405,5 +434,26 @@ test "execute keys array compatibility" {
   let j = must_parse("[10,20]")
   @debug.assert_eq(must_execute(compile("keys"), j), [
     Value::array([Value::number(0.0), Value::number(1.0)]),
+  ])
+}
+
+///|
+test "execute unicode object key ordering compatibility" {
+  let obj = must_parse("{\"10\":1,\"2\":2,\"a\":3,\"1\":4}")
+  @debug.assert_eq(must_execute(compile("keys"), obj), [
+    Value::array([
+      Value::string("1"),
+      Value::string("10"),
+      Value::string("2"),
+      Value::string("a"),
+    ]),
+  ])
+  @debug.assert_eq(must_execute(compile("keys_unsorted"), obj), [
+    Value::array([
+      Value::string("10"),
+      Value::string("2"),
+      Value::string("a"),
+      Value::string("1"),
+    ]),
   ])
 }

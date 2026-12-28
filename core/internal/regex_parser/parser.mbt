@@ -30,13 +30,20 @@ fn Parser::class_atom(
   ctx~ : ParserContext,
 ) -> (StringView, CharOrClass) raise ParserError {
   lexmatch rest with longest {
-    (re"^\\[dDsSwW]", after=_) =>
-      raise ctx.error_at(rest, HINT_USE_POSIX_CHARACTER_CLASS)
+    (re"^\\d", after=rest) => (rest, Class(posix_cset_digit))
+    (re"^\\D", after=rest) =>
+      (rest, Class(ctx.profile.valid - posix_cset_digit))
+    (re"^\\s", after=rest) => (rest, Class(posix_cset_space))
+    (re"^\\S", after=rest) =>
+      (rest, Class(ctx.profile.valid - posix_cset_space))
+    (re"^\\w", after=rest) => (rest, Class(posix_cset_word))
+    (re"^\\W", after=rest) => (rest, Class(ctx.profile.valid - posix_cset_word))
     (re"^\\b", after=rest) => (rest, Char('\b'))
     (re"^\\f", after=rest) => (rest, Char('\f'))
     (re"^\\n", after=rest) => (rest, Char('\n'))
     (re"^\\r", after=rest) => (rest, Char('\r'))
     (re"^\\t", after=rest) => (rest, Char('\t'))
+    (re"^\\v", after=rest) => (rest, Char('\u{0b}'))
     (re"^\\x" + (re"[0-9A-Fa-f]{2}" as hex), after=rest) => {
       if ctx.mode is String {
         raise ctx.error_at(rest, HINT_BYTE_ESCAPE_NOT_ALLOWED)
@@ -65,26 +72,29 @@ fn Parser::class_atom(
     }
     (re"^\\" + (re"[\^$\\.*+?()\[\]{}|/\"\-:&]" as c), after=rest) =>
       (rest, Char(c.to_int()))
-    (re"^\[:ascii:\]", after=rest) => (rest, Class(posix_cset_ascii))
-    (re"^\[:upper:\]", after=rest) => (rest, Class(posix_cset_upper))
-    (re"^\[:lower:\]", after=rest) => (rest, Class(posix_cset_lower))
-    (re"^\[:alpha:\]", after=rest) => (rest, Class(posix_cset_alpha))
-    (re"^\[:alnum:\]", after=rest) => (rest, Class(posix_cset_alnum))
-    (re"^\[:digit:\]", after=rest) => (rest, Class(posix_cset_digit))
-    (re"^\[:xdigit:\]", after=rest) => (rest, Class(posix_cset_xdigit))
-    (re"^\[:blank:\]", after=rest) => (rest, Class(posix_cset_blank))
-    (re"^\[:space:\]", after=rest) => (rest, Class(posix_cset_space))
-    (re"^\[:word:\]", after=rest) => (rest, Class(ctx.profile.word))
-    (re"^\[:[A-Za-z0-9_\-]+:\]", after=_) =>
-      raise ctx.error_at(rest, HINT_UNSUPPORTED_POSIX_CLASS)
+    (
+      re"^\[:" +
+      (re"\^?" as neg) +
+      (re"[A-Za-z0-9_\-]+" as name) +
+      re":\]",
+      after=rest,
+    ) =>
+      match @regex_unicode.lookup_posix_class(name.to_owned()) {
+        Some(cs) => {
+          let cs = if neg.is_empty() { cs } else { ctx.profile.valid - cs }
+          (rest, Class(cs))
+        }
+        None => raise ctx.error_at(rest, HINT_UNSUPPORTED_POSIX_CLASS)
+      }
     (re"^\[:", after=_) => raise ctx.error_at(rest, HINT_INVALID_POSIX_CLASS)
+    (re"^\\.", after=_) => raise ctx.error_at(rest, HINT_INVALID_ESCAPE)
     (re"^." as c, after=rest) => {
       guard ctx.profile.valid.contains(c.to_int()) else {
         raise ctx.error_at(rest, HINT_CHARACTER_OUT_OF_RANGE)
       }
       (rest, Char(c.to_int()))
     }
-    _ => panic()
+    _ => raise ctx.error_at(rest, HINT_UNCLOSED_CHAR_CLASS)
   }
 }
 
@@ -93,24 +103,26 @@ fn Parser::class_contents(
   rest : StringView,
   ctx~ : ParserContext,
 ) -> (StringView, RecharSet) raise ParserError {
+  let mut first = true
   outer~: for rest = rest, char_set = RecharSet::empty() {
+    let leading_close_literal = first &&
+      (match rest {
+        [']', .. tail] => tail.find("]") is Some(_)
+        _ => false
+      })
     match rest {
       [] => raise ctx.error_at(rest, HINT_UNCLOSED_CHAR_CLASS)
-      [']', ..] => break outer~ (rest, char_set)
-      _ => {
-        let (rest, left) = match rest {
-          ['[', ':', ..] =>
-            // POSIX character class like [:digit:], handled by class_atom
-            Parser::class_atom(rest, ctx~)
-          ['[', ..] =>
-            raise ctx.error_at(rest, HINT_UNSUPPORTED_NESTED_CHAR_CLASS)
-          _ => Parser::class_atom(rest, ctx~)
+      [']', ..] if !leading_close_literal => {
+        if first && char_set.is_empty() {
+          raise ctx.error_at(rest, HINT_EMPTY_CHAR_CLASS)
         }
+        break outer~ (rest, char_set)
+      }
+      _ => {
+        let (rest, left) = Parser::class_atom(rest, ctx~)
         let (rest, left_set) = match left {
           Char(c) =>
             match rest {
-              ['-', '-', ..] =>
-                raise ctx.error_at(rest, HINT_UNSUPPORTED_CLASS_SET_EXPRESSION)
               ['-', ']', ..] =>
                 raise ctx.error_at(rest, offset=1, HINT_UNEXPECTED_CHAR)
               ['-', .. rest] => {
@@ -135,13 +147,8 @@ fn Parser::class_contents(
           Class(cs) => (rest, cs)
         }
         let char_set = char_set + left_set
-        match rest {
-          [.. "--", ..] =>
-            raise ctx.error_at(rest, HINT_UNSUPPORTED_CLASS_SET_EXPRESSION)
-          [.. "&&", ..] =>
-            raise ctx.error_at(rest, HINT_UNSUPPORTED_CLASS_SET_EXPRESSION)
-          _ => continue outer~ rest, char_set
-        }
+        first = false
+        continue outer~ rest, char_set
       }
     }
   }
@@ -158,11 +165,12 @@ fn Parser::character_class(
     _ => raise ctx.error_at(rest, HINT_UNEXPECTED_CHAR)
   }
   let (rest, char_set) = Parser::class_contents(rest, ctx~)
+  let char_set = if ctx.ignore_case { ignore_case(char_set) } else { char_set }
   match rest {
     [']', .. rest] =>
       (rest, if neg { ctx.profile.valid - char_set } else { char_set })
     [] => raise ctx.error_at(rest, HINT_UNCLOSED_CHAR_CLASS)
-    _ => panic()
+    _ => raise ctx.error_at(rest, HINT_UNEXPECTED_CHAR)
   }
 }
 
@@ -234,6 +242,17 @@ fn Parser::quant_bound(
 }
 
 ///|
+fn starts_with_quantifier(rest : StringView) -> Bool {
+  lexmatch rest with longest {
+    (re"^[*+?]", after=_) => true
+    (re"^[{][0-9]+[}]", after=_) => true
+    (re"^[{][0-9]+,[}]", after=_) => true
+    (re"^[{][0-9]+,[0-9]+[}]", after=_) => true
+    _ => false
+  }
+}
+
+///|
 fn Parser::term(
   rest : StringView,
   ctx~ : ParserContext,
@@ -244,19 +263,26 @@ fn Parser::term(
     (re"^\\b", after=rest) =>
       (rest, @re.alt([@re.start_of_word, @re.end_of_word]), true)
     (re"^\\B", after=rest) => (rest, @re.not_word_boundary, true)
-    (re"^\\[dDsSwW]", after=_) =>
-      raise ctx.error_at(rest, HINT_USE_POSIX_CHARACTER_CLASS)
-    (re"^\\f", after=rest) => (rest, @re.char(@re.RecharSet::char('\f')), false)
-    (re"^\\n", after=rest) => (rest, @re.char(@re.RecharSet::char('\n')), false)
-    (re"^\\r", after=rest) => (rest, @re.char(@re.RecharSet::char('\r')), false)
-    (re"^\\t", after=rest) => (rest, @re.char(@re.RecharSet::char('\t')), false)
+    (re"^\\d", after=rest) => (rest, @re.char(posix_cset_digit), false)
+    (re"^\\D", after=rest) =>
+      (rest, @re.char(ctx.profile.valid - posix_cset_digit), false)
+    (re"^\\s", after=rest) => (rest, @re.char(posix_cset_space), false)
+    (re"^\\S", after=rest) =>
+      (rest, @re.char(ctx.profile.valid - posix_cset_space), false)
+    (re"^\\w", after=rest) => (rest, @re.char(posix_cset_word), false)
+    (re"^\\W", after=rest) =>
+      (rest, @re.char(ctx.profile.valid - posix_cset_word), false)
+    (re"^\\f", after=rest) => (rest, @re.char(literal_set(ctx, '\f')), false)
+    (re"^\\n", after=rest) => (rest, @re.char(literal_set(ctx, '\n')), false)
+    (re"^\\r", after=rest) => (rest, @re.char(literal_set(ctx, '\r')), false)
+    (re"^\\t", after=rest) => (rest, @re.char(literal_set(ctx, '\t')), false)
     (re"^\\v", after=rest) =>
-      (rest, @re.char(@re.RecharSet::char('\u{0b}')), false)
+      (rest, @re.char(literal_set(ctx, '\u{0b}')), false)
     (re"^\\x" + (re"[0-9A-Fa-f]{2}" as hex), after=rest) => {
       if ctx.mode is String {
         raise ctx.error_at(rest, HINT_BYTE_ESCAPE_NOT_ALLOWED)
       }
-      (rest, @re.char(@re.RecharSet::char(hex2i(hex))), false)
+      (rest, @re.char(literal_set(ctx, hex2i(hex))), false)
     }
     (re"^\\u" + (re"[0-9A-Fa-f]{4}" as hex), after=rest) => {
       if ctx.mode is Bytes {
@@ -266,7 +292,7 @@ fn Parser::term(
       guard ctx.profile.valid.contains(c) else {
         raise ctx.error_at(rest, HINT_CHARACTER_OUT_OF_RANGE)
       }
-      (rest, @re.char(@re.RecharSet::char(c)), false)
+      (rest, @re.char(literal_set(ctx, c)), false)
     }
     (re"^\\u[{]" + (re"[0-9A-Fa-f]{1,6}" as hex) + re"[}]", after=rest) => {
       if ctx.mode is Bytes {
@@ -276,12 +302,23 @@ fn Parser::term(
       guard ctx.profile.valid.contains(c) else {
         raise ctx.error_at(rest, HINT_CHARACTER_OUT_OF_RANGE)
       }
-      (rest, @re.char(@re.RecharSet::char(c)), false)
+      (rest, @re.char(literal_set(ctx, c)), false)
     }
     (re"^\\" + (re"[\^$\\.*+?()\[\]{}|/\"]" as c), after=rest) =>
-      (rest, @re.char(@re.RecharSet::char(c.to_int())), false)
+      (rest, @re.char(literal_set(ctx, c.to_int())), false)
     (re"^\\.", after=_) => raise ctx.error_at(rest, HINT_INVALID_ESCAPE)
-    (re"^\.", after=rest) => (rest, @re.char(ctx.profile.valid), false)
+    (re"^\.", after=rest) =>
+      (
+        rest,
+        @re.char(
+          if ctx.dot_all {
+            ctx.profile.valid
+          } else {
+            ctx.profile.valid - @re.RecharSet::char('\n')
+          },
+        ),
+        false,
+      )
     (re"^\(\?=", after=_) =>
       raise ctx.error_at(rest, HINT_UNSUPPORTED_LOOKAHEAD)
     (re"^\(\?!", after=_) =>
@@ -302,20 +339,11 @@ fn Parser::term(
     (re"^\(\?" + (re"[A-Za-z]+" as modifier) + re":", after=rest) =>
       match modifier {
         "i" => {
-          let need_process = !ctx.ignore_case
           let (rest, pat) = Parser::parse_group_continue(rest, ctx={
             ..ctx,
             ignore_case: true,
           })
-          (
-            rest,
-            if need_process {
-              pattern_map_char(pat, ignore_case)
-            } else {
-              pat
-            },
-            false,
-          )
+          (rest, pat, false)
         }
         _ => raise ctx.error_at(rest, HINT_INVALID_GROUP)
       }
@@ -328,20 +356,24 @@ fn Parser::term(
       let (rest, char_set) = Parser::character_class(rest, ctx~)
       (rest, @re.char(char_set), false)
     }
-    (re"^[\^$\\.*+?()\[\]{}|]", after=_) =>
-      raise ctx.error_at(rest, HINT_UNEXPECTED_CHAR)
+    (re"^[*+?]", after=_) => raise ctx.error_at(rest, HINT_UNEXPECTED_CHAR)
     (re"^." as c, after=rest2) => {
       guard ctx.profile.valid.contains(c.to_int()) else {
         raise ctx.error_at(rest, HINT_CHARACTER_OUT_OF_RANGE)
       }
-      (rest2, @re.char(@re.RecharSet::char(c.to_int())), false)
+      (rest2, @re.char(literal_set(ctx, c.to_int())), false)
     }
     _ => raise ctx.error_at(rest, HINT_UNEXPECTED_CHAR)
   }
   if !is_assertion {
     let (rest, quantifier) = Parser::quantifier_opt(rest, ctx~)
     match quantifier {
-      Some(q) => (rest, @re.quantifier(pat, q))
+      Some(q) => {
+        guard !starts_with_quantifier(rest) else {
+          raise ctx.error_at(rest, HINT_UNSUPPORTED_NESTED_QUANTIFIER)
+        }
+        (rest, @re.quantifier(pat, q))
+      }
       None => (rest, pat)
     }
   } else {
@@ -436,10 +468,11 @@ pub fn parse_with_context(
   profile~ : Profile,
   mode~ : Mode,
   caseless~ : Bool,
+  dot_all~ : Bool = false,
   pattern : StringView,
 ) -> (Pattern?, Pattern, Pattern?) raise ParserError {
   let ctx = ParserContext::new(profile~, base=pattern.start_offset(), mode~)
-  let ctx = { ..ctx, ignore_case: caseless, }
+  let ctx = { ..ctx, ignore_case: caseless, dot_all, }
   let (rest, before) = match pattern {
     ['(', '?', '<', '=', .. rest] => {
       let (rest, pat) = Parser::parse_group_continue(rest, ctx~)
@@ -461,10 +494,5 @@ pub fn parse_with_context(
     (rest, body)
   }
   guard rest.is_empty() else { raise ctx.error_at(rest, HINT_UNEXPECTED_CHAR) }
-  if caseless {
-    let fold = pat => pattern_map_char(pat, ignore_case)
-    (before.map(fold), fold(body), after.map(fold))
-  } else {
-    (before, body, after)
-  }
+  (before, body, after)
 }

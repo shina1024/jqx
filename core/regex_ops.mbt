@@ -1,33 +1,14 @@
 ///|
-let regex_combining_mark_lo = 0x0300
-
-///|
-let regex_combining_mark_hi = 0x036F
-
-///|
-fn regex_is_word_char(ch : Char) -> Bool {
-  match ch {
-    'a'..<='z' | 'A'..<='Z' | '0'..<='9' | '_' | '\u{0300}'..<='\u{036F}' =>
-      true
-    _ => false
-  }
-}
+let regex_unicode_word_set : @regex_engine.RecharSet = @regex_unicode.unicode_word_set()
 
 ///|
 let regex_unicode_profile : @regex_engine.Profile = @regex_engine.Profile::new(
-  valid=@regex_engine.RecharSet::char_range(0, 0x10FFFF),
-  word=@regex_engine.RecharSet::char_range('a', 'z') +
-    @regex_engine.RecharSet::char_range('A', 'Z') +
-    @regex_engine.RecharSet::char_range('0', '9') +
-    @regex_engine.RecharSet::char('_') +
-    @regex_engine.RecharSet::char_range(
-      regex_combining_mark_lo, regex_combining_mark_hi,
-    ),
+  valid=@regex_unicode.unicode_valid_set(),
+  word=regex_unicode_word_set,
   category=c => {
-    let ch = c.unsafe_to_char()
-    if regex_is_word_char(ch) {
+    if regex_unicode_word_set.contains(c) {
       @regex_engine.Category::word()
-    } else if ch == '\n' {
+    } else if c == '\n'.to_int() {
       @regex_engine.Category::newline()
     } else {
       @regex_engine.Category::not_word()
@@ -55,6 +36,163 @@ fn string_to_chars(s : String) -> Array[Char] {
 }
 
 ///|
+fn regex_pattern_may_need_multi_fold(pattern : String, flags : String) -> Bool {
+  let case_fold_active = split_regex_flag_enabled(flags, 'i') ||
+    pattern.contains("(?i")
+  if !case_fold_active {
+    return false
+  }
+  if split_regex_flag_enabled(flags, 'x') {
+    return true
+  }
+  let chars = string_to_chars(pattern)
+  let mut i = 0
+  while i < chars.length() {
+    let ch = chars[i]
+    if ch == '\\' {
+      if i + 1 < chars.length() && chars[i + 1] == 'u' {
+        return true
+      }
+      i += 2
+      continue
+    }
+    if ch == '[' && i + 1 < chars.length() && chars[i + 1] == ':' {
+      return true
+    }
+    if @regex_unicode.unicode_is_multi_fold_target(ch.to_int()) {
+      return true
+    }
+    if i + 1 < chars.length() {
+      let pair = [ch.to_int(), chars[i + 1].to_int()]
+      if @regex_unicode.unicode_is_multi_fold_key(
+          ReadOnlyArray::from_array(pair),
+        ) {
+        return true
+      }
+    }
+    if i + 2 < chars.length() {
+      let triple = [ch.to_int(), chars[i + 1].to_int(), chars[i + 2].to_int()]
+      if @regex_unicode.unicode_is_multi_fold_key(
+          ReadOnlyArray::from_array(triple),
+        ) {
+        return true
+      }
+    }
+    i += 1
+  }
+  false
+}
+
+///|
+fn regex_error_hint(message : String) -> String {
+  match message.find(": ") {
+    Some(index) => message.exact_view(start=index + 2).to_owned()
+    None => message
+  }
+}
+
+///|
+fn regex_jq_error_message(message : String) -> String {
+  let hint = regex_error_hint(message)
+  if hint == "Invalid character class range" {
+    "empty range in char class"
+  } else if hint == "Unclosed character class" {
+    "premature end of char-class"
+  } else if hint == "Unclosed group" {
+    "end pattern with unmatched parenthesis"
+  } else if hint == "Invalid quantifier" {
+    "upper is smaller than lower in repeat range"
+  } else if hint == "Invalid backreference" {
+    "invalid backref number/name"
+  } else if hint == "Unclosed character property" {
+    "end pattern with unmatched parenthesis"
+  } else if hint.has_prefix("Invalid character property name ") {
+    "invalid" + hint.exact_view(start=7).to_owned()
+  } else if hint == "Too long wide-char value" {
+    "too long wide-char value"
+  } else if hint == "Invalid code point value" {
+    "invalid code point value"
+  } else if hint.has_prefix("Invalid group name ") {
+    "invalid" + hint.exact_view(start=7).to_owned()
+  } else if hint == "Group name is empty" {
+    "group name is empty"
+  } else if hint == "End pattern at control" {
+    "end pattern at control"
+  } else if hint == "Quantifier too large" {
+    "too big number for repeat range"
+  } else {
+    hint
+  }
+}
+
+///|
+fn regex_pattern_needs_multi_fold_compression(
+  pattern : @regex_engine.Pattern,
+) -> Bool {
+  match pattern.desc {
+    Char(_) | Assertion(_) => false
+    Sequence(parts) => {
+      let flat : Array[@regex_engine.Pattern] = []
+      fn collect(parts : ReadOnlyArray[@regex_engine.Pattern]) {
+        for part in parts {
+          match part.desc {
+            Sequence(inner) => collect(inner)
+            _ => flat.push(part)
+          }
+        }
+      }
+      collect(parts)
+      let mut i = 0
+      while i < flat.length() {
+        if regex_pattern_needs_multi_fold_compression(flat[i]) {
+          return true
+        }
+        let mut len = 2
+        while len <= 3 {
+          if i + len <= flat.length() {
+            let sets : Array[@regex_engine.RecharSet] = []
+            let mut ok = true
+            let mut j = 0
+            while j < len {
+              match flat[i + j].desc {
+                Char(cs) => sets.push(cs)
+                _ => {
+                  ok = false
+                  break
+                }
+              }
+              j += 1
+            }
+            if ok {
+              match
+                @regex_unicode.unicode_multi_fold_targets_for_sets(
+                  ReadOnlyArray::from_array(sets),
+                ) {
+                Some(_) => return true
+                None => ()
+              }
+            }
+          }
+          len += 1
+        }
+        i += 1
+      }
+      false
+    }
+    Alternation(parts) => {
+      for part in parts {
+        if regex_pattern_needs_multi_fold_compression(part) {
+          return true
+        }
+      }
+      false
+    }
+    Quantifier(_, inner) | Preference(_, inner) | Capture(inner, ..) =>
+      regex_pattern_needs_multi_fold_compression(inner)
+  }
+}
+
+///|
 fn chars_slice_to_string(
   chars : Array[Char],
   start : Int32,
@@ -68,20 +206,24 @@ fn chars_slice_to_string(
 }
 
 ///|
+priv enum CompiledRegexBackend {
+  Fast(@regex_engine.Regex, Int32, Int32)
+  Backtrack(@regex_backtrack.CompiledRegex)
+}
+
+///|
 priv struct CompiledRegexPattern {
-  regex : @regex_engine.Regex
+  backend : CompiledRegexBackend
   group_names : ReadOnlyArray[String?]
-  match_group : Int32
-  lookbehind_width : Int32
   skip_empty_match : Bool
+  longest : Bool
 }
 
 ///|
 priv struct RegexMatchData {
   start : Int32
   end_ : Int32
-  result : @regex_engine.MatchResult
-  match_group : Int32
+  captures : ReadOnlyArray[(Int32, Int32)?]
 }
 
 ///|
@@ -89,47 +231,15 @@ fn RegexMatchData::capture_group(
   self : RegexMatchData,
   index : Int32,
 ) -> (Int32, Int32)? {
-  let index = if self.match_group != 0 && index >= self.match_group {
-    index + 1
-  } else {
-    index
+  match self.captures.get(index) {
+    Some(value) => value
+    None => None
   }
-  self.result.group(index)
 }
 
 ///|
 fn regex_is_extended_ws(ch : Char) -> Bool {
   is_ascii_ws(ch) || ch == '\f' || ch == '\u{0b}'
-}
-
-///|
-fn regex_expand_shorthand_classes(pattern : String) -> String {
-  let chars = string_to_chars(pattern)
-  let len = chars.length()
-  let buf = StringBuilder()
-  let mut i = 0
-  while i < len {
-    let ch = chars[i]
-    if ch == '\\' && i + 1 < len {
-      match chars[i + 1] {
-        'd' => buf.write_string("[[:digit:]]")
-        'D' => buf.write_string("[^[:digit:]]")
-        's' => buf.write_string("[[:space:]]")
-        'S' => buf.write_string("[^[:space:]]")
-        'w' => buf.write_string("[[:word:]]")
-        'W' => buf.write_string("[^[:word:]]")
-        c => {
-          buf.write_char('\\')
-          buf.write_char(c)
-        }
-      }
-      i += 2
-      continue
-    }
-    buf.write_char(ch)
-    i += 1
-  }
-  buf.to_string()
 }
 
 ///|
@@ -184,31 +294,6 @@ fn regex_apply_extended_mode(pattern : String) -> String {
 }
 
 ///|
-fn regex_rewrite_multiline(
-  pattern : @regex_engine.Pattern,
-) -> @regex_engine.Pattern {
-  match pattern.desc {
-    Char(_) => pattern
-    Sequence(parts) =>
-      @regex_engine.seq(parts.map(part => regex_rewrite_multiline(part)))
-    Alternation(parts) =>
-      @regex_engine.alt(parts.map(part => regex_rewrite_multiline(part)))
-    Quantifier(q, part) =>
-      @regex_engine.quantifier(regex_rewrite_multiline(part), q)
-    Preference(pref, part) =>
-      @regex_engine.preference(pref, regex_rewrite_multiline(part))
-    Capture(name~, part) =>
-      @regex_engine.capture(name?, regex_rewrite_multiline(part))
-    Assertion(assertion) =>
-      match assertion {
-        StartOfInput => @regex_engine.start_of_line
-        EndOfInput => @regex_engine.end_of_line
-        _ => pattern
-      }
-  }
-}
-
-///|
 fn regex_fixed_width(pattern : @regex_engine.Pattern) -> Int32? {
   match pattern.desc {
     Char(_) => Some(1)
@@ -250,26 +335,44 @@ fn regex_fixed_width(pattern : @regex_engine.Pattern) -> Int32? {
 }
 
 ///|
-fn regex_compile_pattern_uncached(
+fn regex_compile_fast_pattern_result(
   pattern : String,
   flags : String,
-) -> CompiledRegexPattern raise EvalError {
-  let mut normalized = regex_expand_shorthand_classes(pattern)
+) -> (CompiledRegexPattern?, String) {
+  let mut normalized = pattern
   if split_regex_flag_enabled(flags, 'x') {
     normalized = regex_apply_extended_mode(normalized)
   }
-  let (before, body, after) = @regex_parser.parse_with_context(
-    profile=regex_unicode_profile,
-    mode=String,
-    caseless=split_regex_flag_enabled(flags, 'i'),
-    normalized[:],
+  let parsed = Some(
+    @regex_parser.parse_with_context(
+      profile=regex_unicode_profile,
+      mode=String,
+      caseless=split_regex_flag_enabled(flags, 'i'),
+      dot_all=split_regex_flag_enabled(flags, 'm') ||
+        split_regex_flag_enabled(flags, 'p'),
+      normalized[:],
+    ),
   ) catch {
-    err => raise TypeError("Regex failure: " + err.to_string())
+    err => return (None, err.to_string())
+  }
+  let (before, body, after) = parsed.unwrap()
+  let before_needs = match before {
+    Some(pat) => regex_pattern_needs_multi_fold_compression(pat)
+    None => false
+  }
+  let after_needs = match after {
+    Some(pat) => regex_pattern_needs_multi_fold_compression(pat)
+    None => false
+  }
+  if regex_pattern_needs_multi_fold_compression(body) ||
+    before_needs ||
+    after_needs {
+    return (None, "")
   }
   let lookbehind_width = match before {
     Some(pat) => {
       guard regex_fixed_width(pat) is Some(width) else {
-        raise TypeError("Regex failure: lookbehind must have fixed width")
+        return (None, "lookbehind must have fixed width")
       }
       width
     }
@@ -286,12 +389,6 @@ fn regex_compile_pattern_uncached(
       after.unwrap_or(@regex_engine.epsilon),
     ])
   }
-  let parsed = if split_regex_flag_enabled(flags, 'm') ||
-    split_regex_flag_enabled(flags, 'p') {
-    regex_rewrite_multiline(parsed)
-  } else {
-    parsed
-  }
   let regex = @regex_engine.compile(profile=regex_unicode_profile, parsed)
   let names = regex.group_names()
   let match_group = names.search(Some("")).unwrap_or(0)
@@ -300,12 +397,89 @@ fn regex_compile_pattern_uncached(
   } else {
     ReadOnlyArray::from_array([ for name in names if name != Some("") => name ])
   }
-  {
-    regex,
-    group_names,
-    match_group,
-    lookbehind_width,
-    skip_empty_match: split_regex_flag_enabled(flags, 'n'),
+  (
+    Some({
+      backend: Fast(regex, match_group, lookbehind_width),
+      group_names,
+      skip_empty_match: split_regex_flag_enabled(flags, 'n'),
+      longest: false,
+    }),
+    "",
+  )
+}
+
+///|
+fn regex_compile_backtrack_pattern_result(
+  pattern : String,
+  flags : String,
+) -> (@regex_backtrack.CompiledRegex?, String) {
+  try {
+    let compiled = @regex_backtrack.compile(
+      profile=regex_unicode_profile,
+      pattern,
+      caseless=split_regex_flag_enabled(flags, 'i'),
+      dot_all=split_regex_flag_enabled(flags, 'm') ||
+        split_regex_flag_enabled(flags, 'p'),
+      extended=split_regex_flag_enabled(flags, 'x'),
+    )
+    (Some(compiled), "")
+  } catch {
+    err => (None, Show::to_string(err))
+  }
+}
+
+///|
+fn regex_compile_pattern_uncached(
+  pattern : String,
+  flags : String,
+) -> CompiledRegexPattern raise EvalError {
+  let longest = split_regex_flag_enabled(flags, 'l')
+  let use_fast = !longest &&
+    !regex_pattern_may_need_multi_fold(pattern, flags) &&
+    !pattern.contains("\\u")
+  if use_fast {
+    let (fast, fast_error) = regex_compile_fast_pattern_result(pattern, flags)
+    match fast {
+      Some(compiled) => return compiled
+      None => {
+        let (backtrack, backtrack_error) = regex_compile_backtrack_pattern_result(
+          pattern, flags,
+        )
+        match backtrack {
+          Some(compiled) =>
+            return {
+              backend: Backtrack(compiled),
+              group_names: compiled.group_names(),
+              skip_empty_match: split_regex_flag_enabled(flags, 'n'),
+              longest: false,
+            }
+          None => {
+            let message = if backtrack_error.is_empty() {
+              fast_error
+            } else {
+              backtrack_error
+            }
+            raise TypeError("Regex failure: " + regex_jq_error_message(message))
+          }
+        }
+      }
+    }
+  }
+  let (backtrack, backtrack_error) = regex_compile_backtrack_pattern_result(
+    pattern, flags,
+  )
+  match backtrack {
+    Some(compiled) =>
+      {
+        backend: Backtrack(compiled),
+        group_names: compiled.group_names(),
+        skip_empty_match: split_regex_flag_enabled(flags, 'n'),
+        longest,
+      }
+    None =>
+      raise TypeError(
+        "Regex failure: " + regex_jq_error_message(backtrack_error),
+      )
   }
 }
 
@@ -358,23 +532,63 @@ fn regex_find_next_match(
   let len = input.length()
   let mut current_start = search_start
   while current_start <= len {
-    let start = (current_start - compiled.lookbehind_width).max(0)
-    guard compiled.regex.execute(input, start) is Some(result) &&
-      result.group(compiled.match_group) is Some((match_start, end_)) else {
-      return None
-    }
-    if compiled.skip_empty_match && match_start == end_ {
-      if match_start == len {
-        return None
+    match compiled.backend {
+      Fast(regex, match_group, lookbehind_width) => {
+        let start = (current_start - lookbehind_width).max(0)
+        guard regex.execute(input, start) is Some(result) &&
+          result.group(match_group) is Some((match_start, end_)) else {
+          return None
+        }
+        if compiled.skip_empty_match && match_start == end_ {
+          if match_start == len {
+            return None
+          }
+          current_start = match_start + 1
+        } else {
+          let captures : Array[(Int32, Int32)?] = [Some((match_start, end_))]
+          for i in 1..<compiled.group_names.length() {
+            let engine_index = if match_group != 0 && i >= match_group {
+              i + 1
+            } else {
+              i
+            }
+            captures.push(result.group(engine_index))
+          }
+          return Some({
+            start: match_start,
+            end_,
+            captures: ReadOnlyArray::from_array(captures),
+          })
+        }
       }
-      current_start = match_start + 1
-    } else {
-      return Some({
-        start: match_start,
-        end_,
-        result,
-        match_group: compiled.match_group,
-      })
+      Backtrack(backtrack) =>
+        match
+          @regex_backtrack.find_at(
+            backtrack,
+            input,
+            current_start,
+            search_start,
+            compiled.longest,
+          ) {
+          Some(result) => {
+            guard result.capture(0) is Some((match_start, end_)) else {
+              return None
+            }
+            if compiled.skip_empty_match && match_start == end_ {
+              if match_start == len {
+                return None
+              }
+              current_start = match_start + 1
+            } else {
+              return Some({
+                start: match_start,
+                end_,
+                captures: result.captures,
+              })
+            }
+          }
+          None => current_start += 1
+        }
     }
   }
   None

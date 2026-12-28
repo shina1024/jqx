@@ -65,6 +65,22 @@ test "run convenience lane executes filter strings on Json" {
 }
 
 ///|
+test "run_json_text preserves jq unicode string semantics" {
+  let length_values = run_json_text("length", "\"\\u00E9\\uD83D\\uDE00\"") catch {
+    err => fail("run_json_text length failed: " + err.to_string())
+  }
+  @debug.assert_eq(length_values, ["2"])
+  let slice_values = run_json_text(".[1:2]", "\"\\u00E9\\uD83D\\uDE00a\"") catch {
+    err => fail("run_json_text slice failed: " + err.to_string())
+  }
+  @debug.assert_eq(slice_values, ["\"\u{1F600}\""])
+  let sort_values = run_json_text("sort", "[\"10\",\"2\",\"a\",\"1\"]") catch {
+    err => fail("run_json_text sort failed: " + err.to_string())
+  }
+  @debug.assert_eq(sort_values, ["[\"1\",\"10\",\"2\",\"a\"]"])
+}
+
+///|
 test "run preserves public Json object order across updates" {
   let input = @json.parse("{\"b\":1,\"a\":2,\"huge\":9007199254740993}") catch {
     err => fail("std parse failed: " + err.to_string())

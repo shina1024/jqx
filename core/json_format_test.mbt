@@ -77,6 +77,22 @@ test "json format options match jq indent, tab, sort, ascii, and color" {
 }
 
 ///|
+test "json format sort keys uses jq codepoint order" {
+  let value = Value::object_from_entries([
+    ("10", Value::number(1.0)),
+    ("2", Value::number(2.0)),
+    ("a", Value::number(3.0)),
+    ("1", Value::number(4.0)),
+  ])
+  @debug.assert_eq(
+    value.to_json_string_with_options(
+      @core.JsonFormatOptions::new(pretty=false, sort_keys=true),
+    ),
+    "{\"1\":4,\"10\":1,\"2\":2,\"a\":3}",
+  )
+}
+
+///|
 test "json formatting uses custom color palette and jq container colors" {
   let palette = @core.JsonColorPalette::new(
     null_color="1",

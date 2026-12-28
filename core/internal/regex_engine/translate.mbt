@@ -206,7 +206,11 @@ fn transl_asrt(ctx : @automata.Context, asrt : Assertion) -> @automata.Expr {
         ),
       ])
     StartOfInput => @automata.e_after(ctx~, Category::inexistant())
-    EndOfInput => @automata.e_before(ctx~, Category::inexistant())
+    EndOfInput =>
+      @automata.e_before(
+        ctx~,
+        Category::inexistant() + Category::final_newline(),
+      )
   }
 }
 

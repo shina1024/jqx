@@ -5,8 +5,10 @@ import {
   "moonbitlang/core/immut/hashmap" @immut_hashmap,
   "moonbitlang/core/math",
   "moonbitlang/core/string",
+  "shina1024/jqx/core/internal/regex_backtrack",
   "shina1024/jqx/core/internal/regex_engine",
   "shina1024/jqx/core/internal/regex_parser",
+  "shina1024/jqx/core/internal/regex_unicode",
 }
 
 options(

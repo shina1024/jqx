@@ -64,7 +64,10 @@ fn jv_access_optional(
     String(s) =>
       match key {
         Object(bounds) => {
-          let (start, end) = parse_slice_bounds(s.length(), bounds)
+          let (start, end) = parse_slice_bounds(
+            string_codepoint_length(s),
+            bounds,
+          )
           Some(Value::string(execute_slice_string(s, Some(start), Some(end))))
         }
         _ => if optional { None } else { index_type_error(input, key) }

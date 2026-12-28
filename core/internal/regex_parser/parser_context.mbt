@@ -23,6 +23,7 @@ priv struct ParserContext {
   profile : Profile
   base : Int32
   ignore_case : Bool
+  dot_all : Bool
   mode : Mode
   depth : Int32
 }
@@ -36,7 +37,7 @@ fn ParserContext::new(
   base~ : Int32,
   mode~ : Mode,
 ) -> ParserContext {
-  { profile, base, ignore_case: false, mode, depth: 0, }
+  { profile, base, ignore_case: false, dot_all: false, mode, depth: 0, }
 }
 
 ///|

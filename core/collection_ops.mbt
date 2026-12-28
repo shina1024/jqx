@@ -94,7 +94,7 @@ fn transpose_row_length(row : Value) -> Int32 raise EvalError {
   match row {
     Array(a) => a.length()
     Object(o) => o.length()
-    String(s) => s.length()
+    String(s) => string_codepoint_length(s)
     JNull => 0
     Number(n, _) => if n == 0.0 { 0 } else { 1 }
     JTrue | JFalse =>
@@ -282,7 +282,7 @@ fn compare_json(
             }
           }
           (String(x), String(y)) => {
-            let cmp = x.compare(y)
+            let cmp = string_compare_jq(x, y)
             if cmp != 0 {
               return cmp
             }
@@ -313,7 +313,7 @@ fn compare_json(
               if depth + 2 > max_depth {
                 raise TypeError("Comparison too deep")
               }
-              let key_cmp = left_keys[i].compare(right_keys[i])
+              let key_cmp = string_compare_jq(left_keys[i], right_keys[i])
               if key_cmp != 0 {
                 return key_cmp
               }

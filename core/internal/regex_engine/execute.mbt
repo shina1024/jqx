@@ -32,6 +32,21 @@ fn category_from_symbol(
 }
 
 ///|
+fn category_for_input_char(
+  profile~ : Profile,
+  symbol_repr~ : ReadOnlyArray[Rechar],
+  symbol : Rechar,
+  is_final_newline~ : Bool,
+) -> Category {
+  let cat = category_from_symbol(profile~, symbol_repr~, symbol)
+  if is_final_newline {
+    cat + Category::final_newline()
+  } else {
+    cat
+  }
+}
+
+///|
 pub fn MatchResult::group(self : MatchResult, index : Int32) -> (Int32, Int32)? {
   let start_pos = self.0.get(index * 2)
   guard start_pos is Some(start_pos) && start_pos >= 0 else { None }
@@ -92,10 +107,11 @@ pub fn[T : Input] Regex::execute(
     // This ensures the executor can safely access state.transitions[symbol] without checking.
     let next_state = state.transitions[symbol]
     state = if next_state.kind is Pending {
-      let cat = category_from_symbol(
+      let cat = category_for_input_char(
         profile=self.profile,
         symbol_repr=self.symbol_repr,
         symbol,
+        is_final_newline=pos == end - 1 && ch == '\n'.to_int(),
       )
       let next_desc = @automata.delta(
         ctx=self.ctx,
@@ -132,10 +148,11 @@ pub fn[T : Input] Regex::execute(
       } else {
         let ch = input.get(pos)
         let symbol = self.symbol_table.map(ch)
-        category_from_symbol(
+        category_for_input_char(
           profile=self.profile,
           symbol_repr=self.symbol_repr,
           symbol,
+          is_final_newline=pos == end - 1 && ch == '\n'.to_int(),
         )
       }
       let (slot, status) = for finals = state.final_ {

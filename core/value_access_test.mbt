@@ -61,6 +61,13 @@ test "value access static and dynamic forms agree" {
     ),
     [Value::string("bc"), Value::string("bc")],
   )
+  @debug.assert_eq(
+    must_execute(
+      compile(".[{\"start\":1,\"end\":2}], getpath([{\"start\":1,\"end\":2}])"),
+      must_parse("\"\\u00E9\\uD83D\\uDE00a\""),
+    ),
+    [Value::string("\u{1F600}"), Value::string("\u{1F600}")],
+  )
 }
 
 ///|

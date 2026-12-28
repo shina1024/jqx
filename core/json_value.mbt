@@ -546,7 +546,7 @@ fn sort_strings_lex(input : Array[String]) -> Array[String] {
     let mut i = 0
     let mut j = 0
     while i < left.length() && j < right.length() {
-      if left[i].compare(right[j]) <= 0 {
+      if string_compare_jq(left[i], right[j]) <= 0 {
         merged.push(left[i])
         i += 1
       } else {

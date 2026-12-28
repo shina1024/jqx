@@ -28,55 +28,33 @@ fn hex2i(hex : StringView) -> Int32 {
 }
 
 ///|
-fn pattern_map_char(pat : Pattern, f : (RecharSet) -> RecharSet) -> Pattern {
-  match pat.desc {
-    Capture(name~, pat) => @re.capture(name?, pattern_map_char(pat, f))
-    Preference(pref, pat) => @re.preference(pref, pattern_map_char(pat, f))
-    Quantifier(quant, pat) => @re.quantifier(pattern_map_char(pat, f), quant)
-    Alternation(pats) => @re.alt(pats.map(p => pattern_map_char(p, f)))
-    Sequence(pats) => @re.seq(pats.map(p => pattern_map_char(p, f)))
-    Char(c) => @re.char(f(c))
-    Assertion(a) => @re.assertion(a)
+fn ignore_case(cs : RecharSet) -> RecharSet {
+  @regex_unicode.unicode_case_fold_set(cs)
+}
+
+///|
+fn literal_set(ctx : ParserContext, code : Int32) -> RecharSet {
+  let set = RecharSet::char(code)
+  if ctx.ignore_case {
+    ignore_case(set)
+  } else {
+    set
   }
 }
 
 ///|
-fn ignore_case(cs : RecharSet) -> RecharSet {
-  cs +
-  (cs & @re.RecharSet::char_range('A', 'Z')).offset_by(it => it + 32) +
-  (cs & @re.RecharSet::char_range('a', 'z')).offset_by(it => it - 32)
+fn posix_cset(name : String) -> RecharSet {
+  match @regex_unicode.lookup_posix_class(name) {
+    Some(cs) => cs
+    None => panic()
+  }
 }
 
 ///|
-let posix_cset_ascii : RecharSet = RecharSet::char_range(0, 0x7f)
+let posix_cset_digit : RecharSet = posix_cset("digit")
 
 ///|
-let posix_cset_upper : RecharSet = RecharSet::char_range('A', 'Z')
+let posix_cset_space : RecharSet = posix_cset("space")
 
 ///|
-let posix_cset_lower : RecharSet = RecharSet::char_range('a', 'z')
-
-///|
-let posix_cset_alpha : RecharSet = posix_cset_upper + posix_cset_lower
-
-///|
-let posix_cset_digit : RecharSet = RecharSet::char_range('0', '9')
-
-///|
-let posix_cset_xdigit : RecharSet = posix_cset_digit +
-  RecharSet::char_range('a', 'f') +
-  RecharSet::char_range('A', 'F')
-
-///|
-let posix_cset_alnum : RecharSet = posix_cset_alpha + posix_cset_digit
-
-///|
-let posix_cset_space : RecharSet = RecharSet::char(' ') +
-  RecharSet::char('\t') +
-  RecharSet::char('\n') +
-  RecharSet::char('\r') +
-  RecharSet::char('\u{000B}') +
-  RecharSet::char('\f')
-
-///|
-let posix_cset_blank : RecharSet = RecharSet::char(' ') + RecharSet::char('\t')
+let posix_cset_word : RecharSet = posix_cset("word")

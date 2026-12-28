@@ -34,6 +34,9 @@ pub impl Show for ParserError with fn output(self, logger) {
 const HINT_UNCLOSED_CHAR_CLASS = "Unclosed character class"
 
 ///|
+const HINT_EMPTY_CHAR_CLASS = "Empty character class"
+
+///|
 const HINT_UNCLOSED_GROUP = "Unclosed group"
 
 ///|
@@ -88,16 +91,10 @@ const HINT_CHAR_RANGE_OVER_SETS = "Character class range over sets"
 const HINT_INVALID_CHAR_RANGE = "Invalid character class range"
 
 ///|
-const HINT_UNSUPPORTED_CLASS_SET_EXPRESSION = "Unsupported character class set expression"
-
-///|
 const HINT_UNSUPPORTED_POSSESSIVE_QUANTIFIER = "Unsupported possessive quantifier"
 
 ///|
-const HINT_UNSUPPORTED_NESTED_CHAR_CLASS = "Unsupported nested character class"
-
-///|
-const HINT_USE_POSIX_CHARACTER_CLASS = "Use POSIX character class instead of \\w, \\W, \\d, \\D, \\s, \\S"
+const HINT_UNSUPPORTED_NESTED_QUANTIFIER = "Unsupported nested quantifier"
 
 ///|
 const HINT_GROUP_NESTING_TOO_DEEP = "Group nesting too deep"

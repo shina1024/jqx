@@ -11,6 +11,65 @@ fn join_values(a : Array[Value], sep : Value) -> Value raise EvalError {
 }
 
 ///|
+fn string_codepoint_length(s : String) -> Int32 {
+  let mut count = 0
+  for _ in s {
+    count += 1
+  }
+  count
+}
+
+///|
+fn string_codepoint_slice(s : String, start : Int32, end : Int32) -> String {
+  let buf = StringBuilder()
+  let mut index = 0
+  for ch in s {
+    if index >= end {
+      break
+    }
+    if index >= start {
+      buf.write_char(ch)
+    }
+    index += 1
+  }
+  buf.to_string()
+}
+
+///|
+fn string_compare_jq(a : String, b : String) -> Int32 {
+  let left = []
+  for ch in a {
+    left.push(ch)
+  }
+  let right = []
+  for ch in b {
+    right.push(ch)
+  }
+  let common = if left.length() < right.length() {
+    left.length()
+  } else {
+    right.length()
+  }
+  for i in 0..<common {
+    let left_code = left[i].to_int()
+    let right_code = right[i].to_int()
+    if left_code < right_code {
+      return -1
+    }
+    if left_code > right_code {
+      return 1
+    }
+  }
+  if left.length() < right.length() {
+    -1
+  } else if left.length() > right.length() {
+    1
+  } else {
+    0
+  }
+}
+
+///|
 fn split_string(s : String, sep : String) -> Array[Value] {
   if s.length() == 0 {
     return []

@@ -2328,5 +2328,339 @@
     "input": "[1,2,3]",
     "expect_error": true,
     "compat_status": "pass"
+  },
+  {
+    "name": "unicode-codepoint-string-length",
+    "filter": "length",
+    "input": "\"\u00e9\ud83d\ude00\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "unicode-codepoint-string-slice",
+    "filter": ".[1:2], .[0:3], .[:2], .[2:], .[-2:], .[-2:-1]",
+    "input": "\"\u00e9\ud83d\ude00a\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "unicode-codepoint-string-sort",
+    "filter": "sort",
+    "input": "[\"10\",\"2\",\"a\",\"1\"]",
+    "compat_status": "pass"
+  },
+  {
+    "name": "unicode-codepoint-object-keys",
+    "filter": "keys",
+    "input": "{\"10\":1,\"2\":2,\"a\":3,\"1\":4}",
+    "compat_status": "pass"
+  },
+  {
+    "name": "unicode-codepoint-min-max",
+    "filter": "[min, max]",
+    "input": "[\"2\",\"10\"]",
+    "compat_status": "pass"
+  },
+  {
+    "name": "unicode-codepoint-object-compare",
+    "filter": ". < {\"2\":1}",
+    "input": "{\"10\":1}",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-lookahead",
+    "filter": "test(\"a(?=b)\")",
+    "input": "\"ab\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-negative-lookahead",
+    "filter": "test(\"a(?!b)\")",
+    "input": "\"ac\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-lookbehind",
+    "filter": "test(\"(?<=a)b\")",
+    "input": "\"ab\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-negative-lookbehind",
+    "filter": "test(\"(?<!a)b\")",
+    "input": "\"cb\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-backreference",
+    "filter": "test(\"(a)\\\\1\")",
+    "input": "\"aa\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-named-backreference",
+    "filter": "test(\"(?<x>a)\\\\k<x>\")",
+    "input": "\"aa\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-possessive-quantifier",
+    "filter": "test(\"a++b\")",
+    "input": "\"aaab\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-atomic-group",
+    "filter": "test(\"(?>a|ab)b\")",
+    "input": "\"ab\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-keep",
+    "filter": "match(\"a\\\\Kb\")",
+    "input": "\"ab\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-search-start-anchor",
+    "filter": "[match(\"\\\\G\\\\w+\"; \"g\")]",
+    "input": "\"ab cd\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-inline-ignore-case",
+    "filter": "test(\"(?i:abc)\")",
+    "input": "\"ABC\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-inline-dotall",
+    "filter": "test(\"(?s:a.b)\")",
+    "input": "\"a\\nb\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-inline-no-dotall",
+    "filter": "test(\"(?-s:a.b)\")",
+    "input": "\"a\\nb\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-unicode-property",
+    "filter": "test(\"\\\\p{Ll}\")",
+    "input": "\"\\u00e9\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-negated-class-ignore-case",
+    "filter": "test(\"^[^a]$\"; \"i\")",
+    "input": "\"A\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-multi-fold-ss",
+    "filter": "test(\"\\u00df\"; \"i\")",
+    "input": "\"ss\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-multi-fold-key",
+    "filter": "test(\"ss\"; \"i\")",
+    "input": "\"\\u00df\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-multi-fold-group-compress",
+    "filter": "test(\"(?:s)(?:s)\"; \"i\")",
+    "input": "\"\\u00df\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-multi-fold-capture-blocked",
+    "filter": "test(\"(s)(s)\"; \"i\")",
+    "input": "\"\\u00df\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-multi-fold-class",
+    "filter": "test(\"[\\u00df]\"; \"i\")",
+    "input": "\"ss\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-grapheme-cluster",
+    "filter": "[match(\"\\\\X\"; \"g\") | {offset,length}]",
+    "input": "\"a\\u0301b\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-grapheme-boundary",
+    "filter": "[match(\"\\\\y\"; \"g\") | .offset]",
+    "input": "\"a\\u0301b\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-longest-match",
+    "filter": "match(\"a|ab\"; \"l\")",
+    "input": "\"ab\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-newline-sequence",
+    "filter": "test(\"\\\\R\")",
+    "input": "\"\\r\\n\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-quote-literal",
+    "filter": "test(\"\\\\Qa.b\\\\E\")",
+    "input": "\"a.b\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-octal-escape",
+    "filter": "test(\"\\\\o{141}\")",
+    "input": "\"a\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-hex-codepoint",
+    "filter": "test(\"\\\\x{1F600}\")",
+    "input": "\"\\ud83d\\ude00\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-control-escape",
+    "filter": "test(\"\\\\cA\")",
+    "input": "\"\\u0001\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-comment-group",
+    "filter": "test(\"(?#x)a\")",
+    "input": "\"a\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-named-group-single-quote",
+    "filter": "capture(\"(?'x'a)\")",
+    "input": "\"a\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-class-literal-brackets",
+    "filter": "test(\"[[a]]\")",
+    "input": "\"a]\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-class-intersection",
+    "filter": "test(\"[a-z&&[^b]]\")",
+    "input": "\"b]\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-class-subtraction",
+    "filter": "test(\"[a-z--b]\")",
+    "input": "\"-\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-class-leading-close",
+    "filter": "test(\"[]a]\")",
+    "input": "\"a\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-nested-quantifier",
+    "filter": "test(\"^a{2}{3}$\")",
+    "input": "\"aaaaaa\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-any-char-escape",
+    "filter": "test(\"\\\\O\")",
+    "input": "\"\\n\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-non-newline-escape",
+    "filter": "test(\"\\\\N\")",
+    "input": "\"\\n\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-unicode-escape-is-literal",
+    "filter": "test(\"\\\\u0041\")",
+    "input": "\"u0041\"",
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-error-empty-range",
+    "filter": "test(\"[a--b]\")",
+    "input": "\"a\"",
+    "expect_error": true,
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-error-unclosed-class",
+    "filter": "test(\"[a\")",
+    "input": "\"a\"",
+    "expect_error": true,
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-error-unmatched-close-paren",
+    "filter": "test(\"a)\")",
+    "input": "\"a\"",
+    "expect_error": true,
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-error-unclosed-paren",
+    "filter": "test(\"(a\")",
+    "input": "\"a\"",
+    "expect_error": true,
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-error-repeat-range",
+    "filter": "test(\"a{2,1}\")",
+    "input": "\"a\"",
+    "expect_error": true,
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-error-property-name",
+    "filter": "test(\"\\\\p{NoSuch}\")",
+    "input": "\"a\"",
+    "expect_error": true,
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-error-backref",
+    "filter": "test(\"\\\\1\")",
+    "input": "\"a\"",
+    "expect_error": true,
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-error-repeat-target",
+    "filter": "test(\"*\")",
+    "input": "\"a\"",
+    "expect_error": true,
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-error-empty-class",
+    "filter": "test(\"[]\")",
+    "input": "\"a\"",
+    "expect_error": true,
+    "compat_status": "pass"
+  },
+  {
+    "name": "regex-error-octal-wide",
+    "filter": "test(\"\\\\o{8}\")",
+    "input": "\"a\"",
+    "expect_error": true,
+    "compat_status": "pass"
   }
 ]

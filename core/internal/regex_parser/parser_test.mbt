@@ -62,10 +62,14 @@ test "regex parser reports character class diagnostics" {
   guard regex_parse_error_contains("[[:", "Invalid POSIX character class") else {
     fail("expected invalid POSIX class diagnostic")
   }
-  guard regex_parse_error_contains(
-    "[[a]]", "Unsupported nested character class",
-  ) else {
-    fail("expected nested character class diagnostic")
+  guard (try
+    parse(profile=test_ascii_profile(), mode=String, "[[a]]"[:])
+  catch {
+    _ => false
+  } noraise {
+    _ => true
+  }) else {
+    fail("expected nested character class syntax to parse as literals")
   }
   guard regex_parse_error_contains("[z-a]", "Invalid character class range") else {
     fail("expected invalid character range diagnostic")
@@ -75,10 +79,8 @@ test "regex parser reports character class diagnostics" {
   ) else {
     fail("expected character class range over sets diagnostic")
   }
-  guard regex_parse_error_contains(
-    "[a--b]", "Unsupported character class set expression",
-  ) else {
-    fail("expected class set expression diagnostic")
+  guard regex_parse_error_contains("[a--b]", "Invalid character class range") else {
+    fail("expected invalid character range diagnostic")
   }
   guard regex_parse_error_contains("[abc", "Unclosed character class") else {
     fail("expected unclosed character class diagnostic")
