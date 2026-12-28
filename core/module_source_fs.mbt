@@ -88,16 +88,16 @@ fn append_module_candidate_once(out : Array[String], path : String) -> Unit {
 }
 
 ///|
-fn module_candidate_relative_paths(module_name : String) -> Array[String] {
+fn module_candidate_relative_paths(
+  module_name : String,
+  suffix : String,
+) -> Array[String] {
   let out = []
-  append_module_candidate_once(out, module_name)
-  let has_jq_suffix = module_name.has_suffix(".jq")
-  if !has_jq_suffix {
-    append_module_candidate_once(out, module_name + ".jq")
-    let base = module_path_basename(module_name)
-    if base.length() > 0 {
-      append_module_candidate_once(out, module_name + "/" + base + ".jq")
-    }
+  append_module_candidate_once(out, module_name + suffix)
+  append_module_candidate_once(out, module_name + "/jq/main" + suffix)
+  let base = module_path_basename(module_name)
+  if base.length() > 0 {
+    append_module_candidate_once(out, module_name + "/" + base + suffix)
   }
   out
 }
@@ -113,12 +113,13 @@ fn module_path_is_unc(path : String) -> Bool {
 fn module_candidate_paths(
   module_name : String,
   search_dirs : Array[String],
+  suffix : String,
 ) -> Array[String] {
   let out = []
   if module_path_is_unc(module_name) {
     return out
   }
-  let rel_paths = module_candidate_relative_paths(module_name)
+  let rel_paths = module_candidate_relative_paths(module_name, suffix)
   if module_path_is_absolute(module_name) {
     for rel in rel_paths {
       append_module_candidate_once(out, rel)
@@ -137,8 +138,9 @@ fn module_candidate_paths(
 fn load_module_source_from_filesystem(
   module_name : String,
   search_dirs : Array[String],
+  suffix : String,
 ) -> ModuleFileSource? {
-  let candidates = module_candidate_paths(module_name, search_dirs)
+  let candidates = module_candidate_paths(module_name, search_dirs, suffix)
   for path in candidates {
     match module_source_read_file(path) {
       Some(source) =>
@@ -155,7 +157,26 @@ fn load_module_source_from_filesystem(
 /// explicitly with `register_module_source`.
 pub fn filesystem_module_loader() -> (String, Array[String]) -> ModuleSource? {
   fn(module_name : String, search_dirs : Array[String]) -> ModuleSource? {
-    match load_module_source_from_filesystem(module_name, search_dirs) {
+    match load_module_source_from_filesystem(module_name, search_dirs, ".jq") {
+      Some(file_source) =>
+        Some(
+          ModuleSource::new(
+            source=file_source.source,
+            directory=file_source.directory,
+          ),
+        )
+      None => None
+    }
+  }
+}
+
+///|
+/// Host data-module loader backed by the filesystem. Data imports resolve
+/// `.json` files in the supplied search directories.
+pub fn filesystem_data_loader() -> (String, Array[String]) -> ModuleSource? {
+  fn(module_name : String, search_dirs : Array[String]) -> ModuleSource? {
+    match
+      load_module_source_from_filesystem(module_name, search_dirs, ".json") {
       Some(file_source) =>
         Some(
           ModuleSource::new(

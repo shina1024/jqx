@@ -804,7 +804,7 @@ fn FilterCursor::parse_primary(ctx : FilterCursor) -> Filter raise FilterError {
     Some('(') => ctx.parse_paren_expr()
     Some('$') => {
       ctx.read_char() |> ignore
-      Filter::var_(ctx.parse_identifier())
+      Filter::var_(ctx.parse_qualified_identifier())
     }
     Some('@') => {
       ctx.read_char() |> ignore

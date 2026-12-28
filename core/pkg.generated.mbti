@@ -57,6 +57,8 @@ pub fn execute_with_input(CompiledFilter, Value, () -> Result[Value?, String], i
 
 pub fn execute_with_input_host(CompiledFilter, Value, () -> Result[Value?, String], RuntimeHost, input_origin? : () -> (Value, Int32)) -> Array[Value] raise EvalError
 
+pub fn filesystem_data_loader() -> (String, Array[String]) -> ModuleSource?
+
 pub fn filesystem_module_loader() -> (String, Array[String]) -> ModuleSource?
 
 pub fn filter_reads_input(Filter) -> Bool
@@ -164,8 +166,10 @@ pub impl Show for RunError
 // Types and methods
 pub struct CompileHost {
   module_loader : ((String, Array[String]) -> ModuleSource?)?
+  data_loader : ((String, Array[String]) -> ModuleSource?)?
 }
 pub fn CompileHost::default() -> Self
+pub fn CompileHost::with_data_loader(Self, (String, Array[String]) -> ModuleSource?) -> Self
 pub fn CompileHost::with_module_loader(Self, (String, Array[String]) -> ModuleSource?) -> Self
 
 type CompiledFilter
@@ -366,6 +370,7 @@ pub struct RuntimeHost {
   jq_origin : String
   prog_origin : String
   search_list : Array[String]
+  module_loader : ((String, Array[String]) -> ModuleSource?)?
   stderr_write : (String) -> Unit
 }
 pub fn RuntimeHost::default() -> Self
@@ -375,6 +380,7 @@ pub fn RuntimeHost::with_initial_vars(Self, Map[String, Value]) -> Self
 pub fn RuntimeHost::with_jq_origin(Self, String) -> Self
 pub fn RuntimeHost::with_limits(Self, max_call_depth~ : Int32, max_value_depth~ : Int32, max_tail_call_steps? : Int32) -> Self
 pub fn RuntimeHost::with_local_datetime(Self, (Double) -> LocalDateTime?) -> Self
+pub fn RuntimeHost::with_module_loader(Self, (String, Array[String]) -> ModuleSource?) -> Self
 pub fn RuntimeHost::with_now_millis(Self, () -> UInt64) -> Self
 pub fn RuntimeHost::with_prog_origin(Self, String) -> Self
 pub fn RuntimeHost::with_search_list(Self, Array[String]) -> Self

@@ -2940,4 +2940,173 @@
     "filter": "[(-2.5), (-1.5), (-0.5), (0.5), (1.5), (2.5)] | map(round)",
     "input": "null",
     "compat_status": "pass"
+  },
+  {
+    "name": "module-import-duplicate-alias",
+    "filter": "import \"shadow1\" as f; import \"shadow2\" as f; import \"shadow1\" as e; [e::e, f::e]",
+    "input": "",
+    "jq_args": [
+      "-n",
+      "-L",
+      "third_party/jq-tests/tests/modules"
+    ],
+    "jqx_args": [
+      "-n",
+      "-L",
+      "third_party/jq-tests/tests/modules"
+    ],
+    "jqx_use_stdin": true,
+    "compat_status": "pass"
+  },
+  {
+    "name": "module-include",
+    "filter": "include \"c\"; [a, c]",
+    "input": "",
+    "jq_args": [
+      "-n",
+      "-L",
+      "third_party/jq-tests/tests/modules"
+    ],
+    "jqx_args": [
+      "-n",
+      "-L",
+      "third_party/jq-tests/tests/modules"
+    ],
+    "jqx_use_stdin": true,
+    "compat_status": "pass"
+  },
+  {
+    "name": "module-data-import",
+    "filter": "import \"data\" as $e; import \"data\" as $d; [$d[].this,$e[].that,$d::d[].this,$e::e[].that]|join(\";\")",
+    "input": "",
+    "jq_args": [
+      "-n",
+      "-L",
+      "third_party/jq-tests/tests/modules"
+    ],
+    "jqx_args": [
+      "-n",
+      "-L",
+      "third_party/jq-tests/tests/modules"
+    ],
+    "jqx_use_stdin": true,
+    "compat_status": "pass"
+  },
+  {
+    "name": "module-data-import-raw",
+    "filter": "import \"data\" as $d {raw:true}; $d",
+    "input": "",
+    "jq_args": [
+      "-n",
+      "-L",
+      "third_party/jq-tests/tests/modules"
+    ],
+    "jqx_args": [
+      "-n",
+      "-L",
+      "third_party/jq-tests/tests/modules"
+    ],
+    "jqx_use_stdin": true,
+    "compat_status": "pass"
+  },
+  {
+    "name": "module-data-import-optional-missing",
+    "filter": "import \"missing\" as $d {optional:true}; 1",
+    "input": "",
+    "jq_args": [
+      "-n",
+      "-L",
+      "third_party/jq-tests/tests/modules"
+    ],
+    "jqx_args": [
+      "-n",
+      "-L",
+      "third_party/jq-tests/tests/modules"
+    ],
+    "jqx_use_stdin": true,
+    "compat_status": "pass"
+  },
+  {
+    "name": "module-meta",
+    "filter": "modulemeta",
+    "input": "\"c\"",
+    "jq_args": [
+      "-L",
+      "third_party/jq-tests/tests/modules"
+    ],
+    "jqx_args": [
+      "-L",
+      "third_party/jq-tests/tests/modules"
+    ],
+    "compat_status": "pass"
+  },
+  {
+    "name": "module-meta-nonstring-input",
+    "filter": "modulemeta",
+    "input": "1",
+    "jq_args": [
+      "-L",
+      "third_party/jq-tests/tests/modules"
+    ],
+    "jqx_args": [
+      "-L",
+      "third_party/jq-tests/tests/modules"
+    ],
+    "expect_error": true,
+    "expect_status": 5,
+    "compat_status": "pass"
+  },
+  {
+    "name": "module-import-invalid-relpath",
+    "filter": "import \"b/b\" as foo; 1",
+    "input": "null",
+    "jq_args": [
+      "-L",
+      "third_party/jq-tests/tests/modules"
+    ],
+    "jqx_args": [
+      "-L",
+      "third_party/jq-tests/tests/modules"
+    ],
+    "expect_error": true,
+    "expect_error_mode": "strict",
+    "expect_status": 3,
+    "source_kind": "compile_fail",
+    "compat_status": "pass"
+  },
+  {
+    "name": "module-import-extension-not-found",
+    "filter": "import \"a.jq\" as foo; foo::a",
+    "input": "null",
+    "jq_args": [
+      "-L",
+      "third_party/jq-tests/tests/modules"
+    ],
+    "jqx_args": [
+      "-L",
+      "third_party/jq-tests/tests/modules"
+    ],
+    "expect_error": true,
+    "expect_error_mode": "strict",
+    "expect_status": 3,
+    "source_kind": "compile_fail",
+    "compat_status": "pass"
+  },
+  {
+    "name": "module-data-extension-not-found",
+    "filter": "import \"data.json\" as $d; $d",
+    "input": "null",
+    "jq_args": [
+      "-L",
+      "third_party/jq-tests/tests/modules"
+    ],
+    "jqx_args": [
+      "-L",
+      "third_party/jq-tests/tests/modules"
+    ],
+    "expect_error": true,
+    "expect_error_mode": "strict",
+    "expect_status": 3,
+    "source_kind": "compile_fail",
+    "compat_status": "pass"
   }]

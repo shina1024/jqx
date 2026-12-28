@@ -79,9 +79,9 @@ fn with_jq_colors_warning(
 
 ///|
 fn cli_compile_host() -> @lib.CompileHost {
-  @lib.CompileHost::default().with_module_loader(
-    @lib.filesystem_module_loader(),
-  )
+  @lib.CompileHost::default()
+  .with_module_loader(@lib.filesystem_module_loader())
+  .with_data_loader(@lib.filesystem_data_loader())
 }
 
 ///|

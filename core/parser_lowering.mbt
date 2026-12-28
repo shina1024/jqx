@@ -26,19 +26,20 @@ fn FilterCursor::parse_scoped(
   ctx : FilterCursor,
   allow_as~ : Bool = true,
 ) -> Filter raise FilterError {
-  ctx.parse_optional_module_declaration()
-  let (module_defs, missing_module) = ctx.parse_module_prefix()
-  match missing_module {
+  ignore(ctx.parse_optional_module_declaration())
+  let prefix = ctx.parse_module_prefix()
+  match prefix.missing_module {
     Some(module_name) =>
       raise Diagnostics([diagnostic_raw("module not found: " + module_name)])
     None => ()
   }
-  let all_defs = module_defs.copy()
+  let all_defs = prefix.defs.copy()
   append_defs(all_defs, ctx.parse_definition_prefix())
   let raw_filter = ctx.parse_comma(allow_as~)
-  if all_defs.length() == 0 {
+  let filter = if all_defs.length() == 0 {
     raw_filter
   } else {
     Filter::scope(all_defs, raw_filter)
   }
+  wrap_data_bindings_in_filter(filter, prefix.data_bindings)
 }

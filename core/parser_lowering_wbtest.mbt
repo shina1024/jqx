@@ -44,9 +44,21 @@ test "module declaration metadata must be constant object" {
     fail("expected module metadata object diagnostic")
   }
   guard compile_diagnostic_contains(
-    "module {\"items\": [1]}; .", "Module metadata must be constant",
+    "module {\"items\": [1 + .]}; .", "Module metadata must be constant",
   ) else {
-    fail("expected non-empty array metadata constant diagnostic")
+    fail("expected non-constant array metadata constant diagnostic")
+  }
+  guard (try compile("module {\"items\": [1]}; .") catch {
+    _ => false
+  } noraise {
+    _ => true
+  }) else {
+    fail("expected non-empty array metadata to compile")
+  }
+  guard compile_diagnostic_contains(
+    "module []; .", "Module metadata must be an object",
+  ) else {
+    fail("expected array module metadata object diagnostic")
   }
 }
 

@@ -1,4 +1,74 @@
 ///|
+fn runtime_module_home_dir(runtime : RuntimeContext) -> String? {
+  match runtime.host.env.get("HOME") {
+    Some(home) => Some(home)
+    None =>
+      match runtime.host.env.get("USERPROFILE") {
+        Some(profile) => Some(profile)
+        None => None
+      }
+  }
+}
+
+///|
+fn runtime_module_search_paths(runtime : RuntimeContext) -> Array[String] {
+  let out = []
+  for path in runtime.host.search_list {
+    let resolved = if path.has_prefix("$ORIGIN/") {
+      module_join_path(
+        runtime.host.jq_origin,
+        path.exact_view(start=8).to_owned(),
+      )
+    } else if path == "~" {
+      match runtime_module_home_dir(runtime) {
+        Some(home) => home
+        None => ""
+      }
+    } else if path.has_prefix("~/") {
+      match runtime_module_home_dir(runtime) {
+        Some(home) =>
+          module_join_path(home, path.exact_view(start=2).to_owned())
+        None => ""
+      }
+    } else {
+      path
+    }
+    if resolved.length() > 0 && !out.contains(resolved) {
+      out.push(resolved)
+    }
+  }
+  out
+}
+
+///|
+fn runtime_load_module_meta(
+  runtime : RuntimeContext,
+  input : Value,
+) -> Value raise EvalError {
+  let name = match input {
+    String(name) => name
+    _ => raise TypeError("modulemeta input module name must be a string")
+  }
+  match module_relpath_error(name) {
+    Some(message) => raise TypeError(message)
+    None => ()
+  }
+  let loader = match runtime.host.module_loader {
+    Some(loader) => loader
+    None => raise TypeError("module not found: " + name)
+  }
+  let source = match loader(name, runtime_module_search_paths(runtime)) {
+    Some(module_source) => module_source.source
+    None => raise TypeError("module not found: " + name)
+  }
+  try module_meta_from_source(source) catch {
+    err => raise TypeError(Show::to_string(err))
+  } noraise {
+    value => value
+  }
+}
+
+///|
 fn dispatch_nullary_stream_builtin(
   runtime : RuntimeContext,
   name : String,
@@ -10,17 +80,7 @@ fn dispatch_nullary_stream_builtin(
     "get_jq_origin" => [Value::string(runtime.host.jq_origin)]
     "get_prog_origin" => [Value::string(runtime.host.prog_origin)]
     "get_search_list" => [runtime.host.search_list_value()]
-    "modulemeta" =>
-      match input {
-        String(name) => raise TypeError("module not found: " + name)
-        _ =>
-          [
-            Value::object_from_entries([
-              ("deps", Value::array([])),
-              ("defs", Value::object(Map([]))),
-            ]),
-          ]
-      }
+    "modulemeta" => [runtime_load_module_meta(runtime, input)]
     "env" => [runtime.host.env_value()]
     "builtins" => [Value::array(builtin_list())]
     "error" => raise Thrown(input)

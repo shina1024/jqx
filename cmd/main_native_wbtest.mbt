@@ -19,6 +19,51 @@ test "run cli native module path parity case" {
 }
 
 ///|
+test "run cli native module data imports includes and modulemeta" {
+  let modules = "third_party/jq-tests/tests/modules"
+  let data = run_cli(
+    ["jqx", "-n", "-c", "-L", modules, "import \"data\" as $d; [$d, $d::d]"],
+    "",
+  )
+  @debug.assert_eq(data.stdout_lines, [
+    "[[{\"this\":\"is a test\",\"that\":\"is too\"}],[{\"this\":\"is a test\",\"that\":\"is too\"}]]",
+  ])
+  @debug.assert_eq(data.stderr_lines, [])
+  let included = run_cli(
+    ["jqx", "-n", "-c", "-L", modules, "include \"c\"; [a, c]"],
+    "",
+  )
+  @debug.assert_eq(included.stdout_lines, ["[0,\"acmehbah\"]"])
+  @debug.assert_eq(included.stderr_lines, [])
+  let meta = run_cli(["jqx", "-c", "-L", modules, "modulemeta"], "\"c\"")
+  @debug.assert_eq(meta.stdout_lines, [
+    "{\"whatever\":null,\"deps\":[{\"as\":\"foo\",\"is_data\":false,\"relpath\":\"a\"},{\"search\":\"./\",\"as\":\"d\",\"is_data\":false,\"relpath\":\"d\"},{\"search\":\"./\",\"as\":\"d2\",\"is_data\":false,\"relpath\":\"d\"},{\"search\":\"./../lib/jq\",\"as\":\"e\",\"is_data\":false,\"relpath\":\"e\"},{\"search\":\"./../lib/jq\",\"as\":\"f\",\"is_data\":false,\"relpath\":\"f\"},{\"as\":\"d\",\"is_data\":true,\"relpath\":\"data\"}],\"defs\":[\"a/0\",\"c/0\"]}",
+  ])
+  @debug.assert_eq(meta.stderr_lines, [])
+  let missing = run_cli(
+    ["jqx", "-c", "-L", modules, "modulemeta"],
+    "\"missing\"",
+  )
+  @debug.assert_eq(missing.stdout_lines, [])
+  @debug.assert_eq(missing.exit_code, Some(5))
+  @debug.assert_eq(
+    missing.stderr_lines.length() == 1 &&
+    missing.stderr_lines[0].contains("module not found: missing"),
+    true,
+  )
+  let invalid_name = run_cli(
+    ["jqx", "-n", "-c", "-L", modules, "import \"b/b\" as foo; 1"],
+    "",
+  )
+  @debug.assert_eq(invalid_name.stdout_lines, [])
+  @debug.assert_eq(invalid_name.stderr_lines, [
+    "jqx: error: module names must not have equal consecutive components: b/b", "",
+    "jqx: 1 compile error",
+  ])
+  @debug.assert_eq(invalid_name.exit_code, Some(3))
+}
+
+///|
 test "run cli native file operands track filename and line numbers" {
   let result = run_cli(
     [

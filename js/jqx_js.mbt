@@ -263,9 +263,9 @@ pub fn try_parse_json(input : String) -> Result[@core.Value, JqxError] {
 
 ///|
 fn js_compile_host() -> @core.CompileHost {
-  @core.CompileHost::default().with_module_loader(
-    @core.filesystem_module_loader(),
-  )
+  @core.CompileHost::default()
+  .with_module_loader(@core.filesystem_module_loader())
+  .with_data_loader(@core.filesystem_data_loader())
 }
 
 ///|

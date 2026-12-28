@@ -148,5 +148,6 @@ fn cli_runtime_host(
   .with_jq_origin(cli_normalize_drive_path(module_origin_dir(argv0)))
   .with_prog_origin(cli_prog_origin(cfg, cwd))
   .with_search_list(cli_jq_search_list(cfg, cwd))
+  .with_module_loader(@lib.filesystem_module_loader())
   .with_stderr(stderr_write)
 }

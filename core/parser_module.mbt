@@ -25,11 +25,12 @@ pub fn ModuleSource::new(source~ : String, directory? : String) -> ModuleSource 
 /// search directories. The default host does not read the filesystem.
 pub struct CompileHost {
   module_loader : ((String, Array[String]) -> ModuleSource?)?
+  data_loader : ((String, Array[String]) -> ModuleSource?)?
 }
 
 ///|
 pub fn CompileHost::default() -> CompileHost {
-  { module_loader: None, }
+  { module_loader: None, data_loader: None, }
 }
 
 ///|
@@ -37,8 +38,15 @@ pub fn CompileHost::with_module_loader(
   self : CompileHost,
   module_loader : (String, Array[String]) -> ModuleSource?,
 ) -> CompileHost {
-  ignore(self)
-  { module_loader: Some(module_loader), }
+  { module_loader: Some(module_loader), data_loader: self.data_loader, }
+}
+
+///|
+pub fn CompileHost::with_data_loader(
+  self : CompileHost,
+  data_loader : (String, Array[String]) -> ModuleSource?,
+) -> CompileHost {
+  { module_loader: self.module_loader, data_loader: Some(data_loader), }
 }
 
 ///|
@@ -46,6 +54,7 @@ priv struct CompileContext {
   module_sources : Map[String, String]
   module_search_paths : Array[String]
   module_loader : ((String, Array[String]) -> ModuleSource?)?
+  data_loader : ((String, Array[String]) -> ModuleSource?)?
 }
 
 ///|
@@ -107,6 +116,7 @@ fn default_compile_context(
     module_sources: clone_module_sources(),
     module_search_paths: clone_module_search_paths(),
     module_loader: host.module_loader,
+    data_loader: host.data_loader,
   }
 }
 
@@ -129,38 +139,45 @@ fn filter_constant_json_for_diagnostics(filter : Filter) -> Value? {
         (Some(String(a)), Some(String(b))) => Some(Value::string(a + b))
         _ => None
       }
-    Array(items) =>
-      if items.length() == 0 {
-        Some(Value::array([]))
-      } else {
-        None
-      }
-    Object(items) => {
-      let out = Map([])
-      for kv in items {
-        match filter_constant_json_for_diagnostics(kv.1) {
-          Some(value) => out[kv.0] = value
+    Array(items) => {
+      let values = []
+      for item in items {
+        match filter_constant_json_for_diagnostics(item) {
+          Some(value) => values.push(value)
           None => return None
         }
       }
-      Some(Value::object(out))
+      Some(Value::array(values))
+    }
+    Object(items) => {
+      let builder = JsonObjectBuilder::new()
+      for kv in items {
+        match filter_constant_json_for_diagnostics(kv.1) {
+          Some(value) => builder.set(kv.0, value)
+          None => return None
+        }
+      }
+      Some(builder.build_value())
     }
     _ => None
   }
 }
 
 ///|
-fn FilterCursor::require_constant_object_metadata(
+fn FilterCursor::parse_constant_object_metadata(
   ctx : FilterCursor,
   metadata : Filter,
   metadata_offset : Int32,
-) -> Unit raise FilterError {
+) -> Value raise FilterError {
   match filter_constant_json_for_diagnostics(metadata) {
-    Some(Object(_)) => ()
-    Some(_) =>
-      ctx.raise_diagnostic_at(
-        metadata_offset, "Module metadata must be an object",
-      )
+    Some(value) =>
+      match value {
+        Object(_) => value
+        _ =>
+          ctx.raise_diagnostic_at(
+            metadata_offset, "Module metadata must be an object",
+          )
+      }
     None =>
       ctx.raise_diagnostic_at(
         metadata_offset, "Module metadata must be constant",
@@ -185,6 +202,58 @@ fn FilterCursor::parse_module_path_string(
 }
 
 ///|
+fn module_relpath_error(module_name : String) -> String? {
+  if module_name.contains("\u{0000}") {
+    return Some("Module path contains a NUL byte")
+  }
+  if module_name.contains("\\") {
+    return Some(
+      "Modules must be named by relative paths using '/', not '\\' (" +
+      module_name +
+      ")",
+    )
+  }
+  let mut previous = ""
+  let mut has_previous = false
+  let mut start = 0
+  let mut i = 0
+  while i <= module_name.length() {
+    let at_end = i == module_name.length()
+    let is_separator = !at_end &&
+      module_name.unsafe_get(i).to_int().unsafe_to_char() == '/'
+    if at_end || is_separator {
+      let component = module_name.exact_view(start~, end=i).to_owned()
+      if component == ".." {
+        return Some(
+          "Relative paths to modules may not traverse to parent directories (" +
+          module_name +
+          ")",
+        )
+      }
+      if has_previous && component == previous {
+        return Some(
+          "module names must not have equal consecutive components: " +
+          module_name,
+        )
+      }
+      previous = component
+      has_previous = true
+      start = i + 1
+    }
+    i += 1
+  }
+  None
+}
+
+///|
+fn validate_module_relpath(module_name : String) -> Unit raise FilterError {
+  match module_relpath_error(module_name) {
+    Some(message) => raise Diagnostics([diagnostic_raw(message)])
+    None => ()
+  }
+}
+
+///|
 fn lookup_module_source_in_registry(
   compile_context : CompileContext,
   module_name : String,
@@ -193,23 +262,6 @@ fn lookup_module_source_in_registry(
     Some(source) => Some(source)
     None => compile_context.module_sources.get(module_name + ".jq")
   }
-}
-
-///|
-fn module_search_dirs_with_front(
-  front : String,
-  search_dirs : Array[String],
-) -> Array[String] {
-  let out = []
-  if front.length() > 0 && !out.contains(front) {
-    out.push(front)
-  }
-  for dir in search_dirs {
-    if dir.length() > 0 && !out.contains(dir) {
-      out.push(dir)
-    }
-  }
-  out
 }
 
 ///|
@@ -229,6 +281,31 @@ fn lookup_module_source(
             None => None
           }
         None => None
+      }
+  }
+}
+
+///|
+fn lookup_data_module_source(
+  compile_context : CompileContext,
+  module_name : String,
+  search_dirs : Array[String],
+) -> (String, String?)? {
+  match compile_context.module_sources.get(module_name) {
+    Some(source) => Some((source, None))
+    None =>
+      match compile_context.module_sources.get(module_name + ".json") {
+        Some(source) => Some((source, None))
+        None =>
+          match compile_context.data_loader {
+            Some(data_loader) =>
+              match data_loader(module_name, search_dirs) {
+                Some(module_source) =>
+                  Some((module_source.source, module_source.directory))
+                None => None
+              }
+            None => None
+          }
       }
   }
 }
@@ -494,19 +571,225 @@ fn prefix_module_defs(
 }
 
 ///|
+priv struct ParsedImportDecl {
+  module_name : String
+  module_alias : String?
+  is_data : Bool
+  search : Value?
+  optional : Bool
+  raw : Bool
+  dep : Value
+}
+
+///|
+priv struct ModulePrefixResult {
+  defs : Array[(String, Array[String], Filter)]
+  data_bindings : Array[(String, Value)]
+  missing_module : String?
+}
+
+///|
+fn module_metadata_get(metadata : Value?, key : String) -> Value? {
+  match metadata {
+    Some(Object(obj)) => obj.get(key)
+    _ => None
+  }
+}
+
+///|
+fn module_metadata_bool(metadata : Value?, key : String) -> Bool {
+  match module_metadata_get(metadata, key) {
+    Some(JTrue) => true
+    _ => false
+  }
+}
+
+///|
+fn resolve_compile_search_paths(
+  search : Value?,
+  current_dir : String?,
+  default_dirs : Array[String],
+) -> Array[String] {
+  match search {
+    None => default_dirs.copy()
+    Some(value) => {
+      let raw_paths : Array[String] = []
+      match value {
+        String(path) => raw_paths.push(path)
+        Array(items) =>
+          for item in items {
+            match item {
+              String(path) => raw_paths.push(path)
+              _ => ()
+            }
+          }
+        _ => ()
+      }
+      let out = []
+      for raw in raw_paths {
+        let resolved = if raw == "." {
+          "."
+        } else if raw.has_prefix("$ORIGIN/") {
+          raw
+        } else if module_path_is_absolute(raw) {
+          raw
+        } else {
+          match current_dir {
+            Some(dir) => module_join_path(dir, raw)
+            None => raw
+          }
+        }
+        if resolved.length() > 0 && !out.contains(resolved) {
+          out.push(resolved)
+        }
+      }
+      out
+    }
+  }
+}
+
+///|
+fn parse_json_data_values(source : String) -> Array[Value] raise FilterError {
+  let reader = JsonReader::new(mode=Values)
+  reader.feed(source)
+  reader.finish()
+  let values = []
+  while true {
+    match reader.next() {
+      Some(JsonReadItem::Value(value)) => values.push(value)
+      Some(JsonReadItem::Fatal(message)) =>
+        raise Diagnostics([diagnostic_raw(message)])
+      Some(JsonReadItem::Warning(_)) => ()
+      None => break
+    }
+  }
+  values
+}
+
+///|
+fn load_data_module_value(
+  compile_context : CompileContext,
+  module_name : String,
+  search_dirs : Array[String],
+  raw : Bool,
+) -> Value? raise FilterError {
+  match lookup_data_module_source(compile_context, module_name, search_dirs) {
+    None => None
+    Some((source, _)) =>
+      Some(
+        if raw {
+          Value::string(source)
+        } else {
+          Value::array(parse_json_data_values(source))
+        },
+      )
+  }
+}
+
+///|
+fn wrap_data_bindings_in_filter(
+  filter : Filter,
+  bindings : Array[(String, Value)],
+) -> Filter {
+  let mut out = filter
+  for i = bindings.length() - 1; i >= 0; i = i - 1 {
+    let binding_alias = bindings[i].0
+    let value = bindings[i].1
+    out = Filter::as_(
+      Filter::literal(value),
+      binding_alias + "::" + binding_alias,
+      out,
+    )
+    out = Filter::as_(Filter::literal(value), binding_alias, out)
+  }
+  out
+}
+
+///|
+fn wrap_data_bindings_in_defs(
+  defs : Array[(String, Array[String], Filter)],
+  bindings : Array[(String, Value)],
+) -> Array[(String, Array[String], Filter)] {
+  let out = []
+  for def_ in defs {
+    out.push((def_.0, def_.1, wrap_data_bindings_in_filter(def_.2, bindings)))
+  }
+  out
+}
+
+///|
 fn FilterCursor::parse_optional_module_declaration(
   ctx : FilterCursor,
-) -> Unit raise FilterError {
+) -> Value? raise FilterError {
   ctx.skip_ws()
   if !ctx.try_keyword("module") {
-    return
+    return None
   }
   ctx.skip_ws()
   let metadata_offset = ctx.offset
   let metadata = ctx.parse_comma(allow_as=false)
-  ctx.require_constant_object_metadata(metadata, metadata_offset)
+  let value = ctx.parse_constant_object_metadata(metadata, metadata_offset)
   ctx.skip_ws()
   ctx.expect_char(';')
+  Some(value)
+}
+
+///|
+fn FilterCursor::parse_import_decl(
+  ctx : FilterCursor,
+  is_import~ : Bool,
+) -> ParsedImportDecl raise FilterError {
+  ctx.skip_ws()
+  let module_name = ctx.parse_module_path_string()
+  let mut binding_alias : String? = None
+  let mut is_data = false
+  if is_import {
+    ctx.skip_ws()
+    if !ctx.try_keyword("as") {
+      ctx.invalid_char()
+    }
+    ctx.skip_ws()
+    if ctx.peek_char() is Some('$') {
+      ctx.read_char() |> ignore
+      is_data = true
+    }
+    binding_alias = Some(ctx.parse_identifier())
+  }
+  ctx.skip_ws()
+  let mut metadata : Value? = None
+  if !(ctx.peek_char() is Some(';')) {
+    let metadata_offset = ctx.offset
+    let metadata_filter = ctx.parse_comma(allow_as=false)
+    metadata = Some(
+      ctx.parse_constant_object_metadata(metadata_filter, metadata_offset),
+    )
+  }
+  ctx.skip_ws()
+  ctx.expect_char(';')
+  let builder = JsonObjectBuilder::new()
+  match metadata {
+    Some(Object(obj)) =>
+      for kv in obj.iter() {
+        builder.set(kv.0, kv.1)
+      }
+    _ => ()
+  }
+  match binding_alias {
+    Some(name) => builder.set("as", Value::string(name))
+    None => ()
+  }
+  builder.set("is_data", Value::boolean(is_data))
+  builder.set("relpath", Value::string(module_name))
+  let dep = builder.build_value()
+  {
+    module_name,
+    module_alias: binding_alias,
+    is_data,
+    search: module_metadata_get(metadata, "search"),
+    optional: module_metadata_bool(metadata, "optional"),
+    raw: module_metadata_bool(metadata, "raw"),
+    dep,
+  }
 }
 
 ///|
@@ -517,26 +800,22 @@ fn FilterCursor::load_module_definitions(
   search_dirs : Array[String],
 ) -> ModuleLoadResult raise FilterError {
   if loading_stack.contains(module_name) {
-    return Missing(module_name)
+    raise Diagnostics([diagnostic_raw("circular import of " + module_name)])
   }
   match lookup_module_source(ctx.compile_context, module_name, search_dirs) {
     None => Missing(module_name)
     Some((source, source_dir)) => {
       let nested_stack = loading_stack.copy()
       nested_stack.push(module_name)
-      let nested_search_dirs = match source_dir {
-        Some(dir) => module_search_dirs_with_front(dir, search_dirs)
-        None => search_dirs
-      }
       let module_ctx = FilterCursor::make_with_compile_context(
         source.exact_view(),
         ctx.compile_context,
       )
-      module_ctx.parse_optional_module_declaration()
-      let (imported_defs, missing_module) = module_ctx.parse_module_prefix_with_stack(
-        nested_stack, nested_search_dirs,
+      ignore(module_ctx.parse_optional_module_declaration())
+      let prefix = module_ctx.parse_module_prefix_with_stack(
+        nested_stack, search_dirs, source_dir,
       )
-      match missing_module {
+      match prefix.missing_module {
         Some(missing_name) => Missing(missing_name)
         None => {
           let defs = module_ctx.parse_definition_prefix()
@@ -544,8 +823,11 @@ fn FilterCursor::load_module_definitions(
           if module_ctx.offset < module_ctx.end_offset {
             module_ctx.invalid_char()
           }
-          let out = imported_defs.copy()
-          append_defs(out, defs)
+          let out = prefix.defs.copy()
+          append_defs(
+            out,
+            wrap_data_bindings_in_defs(defs, prefix.data_bindings),
+          )
           Loaded(out)
         }
       }
@@ -556,10 +838,11 @@ fn FilterCursor::load_module_definitions(
 ///|
 fn FilterCursor::parse_module_prefix(
   ctx : FilterCursor,
-) -> (Array[(String, Array[String], Filter)], String?) raise FilterError {
+) -> ModulePrefixResult raise FilterError {
   ctx.parse_module_prefix_with_stack(
     [],
     ctx.compile_context.module_search_paths.copy(),
+    None,
   )
 }
 
@@ -568,59 +851,163 @@ fn FilterCursor::parse_module_prefix_with_stack(
   ctx : FilterCursor,
   loading_stack : Array[String],
   search_dirs : Array[String],
-) -> (Array[(String, Array[String], Filter)], String?) raise FilterError {
+  current_dir : String?,
+) -> ModulePrefixResult raise FilterError {
   let imported_defs = []
+  let data_bindings = []
   let mut missing_module : String? = None
   let mut parsing = true
   while parsing {
     ctx.skip_ws()
     if ctx.try_keyword("import") {
-      ctx.skip_ws()
-      let module_name = ctx.parse_module_path_string()
-      ctx.skip_ws()
-      if !ctx.try_keyword("as") {
-        ctx.invalid_char()
-      }
-      ctx.skip_ws()
-      if ctx.peek_char() is Some('$') {
-        ctx.read_char() |> ignore
-      }
-      let module_alias = ctx.parse_identifier()
-      ctx.skip_ws()
-      if !(ctx.peek_char() is Some(';')) {
-        let metadata_offset = ctx.offset
-        let metadata = ctx.parse_comma(allow_as=false)
-        ctx.require_constant_object_metadata(metadata, metadata_offset)
-      }
-      ctx.skip_ws()
-      ctx.expect_char(';')
-      match
-        ctx.load_module_definitions(module_name, loading_stack, search_dirs) {
-        Loaded(defs) =>
-          append_defs(imported_defs, prefix_module_defs(module_alias, defs))
-        Missing(missing_name) => missing_module = Some(missing_name)
+      let decl = ctx.parse_import_decl(is_import=true)
+      validate_module_relpath(decl.module_name)
+      let decl_search_dirs = resolve_compile_search_paths(
+        decl.search,
+        current_dir,
+        search_dirs,
+      )
+      if decl.is_data {
+        match decl.module_alias {
+          Some(binding_alias) => {
+            let loaded = if decl.optional {
+              try
+                load_data_module_value(
+                  ctx.compile_context,
+                  decl.module_name,
+                  decl_search_dirs,
+                  decl.raw,
+                )
+              catch {
+                _ => None
+              } noraise {
+                value => value
+              }
+            } else {
+              load_data_module_value(
+                ctx.compile_context,
+                decl.module_name,
+                decl_search_dirs,
+                decl.raw,
+              )
+            }
+            match loaded {
+              Some(value) => data_bindings.push((binding_alias, value))
+              None =>
+                if !decl.optional {
+                  missing_module = Some(decl.module_name)
+                }
+            }
+          }
+          None => ()
+        }
+      } else {
+        match
+          ctx.load_module_definitions(
+            decl.module_name,
+            loading_stack,
+            decl_search_dirs,
+          ) {
+          Loaded(defs) =>
+            match decl.module_alias {
+              Some(binding_alias) =>
+                append_defs(
+                  imported_defs,
+                  prefix_module_defs(binding_alias, defs),
+                )
+              None => ()
+            }
+          Missing(missing_name) =>
+            if !decl.optional {
+              missing_module = Some(missing_name)
+            }
+        }
       }
       continue
     }
     if ctx.try_keyword("include") {
-      ctx.skip_ws()
-      let module_name = ctx.parse_module_path_string()
-      ctx.skip_ws()
-      if !(ctx.peek_char() is Some(';')) {
-        let metadata_offset = ctx.offset
-        let metadata = ctx.parse_comma(allow_as=false)
-        ctx.require_constant_object_metadata(metadata, metadata_offset)
-      }
-      ctx.skip_ws()
-      ctx.expect_char(';')
+      let decl = ctx.parse_import_decl(is_import=false)
+      validate_module_relpath(decl.module_name)
+      let decl_search_dirs = resolve_compile_search_paths(
+        decl.search,
+        current_dir,
+        search_dirs,
+      )
       match
-        ctx.load_module_definitions(module_name, loading_stack, search_dirs) {
+        ctx.load_module_definitions(
+          decl.module_name,
+          loading_stack,
+          decl_search_dirs,
+        ) {
         Loaded(defs) => append_defs(imported_defs, defs)
-        Missing(missing_name) => missing_module = Some(missing_name)
+        Missing(missing_name) =>
+          if !decl.optional {
+            missing_module = Some(missing_name)
+          }
       }
       continue
     }
     parsing = false
   }
-  (imported_defs, missing_module)
+  { defs: imported_defs, data_bindings, missing_module, }
+}
+
+///|
+fn FilterCursor::parse_module_prefix_metadata_only(
+  ctx : FilterCursor,
+) -> Array[Value] raise FilterError {
+  let deps = []
+  let mut parsing = true
+  while parsing {
+    ctx.skip_ws()
+    if ctx.try_keyword("import") {
+      let decl = ctx.parse_import_decl(is_import=true)
+      deps.push(decl.dep)
+      continue
+    }
+    if ctx.try_keyword("include") {
+      let decl = ctx.parse_import_decl(is_import=false)
+      deps.push(decl.dep)
+      continue
+    }
+    parsing = false
+  }
+  deps
+}
+
+///|
+fn module_meta_from_source(source : String) -> Value raise FilterError {
+  let ctx = FilterCursor::make_with_compile_context(
+    source.exact_view(),
+    default_compile_context(),
+  )
+  let metadata = ctx.parse_optional_module_declaration()
+  let deps = ctx.parse_module_prefix_metadata_only()
+  let defs = ctx.parse_definition_prefix()
+  ctx.skip_ws()
+  if ctx.offset < ctx.end_offset {
+    ctx.invalid_char()
+  }
+  let builder = JsonObjectBuilder::new()
+  match metadata {
+    Some(Object(obj)) =>
+      for kv in obj.iter() {
+        builder.set(kv.0, kv.1)
+      }
+    _ => ()
+  }
+  builder.set("deps", Value::array(deps))
+  let signatures = []
+  for def_ in defs {
+    let signature = def_.0 + "/" + def_.1.length().to_string()
+    if !signatures.contains(signature) {
+      signatures.push(signature)
+    }
+  }
+  let signature_values = []
+  for signature in signatures {
+    signature_values.push(Value::string(signature))
+  }
+  builder.set("defs", Value::array(signature_values))
+  builder.build_value()
 }

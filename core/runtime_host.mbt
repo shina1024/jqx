@@ -55,6 +55,7 @@ pub struct RuntimeHost {
   jq_origin : String
   prog_origin : String
   search_list : Array[String]
+  module_loader : ((String, Array[String]) -> ModuleSource?)?
   stderr_write : (String) -> Unit
 }
 
@@ -89,6 +90,7 @@ pub fn RuntimeHost::default() -> RuntimeHost {
     jq_origin: ".",
     prog_origin: ".",
     search_list: ["~/.jq", "$ORIGIN/../lib/jq", "$ORIGIN/../lib"],
+    module_loader: None,
     stderr_write: fn(_text) { () },
   }
 }
@@ -109,6 +111,7 @@ pub fn RuntimeHost::with_env(
     jq_origin: self.jq_origin,
     prog_origin: self.prog_origin,
     search_list: self.search_list.copy(),
+    module_loader: self.module_loader,
     stderr_write: self.stderr_write,
   }
 }
@@ -129,6 +132,7 @@ pub fn RuntimeHost::with_initial_vars(
     jq_origin: self.jq_origin,
     prog_origin: self.prog_origin,
     search_list: self.search_list.copy(),
+    module_loader: self.module_loader,
     stderr_write: self.stderr_write,
   }
 }
@@ -160,6 +164,7 @@ pub fn RuntimeHost::with_now_millis(
     jq_origin: self.jq_origin,
     prog_origin: self.prog_origin,
     search_list: self.search_list.copy(),
+    module_loader: self.module_loader,
     stderr_write: self.stderr_write,
   }
 }
@@ -180,6 +185,7 @@ pub fn RuntimeHost::with_local_datetime(
     jq_origin: self.jq_origin,
     prog_origin: self.prog_origin,
     search_list: self.search_list.copy(),
+    module_loader: self.module_loader,
     stderr_write: self.stderr_write,
   }
 }
@@ -202,6 +208,7 @@ pub fn RuntimeHost::with_limits(
     jq_origin: self.jq_origin,
     prog_origin: self.prog_origin,
     search_list: self.search_list.copy(),
+    module_loader: self.module_loader,
     stderr_write: self.stderr_write,
   }
 }
@@ -222,6 +229,7 @@ pub fn RuntimeHost::with_jq_origin(
     jq_origin,
     prog_origin: self.prog_origin,
     search_list: self.search_list.copy(),
+    module_loader: self.module_loader,
     stderr_write: self.stderr_write,
   }
 }
@@ -242,6 +250,7 @@ pub fn RuntimeHost::with_prog_origin(
     jq_origin: self.jq_origin,
     prog_origin,
     search_list: self.search_list.copy(),
+    module_loader: self.module_loader,
     stderr_write: self.stderr_write,
   }
 }
@@ -262,6 +271,28 @@ pub fn RuntimeHost::with_search_list(
     jq_origin: self.jq_origin,
     prog_origin: self.prog_origin,
     search_list: search_list.copy(),
+    module_loader: self.module_loader,
+    stderr_write: self.stderr_write,
+  }
+}
+
+///|
+pub fn RuntimeHost::with_module_loader(
+  self : RuntimeHost,
+  module_loader : (String, Array[String]) -> ModuleSource?,
+) -> RuntimeHost {
+  {
+    env: clone_string_env(self.env),
+    initial_vars: clone_value_env(self.initial_vars),
+    now_millis: self.now_millis,
+    local_datetime: self.local_datetime,
+    max_call_depth: self.max_call_depth,
+    max_tail_call_steps: self.max_tail_call_steps,
+    max_value_depth: self.max_value_depth,
+    jq_origin: self.jq_origin,
+    prog_origin: self.prog_origin,
+    search_list: self.search_list.copy(),
+    module_loader: Some(module_loader),
     stderr_write: self.stderr_write,
   }
 }
@@ -282,6 +313,7 @@ pub fn RuntimeHost::with_stderr(
     jq_origin: self.jq_origin,
     prog_origin: self.prog_origin,
     search_list: self.search_list.copy(),
+    module_loader: self.module_loader,
     stderr_write,
   }
 }

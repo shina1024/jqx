@@ -1,7 +1,12 @@
 ///|
 /// Source under test: `core/module_source_fs.mbt`, `core/parser_module.mbt`
+using @core {filesystem_data_loader}
+
+///|
 fn filesystem_host() -> CompileHost {
-  CompileHost::default().with_module_loader(filesystem_module_loader())
+  CompileHost::default()
+  .with_module_loader(filesystem_module_loader())
+  .with_data_loader(filesystem_data_loader())
 }
 
 ///|
@@ -61,6 +66,85 @@ test "execute import/include filesystem module resolution preserves non-BMP code
     [expected],
   )
 
+  clear_module_search_paths()
+  clear_module_sources()
+}
+
+///|
+test "execute filesystem data imports includes and modulemeta" {
+  clear_module_sources()
+  clear_module_search_paths()
+  set_module_search_paths(["third_party/jq-tests/tests/modules"])
+  let host = filesystem_host()
+  @debug.assert_eq(
+    must_execute(
+      compile_with_host(
+        "import \"data\" as $e; import \"data\" as $d; [$d[].this,$e[].that,$d::d[].this,$e::e[].that]|join(\";\")",
+        host,
+      ),
+      must_parse("null"),
+    ),
+    [Value::string("is a test;is too;is a test;is too")],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile_with_host("include \"c\"; [a, c]", host),
+      must_parse("null"),
+    ),
+    [must_parse("[0,\"acmehbah\"]")],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile_with_host(
+        "import \"shadow1\" as f; import \"shadow2\" as f; import \"shadow1\" as e; [e::e, f::e]",
+        host,
+      ),
+      must_parse("null"),
+    ),
+    [must_parse("[2,3]")],
+  )
+  let meta_host = RuntimeHost::default()
+    .with_module_loader(filesystem_module_loader())
+    .with_search_list(["third_party/jq-tests/tests/modules"])
+  let meta_filter = compile_with_host("modulemeta", CompileHost::default())
+  @debug.assert_eq(
+    execute_with_host(meta_filter, must_parse("\"c\""), meta_host),
+    [
+      must_parse(
+        "{\"whatever\":null,\"deps\":[{\"as\":\"foo\",\"is_data\":false,\"relpath\":\"a\"},{\"search\":\"./\",\"as\":\"d\",\"is_data\":false,\"relpath\":\"d\"},{\"search\":\"./\",\"as\":\"d2\",\"is_data\":false,\"relpath\":\"d\"},{\"search\":\"./../lib/jq\",\"as\":\"e\",\"is_data\":false,\"relpath\":\"e\"},{\"search\":\"./../lib/jq\",\"as\":\"f\",\"is_data\":false,\"relpath\":\"f\"},{\"as\":\"d\",\"is_data\":true,\"relpath\":\"data\"}],\"defs\":[\"a/0\",\"c/0\"]}",
+      ),
+    ],
+  )
+  clear_module_search_paths()
+  clear_module_sources()
+}
+
+///|
+test "execute filesystem module resolution matches jq path validation" {
+  clear_module_sources()
+  clear_module_search_paths()
+  set_module_search_paths(["third_party/jq-tests/tests/modules"])
+  let host = filesystem_host()
+  let cases = [
+    ("import \"a.jq\" as foo; foo::a", "module not found: a.jq"),
+    ("import \"data.json\" as $d; $d", "module not found: data.json"),
+    (
+      "import \"../a\" as foo; 1", "Relative paths to modules may not traverse to parent directories (../a)",
+    ),
+    (
+      "import \"b/b\" as foo; 1", "module names must not have equal consecutive components: b/b",
+    ),
+    ("import \"cycle_self\" as s; s::f", "circular import of cycle_self"),
+  ]
+  for case in cases {
+    let message = try {
+      ignore(compile_with_host(case.0, host))
+      ""
+    } catch {
+      err => err.to_string()
+    }
+    @debug.assert_eq(message, case.1)
+  }
   clear_module_search_paths()
   clear_module_sources()
 }

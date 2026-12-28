@@ -14,9 +14,9 @@ pub fn parse_json(
 
 ///|
 fn default_compile_host() -> @core.CompileHost {
-  @core.CompileHost::default().with_module_loader(
-    @core.filesystem_module_loader(),
-  )
+  @core.CompileHost::default()
+  .with_module_loader(@core.filesystem_module_loader())
+  .with_data_loader(@core.filesystem_data_loader())
 }
 
 ///|
