@@ -8,7 +8,7 @@ pub struct Position {
 ///|
 #derive(Eq, Debug)
 pub suberror ParseError {
-  InvalidChar(Position, Char)
+  InvalidJson(Position, String)
   ExpectedJsonValue
   UnfinishedJsonTermAtEof(Position)
   UnexpectedExtraJsonValues
@@ -30,10 +30,9 @@ pub suberror ParseError {
 ///|
 pub impl Show for ParseError with fn output(self, logger) {
   match self {
-    InvalidChar({ line, column, }, c) =>
+    InvalidJson({ line, column, }, message) =>
       logger
-      ..write_string("Invalid character ")
-      ..write_string(Repr(c).to_string())
+      ..write_string(message)
       ..write_string(" at line ")
       ..write_object(line)
       ..write_string(", column ")

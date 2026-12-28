@@ -43,7 +43,7 @@ pub impl Show for CompiledJsonTextRunError
 
 #derive(Eq)
 pub suberror JsonParseError {
-  InvalidChar(Position, Char)
+  InvalidJson(Position, String)
   ExpectedJsonValue
   UnfinishedJsonTermAtEof(Position)
   UnexpectedExtraJsonValues

@@ -74,9 +74,9 @@ fn offset_from_line_column(
 ///|
 fn parse_error_to_jqx_error(input : String, err : @core.ParseError) -> JqxError {
   match err {
-    InvalidChar({ line, column, }, _) =>
+    InvalidJson({ line, column, }, _) =>
       jqx_error(
-        "parse_invalid_char",
+        "parse_invalid_json",
         err.to_string(),
         line~,
         column~,

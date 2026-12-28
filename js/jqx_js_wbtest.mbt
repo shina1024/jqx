@@ -63,7 +63,10 @@ test "parse_error_to_jqx_error maps parse variants" {
   let mapped_invalid_string = parse_error_to_jqx_error(
     invalid_string_input, invalid_string,
   )
-  @debug.assert_eq(mapped_invalid_string.code, "parse_invalid_string_literal")
+  @debug.assert_eq(
+    mapped_invalid_string.code,
+    "parse_invalid_string_literal_at_eof",
+  )
   @debug.assert_eq(mapped_invalid_string.line, 1)
   @debug.assert_eq(mapped_invalid_string.column, 4)
   @debug.assert_eq(mapped_invalid_string.offset, 3)

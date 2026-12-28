@@ -44,7 +44,7 @@ pub impl Show for Diagnostic with fn output(self, logger) {
 ///|
 #derive(Eq)
 pub suberror JsonParseError {
-  InvalidChar(Position, Char)
+  InvalidJson(Position, String)
   ExpectedJsonValue
   UnfinishedJsonTermAtEof(Position)
   UnexpectedExtraJsonValues
@@ -66,10 +66,9 @@ pub suberror JsonParseError {
 ///|
 pub impl Show for JsonParseError with fn output(self, logger) {
   match self {
-    InvalidChar({ line, column, }, c) =>
+    InvalidJson({ line, column, }, message) =>
       logger
-      ..write_string("Invalid character ")
-      ..write_string(Repr(c).to_string())
+      ..write_string(message)
       ..write_string(" at line ")
       ..write_object(line)
       ..write_string(", column ")
@@ -329,7 +328,7 @@ fn position_from_core(input : @core.Position) -> Position {
 ///|
 fn json_parse_error_from_core(input : @core.ParseError) -> JsonParseError {
   match input {
-    InvalidChar(pos, ch) => InvalidChar(position_from_core(pos), ch)
+    InvalidJson(pos, message) => InvalidJson(position_from_core(pos), message)
     ExpectedJsonValue => ExpectedJsonValue
     UnfinishedJsonTermAtEof(pos) =>
       UnfinishedJsonTermAtEof(position_from_core(pos))

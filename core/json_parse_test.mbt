@@ -160,12 +160,12 @@ test "parse errors" {
     fail("expected ExpectedJsonValue for empty input")
   }
   guard (try parse("]") catch {
-    InvalidChar(_, _) => true
+    InvalidJson({ line: 1, column: 1, }, "Unmatched ']'") => true
     _ => false
   } noraise {
     _ => false
   }) else {
-    fail("expected InvalidChar for unexpected token")
+    fail("expected InvalidJson for unmatched closing bracket")
   }
   guard (try parse("{\"a\":1") catch {
     UnfinishedJsonTermAtEof(_) => true
