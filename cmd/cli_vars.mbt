@@ -25,7 +25,7 @@ fn parse_cli_json_value(
 fn resolve_cli_filter(cfg : CliArgs) -> Result[String, String] {
   match cfg.filter_file {
     Some(path) =>
-      match read_cli_file(path) {
+      match read_cli_load_file(path) {
         Ok(text) => Ok(text)
         Err(message) => Err(message)
       }
@@ -35,7 +35,7 @@ fn resolve_cli_filter(cfg : CliArgs) -> Result[String, String] {
 
 ///|
 fn read_cli_slurpfile(path : String) -> Result[@lib.Value, String] {
-  match read_cli_file(path) {
+  match read_cli_load_file(path) {
     Err(message) => Err(message)
     Ok(text) => {
       let reader = @lib.JsonReader::new(mode=@lib.JsonReadMode::Values)
@@ -80,7 +80,7 @@ fn resolve_cli_named_args(
             )
         }
       NamedRawFile(name, path) =>
-        match read_cli_file(path) {
+        match read_cli_load_file(path) {
           Ok(text) => (name, @lib.Value::string(text))
           Err(message) =>
             return Err(

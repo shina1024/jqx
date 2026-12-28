@@ -78,6 +78,7 @@ struct JsonReader {
   mut token_end : Int32
   mut token_start_line : Int32
   mut start_checked : Bool
+  mut seq_skipping_error : Bool
 }
 
 ///|
@@ -115,6 +116,7 @@ pub fn JsonReader::new(
     token_end: 0,
     token_start_line: 1,
     start_checked: false,
+    seq_skipping_error: false,
   }
 }
 
@@ -224,6 +226,7 @@ fn JsonReader::reset_after_error(self : JsonReader) -> Unit {
   self.clear_state()
   if self.seq {
     self.lex_state = LexSeekRecord
+    self.seq_skipping_error = true
   } else {
     self.lex_state = LexSkipLine
   }
@@ -249,12 +252,16 @@ fn JsonReader::error_at(
   self : JsonReader,
   message : String,
   path : Array[Value],
+  need_rs~ : Bool = true,
 ) -> Unit {
-  let full = message +
+  let mut full = message +
     " at line " +
     self.line.to_string() +
     ", column " +
     self.col.to_string()
+  if self.seq && need_rs {
+    full = full + " (need RS to resync)"
+  }
   match self.mode {
     Errors => {
       self.pending.push(
@@ -516,7 +523,23 @@ fn JsonReader::finish_atom(self : JsonReader, eof : Bool) -> Unit {
   self.token = StringBuilder()
   self.lex_state = LexNormal
   match parse_json_bare_token(raw) {
-    Ok(value) => self.finish_scalar(value)
+    Ok(value) =>
+      if eof &&
+        self.seq &&
+        self.mode is Values &&
+        self.levels.length() == 0 &&
+        (match value {
+          Number(_, _) => true
+          _ => false
+        }) {
+        self.error_at(
+          "Potentially truncated top-level numeric value at EOF",
+          self.current_path(),
+          need_rs=false,
+        )
+      } else {
+        self.finish_scalar(value)
+      }
     Err(err) =>
       if self.strict_parse {
         let pos = { line: self.line, column: self.col, }
@@ -556,7 +579,7 @@ fn JsonReader::finish_atom(self : JsonReader, eof : Bool) -> Unit {
         if eof {
           message = message + " at EOF"
         }
-        self.error_at(message, self.current_path())
+        self.error_at(message, self.current_path(), need_rs=!eof)
       }
   }
 }
@@ -784,7 +807,15 @@ fn JsonReader::process_normal_char(self : JsonReader, ch : Char) -> Unit {
 
 ///|
 fn JsonReader::finish_input(self : JsonReader) -> Unit {
-  if self.lex_state is LexBare {
+  if self.seq && self.lex_state is LexSeekRecord {
+    if !self.seq_skipping_error {
+      self.error_at(
+        "Unfinished abandoned text at EOF",
+        self.current_path(),
+        need_rs=false,
+      )
+    }
+  } else if self.lex_state is LexBare {
     self.finish_atom(true)
     if self.fatal is None && self.levels.length() > 0 {
       if self.strict_parse {
@@ -792,7 +823,11 @@ fn JsonReader::finish_input(self : JsonReader) -> Unit {
           UnfinishedJsonTermAtEof({ line: self.line, column: self.col, }),
         )
       } else {
-        self.error_at("Unfinished JSON term at EOF", self.current_path())
+        self.error_at(
+          "Unfinished JSON term at EOF",
+          self.current_path(),
+          need_rs=false,
+        )
       }
     }
   } else if (match self.lex_state {
@@ -802,7 +837,11 @@ fn JsonReader::finish_input(self : JsonReader) -> Unit {
     if self.strict_parse {
       self.fail_parse(UnfinishedString({ line: self.line, column: self.col, }))
     } else {
-      self.error_at("Unfinished string at EOF", self.current_path())
+      self.error_at(
+        "Unfinished string at EOF",
+        self.current_path(),
+        need_rs=false,
+      )
     }
   } else if self.levels.length() > 0 {
     if self.strict_parse {
@@ -810,7 +849,11 @@ fn JsonReader::finish_input(self : JsonReader) -> Unit {
         UnfinishedJsonTermAtEof({ line: self.line, column: self.col, }),
       )
     } else {
-      self.error_at("Unfinished JSON term at EOF", self.current_path())
+      self.error_at(
+        "Unfinished JSON term at EOF",
+        self.current_path(),
+        need_rs=false,
+      )
     }
   }
   if self.fatal is None {
@@ -907,12 +950,19 @@ pub fn JsonReader::next(self : JsonReader) -> JsonReadItem? {
     if self.seq && ch == '\u{001E}' {
       if self.levels.length() > 0 ||
         (match self.lex_state {
-          LexBare | LexString | LexEscaped => true
+          LexString | LexEscaped => true
           _ => false
         }) {
-        self.error_at("Truncated value", self.current_path())
+        self.error_at("Truncated value", self.current_path(), need_rs=false)
+      } else if self.lex_state is LexBare {
+        let message = match parse_json_bare_token(self.token.to_string()) {
+          Ok(Number(_, _)) => "Potentially truncated top-level numeric value"
+          _ => "Truncated value"
+        }
+        self.error_at(message, self.current_path(), need_rs=false)
       }
       self.reset_record()
+      self.seq_skipping_error = false
       continue
     }
     match self.lex_state {

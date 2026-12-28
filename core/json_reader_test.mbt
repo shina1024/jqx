@@ -82,6 +82,49 @@ test "json reader seq warns and resyncs after parse errors" {
 }
 
 ///|
+test "json reader seq reports abandoned input and truncated numeric EOF" {
+  let (empty_values, empty_warnings) = read_all(
+    JsonReadMode::Values,
+    "",
+    seq=true,
+  )
+  @debug.assert_eq(empty_values, [])
+  @debug.assert_eq(empty_warnings, [
+    "Unfinished abandoned text at EOF at line 1, column 0",
+  ])
+  let (truncated_values, truncated_warnings) = read_all(
+    JsonReadMode::Values,
+    "\u{001E}1",
+    seq=true,
+  )
+  @debug.assert_eq(truncated_values, [])
+  @debug.assert_eq(truncated_warnings, [
+    "Potentially truncated top-level numeric value at EOF at line 1, column 2",
+  ])
+  let (resynced_values, resynced_warnings) = read_all(
+    JsonReadMode::Values,
+    "\u{001E}1\u{001E}2\n",
+    seq=true,
+  )
+  @debug.assert_eq(resynced_values, [Value::number(2.0)])
+  @debug.assert_eq(resynced_warnings, [
+    "Potentially truncated top-level numeric value at line 1, column 3",
+  ])
+  let (error_values, error_warnings) = read_all(
+    JsonReadMode::Errors,
+    "",
+    seq=true,
+  )
+  @debug.assert_eq(error_values, [
+    Value::array([
+      Value::string("Unfinished abandoned text at EOF at line 1, column 0"),
+      Value::array([]),
+    ]),
+  ])
+  @debug.assert_eq(error_warnings, [])
+}
+
+///|
 test "json reader matches jq scalar delimiter and container errors" {
   let (comma, _) = read_all(JsonReadMode::Values, "1,2")
   @debug.assert_eq(comma, [

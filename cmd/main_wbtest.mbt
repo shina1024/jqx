@@ -856,6 +856,30 @@ test "run cli --seq warns and resyncs after parse errors" {
 }
 
 ///|
+test "run cli --seq warns for missing RS and truncated numeric EOF" {
+  let missing = run_cli(["jqx", "-c", "--seq", "."], "1\n")
+  @debug.assert_eq(missing.stdout_lines, [])
+  @debug.assert_eq(missing.stderr_lines, [
+    "jqx: ignoring parse error: Unfinished abandoned text at EOF at line 2, column 0",
+  ])
+  @debug.assert_eq(missing.exit_code, None)
+  let truncated = run_cli(["jqx", "-c", "--seq", "."], "\u{001E}1")
+  @debug.assert_eq(truncated.stdout_lines, [])
+  @debug.assert_eq(truncated.stderr_lines, [
+    "jqx: ignoring parse error: Potentially truncated top-level numeric value at EOF at line 1, column 2",
+  ])
+  @debug.assert_eq(truncated.exit_code, None)
+}
+
+///|
+test "run cli accepts dash-leading non-option filters" {
+  let result = run_cli(["jqx", "-n", "-c", "-1"], "")
+  @debug.assert_eq(result.stdout_lines, ["-1"])
+  @debug.assert_eq(result.stderr_lines, [])
+  @debug.assert_eq(result.exit_code, None)
+}
+
+///|
 test "run cli direct input raw string parity case" {
   @debug.assert_eq(format_output(true, false, @lib.Value::string("bar")), "bar")
   let result = run_cli(["jqx", "-r", ".foo"], "{\"foo\":\"bar\"}")

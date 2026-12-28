@@ -10,7 +10,7 @@ fn apply_builtin_format_name(
     "tsv" => Value::string(format_tsv_row(input))
     "html" =>
       Value::string(format_html_escape(format_filter_input_string(input)))
-    "sh" => Value::string(format_sh_quote(format_filter_input_string(input)))
+    "sh" => Value::string(format_sh(input))
     "uri" => Value::string(format_uri_encode(format_filter_input_string(input)))
     "urid" => {
       let s = format_filter_input_string(input)

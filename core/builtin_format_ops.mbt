@@ -39,6 +39,38 @@ fn format_sh_quote(input : String) -> String {
 }
 
 ///|
+fn format_sh_scalar(value : Value) -> String raise EvalError {
+  match value {
+    JNull | JTrue | JFalse | Number(_, _) => value.to_json_string()
+    String(s) => format_sh_quote(s)
+    _ =>
+      raise TypeError(
+        json_type_name(value) +
+        " (" +
+        json_value_dump_trunc(value) +
+        ") can not be escaped for shell",
+      )
+  }
+}
+
+///|
+fn format_sh(input : Value) -> String raise EvalError {
+  match input {
+    Array(items) => {
+      let buf = StringBuilder()
+      for i in 0..<items.length() {
+        if i > 0 {
+          buf.write_char(' ')
+        }
+        buf.write_string(format_sh_scalar(items[i]))
+      }
+      buf.to_string()
+    }
+    _ => format_sh_scalar(input)
+  }
+}
+
+///|
 fn format_csv_field_string(input : String) -> String {
   let buf = StringBuilder()
   buf.write_char('\"')

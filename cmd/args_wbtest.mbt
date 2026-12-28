@@ -154,6 +154,19 @@ test "parse args unknown option" {
 }
 
 ///|
+test "parse args treats non-optish dash arguments as filters" {
+  guard parse_cli_args(["jqx", "-n", "-1"]) is Ok(cfg) else {
+    fail("expected Ok")
+  }
+  @debug.assert_eq(cfg.no_input, true)
+  @debug.assert_eq(cfg.filter, "-1")
+  guard parse_cli_args(["jqx", "-n", "-."]) is Ok(cfg2) else {
+    fail("expected Ok")
+  }
+  @debug.assert_eq(cfg2.filter, "-.")
+}
+
+///|
 test "parse args -n with input" {
   let args = ["jqx", "-n", ".", "1"]
   let parsed = parse_cli_args(args)

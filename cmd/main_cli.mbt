@@ -311,7 +311,7 @@ fn execute_cli(
     Err(PlainError(message)) =>
       return {
         stdout_text: None,
-        stderr_lines: ["jqx: error: " + message],
+        stderr_lines: ["jqx: " + message],
         halt_message: None,
         exit_code: Some(cli_fault_exit_code(Usage)),
       }
@@ -328,7 +328,7 @@ fn execute_cli(
     Err(PlainError(message)) =>
       return {
         stdout_text: None,
-        stderr_lines: ["jqx: error: " + message],
+        stderr_lines: ["jqx: " + message],
         halt_message: None,
         exit_code: Some(cli_fault_exit_code(Usage)),
       }
@@ -341,10 +341,7 @@ fn execute_cli(
     Err(message) =>
       return {
         stdout_text: None,
-        stderr_lines: with_jq_colors_warning(
-          [format_error_message(message)],
-          jq_colors_ok,
-        ),
+        stderr_lines: with_jq_colors_warning(["jqx: " + message], jq_colors_ok),
         halt_message: None,
         exit_code: Some(cli_fault_exit_code(Io)),
       }
@@ -399,9 +396,7 @@ fn execute_cli(
   let input_origin = fn() { feed.input_origin() }
   fn flush_warnings() {
     for warning in feed.take_warnings() {
-      stderr_lines.push(
-        "jqx: ignoring parse error: " + warning + " (need RS to resync)",
-      )
+      stderr_lines.push("jqx: ignoring parse error: " + warning)
     }
   }
   fn report_open_error(message : String) {

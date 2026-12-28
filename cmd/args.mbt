@@ -102,6 +102,17 @@ fn parse_indent_value(value : String) -> Result[Int32, String] {
 }
 
 ///|
+fn cli_arg_is_optish(arg : String) -> Bool {
+  if arg.length() < 2 || arg.unsafe_get(0) != '-' {
+    return false
+  }
+  let second = arg.unsafe_get(1).to_int().unsafe_to_char()
+  second == '-' ||
+  (second >= 'A' && second <= 'Z') ||
+  (second >= 'a' && second <= 'z')
+}
+
+///|
 fn parse_cli_args(args : Array[String]) -> Result[CliArgs, String] {
   let cfg = CliArgs::default()
   let non_options : Array[(String, Int32)] = []
@@ -111,18 +122,13 @@ fn parse_cli_args(args : Array[String]) -> Result[CliArgs, String] {
   let mut idx = 1
   while idx < args.length() {
     let a = args[idx]
-    if stop_options {
+    if stop_options || !cli_arg_is_optish(a) {
       non_options.push((a, positional_mode))
       idx += 1
       continue
     }
     if a == "--" {
       stop_options = true
-      idx += 1
-      continue
-    }
-    if a == "-" || !a.has_prefix("-") {
-      non_options.push((a, positional_mode))
       idx += 1
       continue
     }

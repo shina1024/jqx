@@ -1060,6 +1060,51 @@ test "execute format filter compatibility" {
 }
 
 ///|
+test "execute @sh matches jq scalar array and error behavior" {
+  @debug.assert_eq(must_execute(compile("@sh"), must_parse("1")), [
+    Value::string("1"),
+  ])
+  @debug.assert_eq(must_execute(compile("@sh"), must_parse("[\"a\",\"b\"]")), [
+    Value::string("'a' 'b'"),
+  ])
+  @debug.assert_eq(
+    must_execute(compile("@sh"), must_parse("[1,true,null,\"a\",2.5]")),
+    [Value::string("1 true null 'a' 2.5")],
+  )
+  @debug.assert_eq(must_execute(compile("@sh"), must_parse("[]")), [
+    Value::string(""),
+  ])
+  @debug.assert_eq(must_execute(compile("@sh"), must_parse("nan")), [
+    Value::string("null"),
+  ])
+  @debug.assert_eq(
+    must_execute(compile("@sh \"echo \\(.)\""), must_parse("[\"a\",\"b\"]")),
+    [Value::string("echo 'a' 'b'")],
+  )
+  guard (try execute(compile("@sh"), must_parse("{\"a\":1}")) catch {
+    err => err.to_string() == "object ({\"a\":1}) can not be escaped for shell"
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected @sh object error")
+  }
+  guard (try execute(compile("@sh"), must_parse("[[1]]")) catch {
+    err => err.to_string() == "array ([1]) can not be escaped for shell"
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected @sh nested array error")
+  }
+  guard (try execute(compile("@sh"), must_parse("[1,{\"a\":2}]")) catch {
+    err => err.to_string() == "object ({\"a\":2}) can not be escaped for shell"
+  } noraise {
+    _ => false
+  }) else {
+    fail("expected @sh array element error")
+  }
+}
+
+///|
 test "execute io-control minimal compatibility" {
   let stderr_chunks = []
   let host = RuntimeHost::default().with_stderr(fn(chunk) {

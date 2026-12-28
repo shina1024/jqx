@@ -3109,4 +3109,104 @@
     "expect_status": 3,
     "source_kind": "compile_fail",
     "compat_status": "pass"
+  },
+  {
+    "name": "sh-array-strings",
+    "filter": "[\"a\",\"b\"] | @sh",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "sh-scalar-number",
+    "filter": "1 | @sh",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "sh-mixed-array",
+    "filter": "[1,true,null,\"a\",2.5] | @sh",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "sh-object-error",
+    "filter": "{\"a\":1} | @sh",
+    "input": "null",
+    "expect_error": true,
+    "expect_status": 5,
+    "compat_status": "pass"
+  },
+  {
+    "name": "sh-nested-array-error",
+    "filter": "[[1]] | @sh",
+    "input": "null",
+    "expect_error": true,
+    "expect_status": 5,
+    "compat_status": "pass"
+  },
+  {
+    "name": "cli-dash-leading-numeric-filter",
+    "filter": "-1",
+    "input": "",
+    "jq_args": [
+      "-n",
+      "-c"
+    ],
+    "jqx_args": [
+      "-n",
+      "-c"
+    ],
+    "jqx_use_stdin": true,
+    "compat_status": "pass"
+  },
+  {
+    "name": "seq-try-input-missing-rs",
+    "filter": "try input catch .",
+    "input": "1\n",
+    "jq_args": [
+      "-c",
+      "--seq",
+      "-n"
+    ],
+    "jqx_args": [
+      "-c",
+      "--seq",
+      "-n"
+    ],
+    "jqx_use_stdin": true,
+    "compat_status": "pass"
+  },
+  {
+    "name": "seq-try-input-truncated-number-eof",
+    "filter": "try input catch .",
+    "input": "\u001e1",
+    "jq_args": [
+      "-c",
+      "--seq",
+      "-n"
+    ],
+    "jqx_args": [
+      "-c",
+      "--seq",
+      "-n"
+    ],
+    "jqx_use_stdin": true,
+    "compat_status": "pass"
+  },
+  {
+    "name": "seq-try-input-truncated-number-rs",
+    "filter": "try input catch .",
+    "input": "\u001e1\u001e2\n",
+    "jq_args": [
+      "-c",
+      "--seq",
+      "-n"
+    ],
+    "jqx_args": [
+      "-c",
+      "--seq",
+      "-n"
+    ],
+    "jqx_use_stdin": true,
+    "compat_status": "pass"
   }]
