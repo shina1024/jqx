@@ -25,7 +25,7 @@ fn read_all(
 
 ///|
 test "json reader reads multiple values" {
-  let (values, warnings) = read_all(JsonReadMode::Values, "1\n2\n{\"a\":3}\n")
+  let (values, warnings) = read_all(Values, "1\n2\n{\"a\":3}\n")
   @debug.assert_eq(values, [
     Value::number(1.0),
     Value::number(2.0),
@@ -36,10 +36,7 @@ test "json reader reads multiple values" {
 
 ///|
 test "json reader emits jq stream events and preserves duplicate keys" {
-  let (values, warnings) = read_all(
-    JsonReadMode::Events,
-    "{\"a\":1,\"a\":2,\"b\":[]}",
-  )
+  let (values, warnings) = read_all(Events, "{\"a\":1,\"a\":2,\"b\":[]}")
   @debug.assert_eq(values, [
     Value::array([Value::array([Value::string("a")]), Value::number(1.0)]),
     Value::array([Value::array([Value::string("a")]), Value::number(2.0)]),
@@ -51,10 +48,7 @@ test "json reader emits jq stream events and preserves duplicate keys" {
 
 ///|
 test "json reader reports stream errors and resyncs on the next line" {
-  let (values, warnings) = read_all(
-    JsonReadMode::Errors,
-    "{\"a\":1, bad}\n{\"b\":2}\n",
-  )
+  let (values, warnings) = read_all(Errors, "{\"a\":1, bad}\n{\"b\":2}\n")
   @debug.assert_eq(values, [
     Value::array([Value::array([Value::string("a")]), Value::number(1.0)]),
     Value::array([
@@ -70,7 +64,7 @@ test "json reader reports stream errors and resyncs on the next line" {
 ///|
 test "json reader seq warns and resyncs after parse errors" {
   let (values, warnings) = read_all(
-    JsonReadMode::Values,
+    Values,
     "\u{001E}{\"a\":1}\n\u{001E}[1,2\n\u{001E}{\"b\":2}\n",
     seq=true,
   )
@@ -83,17 +77,13 @@ test "json reader seq warns and resyncs after parse errors" {
 
 ///|
 test "json reader seq reports abandoned input and truncated numeric EOF" {
-  let (empty_values, empty_warnings) = read_all(
-    JsonReadMode::Values,
-    "",
-    seq=true,
-  )
+  let (empty_values, empty_warnings) = read_all(Values, "", seq=true)
   @debug.assert_eq(empty_values, [])
   @debug.assert_eq(empty_warnings, [
     "Unfinished abandoned text at EOF at line 1, column 0",
   ])
   let (truncated_values, truncated_warnings) = read_all(
-    JsonReadMode::Values,
+    Values,
     "\u{001E}1",
     seq=true,
   )
@@ -102,7 +92,7 @@ test "json reader seq reports abandoned input and truncated numeric EOF" {
     "Potentially truncated top-level numeric value at EOF at line 1, column 2",
   ])
   let (resynced_values, resynced_warnings) = read_all(
-    JsonReadMode::Values,
+    Values,
     "\u{001E}1\u{001E}2\n",
     seq=true,
   )
@@ -110,11 +100,7 @@ test "json reader seq reports abandoned input and truncated numeric EOF" {
   @debug.assert_eq(resynced_warnings, [
     "Potentially truncated top-level numeric value at line 1, column 3",
   ])
-  let (error_values, error_warnings) = read_all(
-    JsonReadMode::Errors,
-    "",
-    seq=true,
-  )
+  let (error_values, error_warnings) = read_all(Errors, "", seq=true)
   @debug.assert_eq(error_values, [
     Value::array([
       Value::string("Unfinished abandoned text at EOF at line 1, column 0"),
@@ -126,23 +112,23 @@ test "json reader seq reports abandoned input and truncated numeric EOF" {
 
 ///|
 test "json reader matches jq scalar delimiter and container errors" {
-  let (comma, _) = read_all(JsonReadMode::Values, "1,2")
+  let (comma, _) = read_all(Values, "1,2")
   @debug.assert_eq(comma, [
     Value::string("FATAL:Expected value before ',' at line 1, column 2"),
   ])
-  let (close_array, _) = read_all(JsonReadMode::Values, "1]")
+  let (close_array, _) = read_all(Values, "1]")
   @debug.assert_eq(close_array, [
     Value::string("FATAL:Unmatched ']' at line 1, column 2"),
   ])
-  let (object_value, _) = read_all(JsonReadMode::Values, "{\"a\":}")
+  let (object_value, _) = read_all(Values, "{\"a\":}")
   @debug.assert_eq(object_value, [
     Value::string("FATAL:Unmatched '}' at line 1, column 6"),
   ])
-  let (missing_colon, _) = read_all(JsonReadMode::Values, "{\"a\" 1}")
+  let (missing_colon, _) = read_all(Values, "{\"a\" 1}")
   @debug.assert_eq(missing_colon, [
     Value::string("FATAL:Expected separator between values at line 1, column 7"),
   ])
-  let (array_comma, _) = read_all(JsonReadMode::Values, "[,1]")
+  let (array_comma, _) = read_all(Values, "[,1]")
   @debug.assert_eq(array_comma, [
     Value::string("FATAL:Expected value before ',' at line 1, column 2"),
   ])
@@ -150,11 +136,11 @@ test "json reader matches jq scalar delimiter and container errors" {
 
 ///|
 test "json reader reports unterminated containers ending in a scalar" {
-  let (object, _) = read_all(JsonReadMode::Values, "{\"a\":1")
+  let (object, _) = read_all(Values, "{\"a\":1")
   @debug.assert_eq(object, [
     Value::string("FATAL:Unfinished JSON term at EOF at line 1, column 6"),
   ])
-  let (array, _) = read_all(JsonReadMode::Values, "[1")
+  let (array, _) = read_all(Values, "[1")
   @debug.assert_eq(array, [
     Value::string("FATAL:Unfinished JSON term at EOF at line 1, column 2"),
   ])

@@ -700,7 +700,7 @@ test "cli input feed compacts large consumed raw prefixes" {
     CliStdinSource::from_chunks([input]),
   )
   match feed.next_value() {
-    Some(@lib.Value::String(line)) => @debug.assert_eq(line.length(), 40000)
+    Some(String(line)) => @debug.assert_eq(line.length(), 40000)
     _ => fail("expected long raw line")
   }
   @debug.assert_eq(feed.input_origin(), (@lib.Value::string("<stdin>"), 1))

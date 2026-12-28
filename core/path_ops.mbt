@@ -371,6 +371,8 @@ fn delpaths_on_input_at(
               add_array_path_group(groups, base + idx, path, offset + 1)
             }
           }
+          Array(_) if offset + 1 < path.length() =>
+            raise TypeError("Cannot update field at array index of array")
           _ =>
             raise TypeError(
               "Cannot delete " + json_type_name(key) + " element of array",

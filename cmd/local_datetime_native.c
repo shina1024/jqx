@@ -45,7 +45,10 @@ MOONBIT_FFI_EXPORT int32_t jqx_cli_local_datetime_ffi(
   }
 #endif
   double fields[8];
-  fields[0] = (double)(tmv.tm_year + 1900);
+  if (tmv.tm_year > INT32_MAX - 1900) {
+    return -1;
+  }
+  fields[0] = (double)tmv.tm_year + 1900;
   fields[1] = (double)(tmv.tm_mon + 1);
   fields[2] = (double)tmv.tm_mday;
   fields[3] = (double)tmv.tm_hour;

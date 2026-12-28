@@ -112,9 +112,9 @@ fn CliInputFeed::make_with_source(
     let mode = if cfg.stream_errors {
       @lib.JsonReadMode::Errors
     } else if cfg.stream {
-      @lib.JsonReadMode::Events
+      Events
     } else {
-      @lib.JsonReadMode::Values
+      Values
     }
     Some(
       @lib.JsonReader::new(mode~, seq=cfg.seq, max_depth=@lib.MAX_PARSE_DEPTH),
@@ -368,11 +368,11 @@ fn CliInputFeed::next_current_value(
       }
     }
     match reader.next() {
-      Some(@lib.JsonReadItem::Value(value)) =>
+      Some(Value(value)) =>
         return Some(
           (value, (reader.last_line() - self.source_line_base).max(0)),
         )
-      Some(@lib.JsonReadItem::Warning(message)) =>
+      Some(Warning(message)) =>
         if explicit {
           self.last_error_origin_line = (reader.token_start_line() -
           self.source_line_base).max(0)
@@ -381,7 +381,7 @@ fn CliInputFeed::next_current_value(
           self.warnings.push(message)
           continue
         }
-      Some(@lib.JsonReadItem::Fatal(message)) => {
+      Some(Fatal(message)) => {
         self.last_error_origin_line = (reader.token_start_line() -
         self.source_line_base).max(0)
         raise ParseMessage(message)

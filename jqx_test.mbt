@@ -128,8 +128,7 @@ test "json reader surfaces jq-compatible parse messages" {
   reader.feed("{bad}")
   reader.finish()
   guard (try reader.next() catch {
-    @jqx.JsonReadError::JsonReadMessage(message) =>
-      message.contains("Invalid numeric literal")
+    JsonReadMessage(message) => message.contains("Invalid numeric literal")
   } noraise {
     _ => false
   }) else {

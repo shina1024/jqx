@@ -868,34 +868,30 @@ fn JsonReader::finish_atom(self : JsonReader, eof : Bool) -> Unit {
       if self.strict_parse {
         let pos = { line: self.line, column: self.col, }
         let parse_err = match err {
-          JsonScalarError::InvalidNumericLiteral =>
+          InvalidNumericLiteral =>
             if eof {
               InvalidNumericLiteralAtEof(pos)
             } else {
               InvalidNumericLiteral(pos)
             }
-          JsonScalarError::InvalidLiteral =>
+          InvalidLiteral =>
             if eof {
               InvalidLiteralAtEof(pos)
             } else {
               InvalidLiteral(pos)
             }
-          JsonScalarError::InvalidStringLiteral(_) =>
+          InvalidStringLiteral(_) =>
             if eof {
               InvalidStringLiteralAtEof(pos)
             } else {
               InvalidStringLiteral(pos)
             }
-          JsonScalarError::InvalidEscape => ParseError::InvalidEscape(pos)
-          JsonScalarError::InvalidUnicodeEscape =>
-            ParseError::InvalidUnicodeEscape(pos)
-          JsonScalarError::InvalidUnicodeEscapeCharacters =>
-            ParseError::InvalidUnicodeEscapeCharacters(pos)
-          JsonScalarError::InvalidSurrogateEscape =>
-            ParseError::InvalidSurrogateEscape(pos)
-          JsonScalarError::InvalidStringControl =>
-            ParseError::InvalidStringControl(pos)
-          JsonScalarError::UnfinishedString => ParseError::UnfinishedString(pos)
+          InvalidEscape => InvalidEscape(pos)
+          InvalidUnicodeEscape => InvalidUnicodeEscape(pos)
+          InvalidUnicodeEscapeCharacters => InvalidUnicodeEscapeCharacters(pos)
+          InvalidSurrogateEscape => InvalidSurrogateEscape(pos)
+          InvalidStringControl => InvalidStringControl(pos)
+          UnfinishedString => UnfinishedString(pos)
         }
         self.fail_parse(parse_err)
       } else {
@@ -1378,26 +1374,21 @@ pub fn JsonReader::next(self : JsonReader) -> JsonReadItem? {
               if self.strict_parse {
                 let pos = { line: self.line, column: self.col, }
                 let parse_err = match err {
-                  JsonScalarError::InvalidEscape =>
-                    ParseError::InvalidEscape(pos)
-                  JsonScalarError::InvalidUnicodeEscape =>
-                    ParseError::InvalidUnicodeEscape(pos)
-                  JsonScalarError::InvalidUnicodeEscapeCharacters =>
-                    ParseError::InvalidUnicodeEscapeCharacters(pos)
-                  JsonScalarError::InvalidSurrogateEscape =>
-                    ParseError::InvalidSurrogateEscape(pos)
-                  JsonScalarError::InvalidStringControl =>
-                    ParseError::InvalidStringControl(pos)
-                  JsonScalarError::InvalidStringLiteral(at_eof) =>
+                  InvalidEscape => ParseError::InvalidEscape(pos)
+                  InvalidUnicodeEscape => InvalidUnicodeEscape(pos)
+                  InvalidUnicodeEscapeCharacters =>
+                    InvalidUnicodeEscapeCharacters(pos)
+                  InvalidSurrogateEscape => InvalidSurrogateEscape(pos)
+                  InvalidStringControl => InvalidStringControl(pos)
+                  InvalidStringLiteral(at_eof) =>
                     if at_eof {
                       InvalidStringLiteralAtEof(pos)
                     } else {
                       InvalidStringLiteral(pos)
                     }
-                  JsonScalarError::InvalidNumericLiteral
-                  | JsonScalarError::InvalidLiteral => InvalidStringLiteral(pos)
-                  JsonScalarError::UnfinishedString =>
-                    ParseError::UnfinishedString(pos)
+                  InvalidNumericLiteral | InvalidLiteral =>
+                    InvalidStringLiteral(pos)
+                  UnfinishedString => UnfinishedString(pos)
                 }
                 self.fail_parse(parse_err)
               } else {

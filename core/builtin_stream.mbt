@@ -203,11 +203,11 @@ priv enum ToStreamWork {
 ///|
 pub fn tostream(input : Value) -> Array[Value] {
   let out = []
-  let stack : Array[ToStreamWork] = [ToStreamWork::Visit(input, [])]
+  let stack : Array[ToStreamWork] = [Visit(input, [])]
   while stack.length() > 0 {
     match stack.pop().unwrap() {
-      ToStreamWork::Close(path) => out.push(Value::array([Value::array(path)]))
-      ToStreamWork::Visit(value, path) =>
+      Close(path) => out.push(Value::array([Value::array(path)]))
+      Visit(value, path) =>
         match value {
           Array(items) =>
             if items.length() == 0 {
@@ -215,11 +215,11 @@ pub fn tostream(input : Value) -> Array[Value] {
             } else {
               let close_path = path.copy()
               close_path.push(Value::number((items.length() - 1).to_double()))
-              stack.push(ToStreamWork::Close(close_path))
+              stack.push(Close(close_path))
               for i = items.length() - 1; i >= 0; i = i - 1 {
                 let child_path = path.copy()
                 child_path.push(Value::number(i.to_double()))
-                stack.push(ToStreamWork::Visit(items[i], child_path))
+                stack.push(Visit(items[i], child_path))
               }
             }
           Object(obj) => {
@@ -231,13 +231,12 @@ pub fn tostream(input : Value) -> Array[Value] {
             } else {
               let close_path = path.copy()
               close_path.push(Value::string(keys[keys.length() - 1]))
-              stack.push(ToStreamWork::Close(close_path))
+              stack.push(Close(close_path))
               for i = keys.length() - 1; i >= 0; i = i - 1 {
                 let child_path = path.copy()
                 child_path.push(Value::string(keys[i]))
                 match obj.get(keys[i]) {
-                  Some(child) =>
-                    stack.push(ToStreamWork::Visit(child, child_path))
+                  Some(child) => stack.push(Visit(child, child_path))
                   None => ()
                 }
               }
