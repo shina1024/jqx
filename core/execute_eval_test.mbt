@@ -73,6 +73,38 @@ test "prefix consumers stop through user definitions and parameters" {
 }
 
 ///|
+test "try catch receives label ids and break propagates through try" {
+  @debug.assert_eq(
+    must_run_json_text("label $a | label $b | try (break $a) catch .", "null"),
+    ["{\"__jq\":0}"],
+  )
+  @debug.assert_eq(
+    must_run_json_text("label $a | label $b | try (break $b) catch .", "null"),
+    ["{\"__jq\":1}"],
+  )
+  @debug.assert_eq(
+    must_run_json_text(
+      "label $a | [try (1, break $a) catch \"caught\"]", "null",
+    ),
+    ["[1,\"caught\"]"],
+  )
+  @debug.assert_eq(must_run_json_text("label $a | [try (break $a)]", "null"), [
+    "[]",
+  ])
+  @debug.assert_eq(
+    must_run_json_text("[range(3) | label $a | try (break $a) catch .]", "null"),
+    ["[{\"__jq\":0},{\"__jq\":1},{\"__jq\":2}]"],
+  )
+  @debug.assert_eq(
+    must_run_json_text(
+      "label $a | (label $b | (try (break $a) catch .)), (label $c | try (break $c) catch .)",
+      "null",
+    ),
+    ["{\"__jq\":0}", "{\"__jq\":2}"],
+  )
+}
+
+///|
 test "push-sink evaluation restores lexical state before downstream" {
   let null_json = Value::null()
   @debug.assert_eq(

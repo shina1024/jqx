@@ -29,6 +29,56 @@ test "tostream roundtrips through fromstream" {
 }
 
 ///|
+test "limit skip and nth round fractional counts like jq" {
+  @debug.assert_eq(must_run_json_text("[limit(1.5; 1,2,3)]", "null"), ["[1,2]"])
+  @debug.assert_eq(must_run_json_text("[limit(0.5; 1,2,3)]", "null"), ["[1]"])
+  @debug.assert_eq(must_run_json_text("[skip(1.5; 1,2,3)]", "null"), ["[2,3]"])
+  @debug.assert_eq(must_run_json_text("[skip(0.5; 1,2,3)]", "null"), ["[1,2,3]"])
+  @debug.assert_eq(must_run_json_text("[nth(1.5; 1,2,3)]", "null"), ["[2]"])
+  @debug.assert_eq(must_run_json_text("[nth(0.5; 1,2,3)]", "null"), ["[1]"])
+}
+
+///|
+test "fromstream emits each completed top-level stream value" {
+  @debug.assert_eq(must_run_json_text("fromstream(empty)", "null"), [])
+  @debug.assert_eq(
+    must_run_json_text("[fromstream((1,2) | tostream)]", "null"),
+    ["[1,2]"],
+  )
+  @debug.assert_eq(must_run_json_text("fromstream([[]])", "null"), [])
+  @debug.assert_eq(must_run_json_text("fromstream([[0]])", "null"), ["null"])
+  @debug.assert_eq(must_run_json_text("fromstream([[0],1],[[0]])", "null"), [
+    "[1]",
+  ])
+  @debug.assert_eq(
+    must_run_json_text("fromstream([[0],1],[[1],2],[[1]])", "null"),
+    ["[1,2]"],
+  )
+}
+
+///|
+test "walk flattens array child outputs and keeps first object child output" {
+  @debug.assert_eq(
+    must_run_json_text(
+      "walk(if type == \"number\" then ., .+1 else . end)", "[1,2]",
+    ),
+    ["[1,2,2,3]"],
+  )
+  @debug.assert_eq(
+    must_run_json_text(
+      "walk(if type == \"number\" then ., .+1 else . end)", "{\"a\":1,\"b\":2}",
+    ),
+    ["{\"a\":1,\"b\":2}"],
+  )
+  @debug.assert_eq(
+    must_run_json_text(
+      "[walk(if type == \"number\" then ., .+1 else . end)]", "[1,2]",
+    ),
+    ["[[1,2,2,3]]"],
+  )
+}
+
+///|
 test "repeat stops when its expression is empty" {
   // jq's repeat(empty) never terminates; jqx stops to avoid hanging.
   @debug.assert_eq(must_execute(compile("repeat(empty)"), Value::null()), [])

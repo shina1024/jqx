@@ -711,6 +711,11 @@ fn eval_stages(
         )
       })
     Label(name, body) => {
+      let label_id = runtime_alloc_label_id(runtime)
+      runtime.label_stack.push((name, label_id))
+      defer {
+        let _ = runtime.label_stack.pop()
+      }
       let downstream_error : Array[EvalError?] = [None]
       let emit_guarded : (Value) -> Bool raise EvalError = fn(value) {
         emit_downstream_guarded(next, downstream_error, value)
@@ -810,10 +815,13 @@ fn eval_stages(
       catch {
         err =>
           match err {
-            BreakSignal(name, values) => raise BreakSignal(name, values)
             HaltSignal(code, message, values) =>
               raise HaltSignal(code, message, values)
             _ => {
+              let catch_input = match err {
+                BreakSignal(name, _) => runtime_break_catch_input(runtime, name)
+                _ => eval_error_to_catch_input(err)
+              }
               let mut stop = false
               for value in eval_error_prefix(err) {
                 if emit_guarded(value) {
@@ -827,7 +835,7 @@ fn eval_stages(
                 eval_filter(
                   runtime,
                   handler,
-                  eval_error_to_catch_input(err),
+                  catch_input,
                   env,
                   emit_guarded,
                   tail=stage_tail,
@@ -845,15 +853,19 @@ fn eval_stages(
       }
     }
     Reduce(source, name, init, update) => {
-      let accs = [execute_with_runtime(runtime, init, input, env)]
-      ignore(
-        eval_filter(runtime, source, input, env, fn(item) raise EvalError {
-          accs[0] = eval_reduce_step(runtime, update, accs[0], env, name, item)
+      let seeds = execute_with_runtime(runtime, init, input, env)
+      for seed in seeds {
+        let acc = [seed]
+        let stopped = eval_filter(runtime, source, input, env, fn(
+          item,
+        ) raise EvalError {
+          acc[0] = eval_reduce_step(runtime, update, acc[0], env, name, item)
           false
-        }),
-      )
-      for acc in accs[0] {
-        if next(acc) {
+        })
+        if stopped {
+          return true
+        }
+        if next(acc[0]) {
           return true
         }
       }
@@ -862,22 +874,12 @@ fn eval_stages(
     Foreach(source, name, init, update, extract) => {
       let seeds = execute_with_runtime(runtime, init, input, env)
       for seed in seeds {
-        let states = [[seed]]
+        let current = [seed]
         let stopped = eval_filter(runtime, source, input, env, fn(
           item,
         ) raise EvalError {
           let previous = env_bind_temp(env, name, item)
           defer env_restore_temp(env, name, previous)
-          let next_states = []
-          for state in states[0] {
-            ignore(
-              eval_filter(runtime, update, state, env, fn(value) {
-                next_states.push(value)
-                false
-              }),
-            )
-          }
-          states[0] = next_states
           let next_outer : (Value) -> Bool raise EvalError = fn(
             value,
           ) raise EvalError {
@@ -886,12 +888,23 @@ fn eval_stages(
             env[name] = item
             stopped
           }
-          for state in next_states {
-            if eval_filter(runtime, extract, state, env, next_outer) {
-              return true
-            }
-          }
-          false
+          let last = [Value::null()]
+          let extract_stopped = [false]
+          ignore(
+            eval_filter(runtime, update, current[0], env, fn(
+              value,
+            ) raise EvalError {
+              last[0] = value
+              if eval_filter(runtime, extract, value, env, next_outer) {
+                extract_stopped[0] = true
+                true
+              } else {
+                false
+              }
+            }),
+          )
+          current[0] = last[0]
+          extract_stopped[0]
         })
         if stopped {
           return true
@@ -1323,7 +1336,7 @@ fn eval_limit(
   let counts = execute_with_runtime(runtime, args[0], input, env)
   for count_value in counts {
     match
-      call_parse_non_negative_count(
+      call_parse_limit_count(
         count_value, "limit doesn't support negative count",
       ) {
       Some(0) => ()
@@ -1728,23 +1741,21 @@ fn eval_recurse_visit_recursive(
 fn eval_reduce_step(
   runtime : RuntimeContext,
   update : Filter,
-  accs : Array[Value],
+  acc : Value,
   env : Map[String, Value],
   name : String,
   item : Value,
-) -> Array[Value] raise EvalError {
+) -> Value raise EvalError {
   let previous = env_bind_temp(env, name, item)
   defer env_restore_temp(env, name, previous)
-  let next_accs = []
-  for acc in accs {
-    ignore(
-      eval_filter(runtime, update, acc, env, fn(value) {
-        next_accs.push(value)
-        false
-      }),
-    )
-  }
-  next_accs
+  let last = [Value::null()]
+  ignore(
+    eval_filter(runtime, update, acc, env, fn(value) {
+      last[0] = value
+      false
+    }),
+  )
+  last[0]
 }
 
 ///|

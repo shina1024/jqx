@@ -2808,4 +2808,94 @@
     "filter": "\"2015-03-05x\" | try strptime(\"%Y-%m-%d\") catch .",
     "input": "null",
     "compat_status": "pass"
+  },
+  {
+    "name": "limit-fractional-count",
+    "filter": "[limit(1.5; 1,2,3)]",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "skip-fractional-count",
+    "filter": "[skip(1.5; 1,2,3)]",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "nth-fractional-index",
+    "filter": "[nth(1.5; 1,2,3)]",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "fromstream-empty",
+    "filter": "fromstream(empty)",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "fromstream-multiple-top-level",
+    "filter": "[fromstream((1,2) | tostream)]",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "fromstream-empty-path-close",
+    "filter": "fromstream([[]])",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "reduce-last-update-output",
+    "filter": "[reduce (1) as $x (0; ., .+1)]",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "reduce-empty-update-null",
+    "filter": "[reduce (1) as $x (0; empty)]",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "foreach-multiple-update-outputs",
+    "filter": "[foreach (1,2) as $x (0; ., .+1; .)]",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "foreach-empty-update-null",
+    "filter": "[foreach (1,2) as $x (0; if $x == 1 then empty else . end; .)]",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "label-break-caught-by-try-catch",
+    "filter": "label $a | label $b | try (break $a) catch .",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "label-break-nested-catch-id",
+    "filter": "label $a | label $b | try (break $b) catch .",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "label-break-prefix-before-catch",
+    "filter": "label $a | [try (1, break $a) catch \"caught\"]",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "walk-array-multiple-outputs",
+    "filter": "walk(if type == \"number\" then ., .+1 else . end)",
+    "input": "[1,2]",
+    "compat_status": "pass"
+  },
+  {
+    "name": "walk-object-first-output",
+    "filter": "walk(if type == \"number\" then ., .+1 else . end)",
+    "input": "{\"a\":1,\"b\":2}",
+    "compat_status": "pass"
   }]

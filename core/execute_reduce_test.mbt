@@ -18,3 +18,43 @@ test "reduce preserves nonempty input across multiple initializer outputs" {
     ["3", "4"],
   )
 }
+
+///|
+test "reduce keeps only the last update output and resets empty updates to null" {
+  @debug.assert_eq(
+    must_run_json_text("[reduce (1) as $x (0; ., .+1)]", "null"),
+    ["[1]"],
+  )
+  @debug.assert_eq(
+    must_run_json_text("[reduce (1) as $x (0; empty)]", "null"),
+    ["[null]"],
+  )
+  @debug.assert_eq(
+    must_run_json_text(
+      "[reduce (1,2) as $x (0; if $x == 1 then empty else .+1 end)]", "null",
+    ),
+    ["[1]"],
+  )
+}
+
+///|
+test "foreach extracts every update output and resets empty updates to null" {
+  @debug.assert_eq(
+    must_run_json_text("[foreach (1,2) as $x (0; ., .+1; .)]", "null"),
+    ["[0,1,1,2]"],
+  )
+  @debug.assert_eq(
+    must_run_json_text("[foreach (1,2) as $x (0; empty; .)]", "null"),
+    ["[]"],
+  )
+  @debug.assert_eq(
+    must_run_json_text(
+      "[foreach (1,2) as $x (0; if $x == 1 then empty else . end; .)]", "null",
+    ),
+    ["[null]"],
+  )
+  @debug.assert_eq(
+    must_run_json_text("[foreach (1,2) as $x (0,10; .+$x; .)]", "null"),
+    ["[1,3,11,13]"],
+  )
+}

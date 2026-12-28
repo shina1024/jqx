@@ -1381,6 +1381,11 @@ fn path_eval_states(
         stopped
       }
     Label(name, body) => {
+      let label_id = runtime_alloc_label_id(runtime)
+      runtime.label_stack.push((name, label_id))
+      defer {
+        let _ = runtime.label_stack.pop()
+      }
       let downstream_error : Array[EvalError?] = [None]
       let emit_guarded : (PathEvalState) -> Bool raise EvalError = fn(value) {
         path_emit_downstream_guarded(emit, downstream_error, value)
@@ -1468,10 +1473,13 @@ fn path_eval_states(
       catch {
         err =>
           match err {
-            BreakSignal(name, values) => raise BreakSignal(name, values)
             HaltSignal(code, message, values) =>
               raise HaltSignal(code, message, values)
             _ => {
+              let catch_input = match err {
+                BreakSignal(name, _) => runtime_break_catch_input(runtime, name)
+                _ => eval_error_to_catch_input(err)
+              }
               let mut stop = false
               for value in eval_error_prefix(err) {
                 if emit_guarded(
@@ -1489,7 +1497,7 @@ fn path_eval_states(
                 true
               } else {
                 let catch_state = path_eval_state(
-                  eval_error_to_catch_input(err),
+                  catch_input,
                   state.path.copy(),
                   state.value_at_path,
                 )
@@ -1604,6 +1612,12 @@ fn path_eval_states(
             )
             if updated_states.length() > 0 {
               current[0] = updated_states[updated_states.length() - 1]
+            } else {
+              current[0] = path_eval_state(
+                Value::null(),
+                init_state.path.copy(),
+                init_state.value_at_path,
+              )
             }
             for updated_state in updated_states {
               if path_eval_states(

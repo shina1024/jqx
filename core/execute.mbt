@@ -256,6 +256,8 @@ priv struct RuntimeContext {
   mut current_definitions : RuntimeDefinition?
   mut current_filter_closures : RuntimeFilterClosure?
   mut next_filter_closure_id : Int32
+  mut next_label : Int32
+  label_stack : Array[(String, Int32)]
   mut call_depth : Int32
   mut filter_closure_depth : Int32
   mut pending_tail_call : PendingTailCall?
@@ -270,12 +272,41 @@ fn RuntimeContext::with_host(host : RuntimeHost) -> RuntimeContext {
     current_definitions: None,
     current_filter_closures: None,
     next_filter_closure_id: 0,
+    next_label: 0,
+    label_stack: [],
     call_depth: 0,
     filter_closure_depth: 0,
     pending_tail_call: None,
     host,
     input_next: None,
     input_origin: None,
+  }
+}
+
+///|
+fn runtime_alloc_label_id(runtime : RuntimeContext) -> Int32 {
+  let id = runtime.next_label
+  runtime.next_label += 1
+  id
+}
+
+///|
+fn runtime_label_id(runtime : RuntimeContext, name : String) -> Int32? {
+  for i = runtime.label_stack.length() - 1; i >= 0; i = i - 1 {
+    let entry = runtime.label_stack[i]
+    if entry.0 == name {
+      return Some(entry.1)
+    }
+  }
+  None
+}
+
+///|
+fn runtime_break_catch_input(runtime : RuntimeContext, name : String) -> Value {
+  match runtime_label_id(runtime, name) {
+    Some(id) =>
+      Value::object_from_entries([("__jq", Value::number(id.to_double()))])
+    None => Value::string("break $" + name)
   }
 }
 

@@ -22,6 +22,44 @@ fn call_parse_non_negative_count(
 }
 
 ///|
+fn call_parse_limit_count(
+  value : Value,
+  negative_msg : String,
+) -> Int32? raise EvalError {
+  match value {
+    Number(n, _) =>
+      if n != n || n < 0.0 {
+        raise TypeError(negative_msg)
+      } else if n == 0.0 {
+        Some(0)
+      } else if n == @double.infinity || n > int32_max_double {
+        None
+      } else {
+        Some(n.ceil().to_int())
+      }
+    _ => raise TypeError("count must be a number")
+  }
+}
+
+///|
+fn call_parse_skip_count(
+  value : Value,
+  negative_msg : String,
+) -> Int32? raise EvalError {
+  match value {
+    Number(n, _) =>
+      if n != n || n < 0.0 {
+        raise TypeError(negative_msg)
+      } else if n == @double.infinity || n > int32_max_double {
+        None
+      } else {
+        Some(n.floor().to_int())
+      }
+    _ => raise TypeError("count must be a number")
+  }
+}
+
+///|
 fn call_parse_nth_index(value : Value) -> Int32? raise EvalError {
   match value {
     Number(n, _) =>
@@ -30,7 +68,7 @@ fn call_parse_nth_index(value : Value) -> Int32? raise EvalError {
       } else if n == @double.infinity || n > int32_max_double {
         None
       } else {
-        Some(n.to_int())
+        Some(n.floor().to_int())
       }
     _ => raise TypeError("nth index must be a number")
   }
@@ -120,24 +158,40 @@ fn truncate_stream_token(
 }
 
 ///|
-fn apply_fromstream_token(root : Value, token : Value) -> Value raise EvalError {
-  match token {
-    Array(entries) =>
-      if entries.length() == 2 {
-        match entries[0] {
-          Array(path) => setpath_on_input(root, path, entries[1])
-          _ => raise TypeError("fromstream token path must be an array")
+fn fromstream_tokens(tokens : Array[Value]) -> Array[Value] raise EvalError {
+  let out = []
+  let mut current = Value::null()
+  let mut emit_next = false
+  for token in tokens {
+    if emit_next {
+      current = Value::null()
+      emit_next = false
+    }
+    match token {
+      Array(entries) =>
+        if entries.length() == 2 {
+          match entries[0] {
+            Array(path) => {
+              emit_next = path.length() == 0
+              current = setpath_on_input(current, path, entries[1])
+            }
+            _ => raise TypeError("fromstream token path must be an array")
+          }
+        } else if entries.length() == 1 {
+          match entries[0] {
+            Array(path) => emit_next = path.length() == 1
+            _ => raise TypeError("fromstream token path must be an array")
+          }
+        } else {
+          raise TypeError("fromstream token must be [path] or [path, value]")
         }
-      } else if entries.length() == 1 {
-        match entries[0] {
-          Array(_) => root
-          _ => raise TypeError("fromstream token path must be an array")
-        }
-      } else {
-        raise TypeError("fromstream token must be [path] or [path, value]")
-      }
-    _ => raise TypeError("fromstream token must be an array")
+      _ => raise TypeError("fromstream token must be an array")
+    }
+    if emit_next {
+      out.push(current)
+    }
   }
+  out
 }
 
 ///|
@@ -368,8 +422,8 @@ fn walk_transform(
         let descended = []
         for i = length - 1; i >= 0; i = i - 1 {
           let mapped = child_results[i]
-          if mapped.length() > 0 {
-            descended.push(mapped[0])
+          for value in mapped {
+            descended.push(value)
           }
         }
         results.push(
@@ -573,7 +627,7 @@ fn dispatch_stream_builtin(
         let out = []
         for count_value in counts {
           match
-            call_parse_non_negative_count(
+            call_parse_limit_count(
               count_value, "limit doesn't support negative count",
             ) {
             Some(0) => ()
@@ -598,7 +652,7 @@ fn dispatch_stream_builtin(
         let out = []
         for count_value in counts {
           match
-            call_parse_non_negative_count(
+            call_parse_skip_count(
               count_value, "skip doesn't support negative count",
             ) {
             Some(skip_count) => {
@@ -858,11 +912,7 @@ fn dispatch_stream_builtin(
         raise UnknownFunction("fromstream")
       } else {
         let tokens = execute_with_runtime(runtime, args[0], input, env)
-        let mut root = Value::null()
-        for token in tokens {
-          root = apply_fromstream_token(root, token)
-        }
-        Some([root])
+        Some(fromstream_tokens(tokens))
       }
     _ => None
   }
