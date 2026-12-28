@@ -384,7 +384,7 @@ pub struct JsonTextStreamSession {
 fn make_stream_session(filter : @core.CompiledFilter) -> JsonTextStreamSession {
   {
     filter,
-    reader: @core.JsonReader::new(mode=@core.JsonReadMode::Values),
+    reader: @core.JsonReader::new(mode=Values),
     reads_input: filter.reads_input(),
     buffered: StringBuilder(),
     failed: None,
@@ -415,12 +415,12 @@ fn pull_stream_value(reader : @core.JsonReader) -> Result[@core.Value?, String] 
   let mut done = false
   while !done {
     match reader.next() {
-      Some(@core.JsonReadItem::Value(value)) => {
+      Some(Value(value)) => {
         result = Ok(Some(value))
         done = true
       }
-      Some(@core.JsonReadItem::Warning(_)) => ()
-      Some(@core.JsonReadItem::Fatal(message)) => {
+      Some(Warning(_)) => ()
+      Some(Fatal(message)) => {
         result = Err(message)
         done = true
       }
@@ -447,7 +447,7 @@ fn drain_stream_reader(
 ) -> JqxError? {
   while true {
     match session.reader.next() {
-      Some(@core.JsonReadItem::Value(value)) => {
+      Some(Value(value)) => {
         let values = @core.execute_with_input(
           session.filter,
           value,
@@ -460,8 +460,8 @@ fn drain_stream_reader(
           outputs.push(out.to_json_string())
         }
       }
-      Some(@core.JsonReadItem::Warning(_)) => ()
-      Some(@core.JsonReadItem::Fatal(message)) =>
+      Some(Warning(_)) => ()
+      Some(Fatal(message)) =>
         return Some(jqx_error("parse_invalid_json", message))
       None => return None
     }

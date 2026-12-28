@@ -43,15 +43,15 @@ fn read_cli_slurpfile(path : String) -> Result[@lib.Value, String] {
   match read_cli_load_file(path) {
     Err(message) => Err(message)
     Ok(text) => {
-      let reader = @lib.JsonReader::new(mode=@lib.JsonReadMode::Values)
+      let reader = @lib.JsonReader::new(mode=Values)
       reader.feed(text)
       reader.finish()
       let values = []
       while true {
         match reader.next() {
-          Some(@lib.JsonReadItem::Value(value)) => values.push(value)
-          Some(@lib.JsonReadItem::Fatal(message)) => return Err(message)
-          Some(@lib.JsonReadItem::Warning(_)) => ()
+          Some(Value(value)) => values.push(value)
+          Some(Fatal(message)) => return Err(message)
+          Some(Warning(_)) => ()
           None => break
         }
       }

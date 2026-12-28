@@ -691,10 +691,9 @@ fn parse_json_data_values(source : String) -> Array[Value] raise FilterError {
   let values = []
   while true {
     match reader.next() {
-      Some(JsonReadItem::Value(value)) => values.push(value)
-      Some(JsonReadItem::Fatal(message)) =>
-        raise Diagnostics([diagnostic_raw(message)])
-      Some(JsonReadItem::Warning(_)) => ()
+      Some(Value(value)) => values.push(value)
+      Some(Fatal(message)) => raise Diagnostics([diagnostic_raw(message)])
+      Some(Warning(_)) => ()
       None => break
     }
   }

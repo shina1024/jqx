@@ -115,7 +115,7 @@ struct JsonReader {
 
 ///|
 pub fn JsonReader::new() -> JsonReader {
-  { inner: @core.JsonReader::new(mode=@core.JsonReadMode::Values), }
+  { inner: @core.JsonReader::new(mode=Values), }
 }
 
 ///|
@@ -134,12 +134,12 @@ pub fn JsonReader::next(self : JsonReader) -> Json? raise JsonReadError {
   let mut done = false
   while !done {
     match self.inner.next() {
-      Some(@core.JsonReadItem::Value(value)) => {
+      Some(Value(value)) => {
         result = Some(@core.Value::to_json(value))
         done = true
       }
-      Some(@core.JsonReadItem::Fatal(message)) => raise JsonReadMessage(message)
-      Some(@core.JsonReadItem::Warning(_)) => ()
+      Some(Fatal(message)) => raise JsonReadMessage(message)
+      Some(Warning(_)) => ()
       None => done = true
     }
   }
