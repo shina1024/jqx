@@ -17,7 +17,8 @@ jobs:
       matrix:
         os:
           - ubuntu-latest
-          - macos-latest
+          # Temporarily paused until macOS runner capacity recovers.
+          # - macos-latest
           - windows-latest
 
     steps:

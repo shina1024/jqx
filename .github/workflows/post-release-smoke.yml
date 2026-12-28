@@ -53,9 +53,10 @@ jobs:
           - os: ubuntu-latest
             asset_suffix: linux.tar.gz
             executable: jqx
-          - os: macos-latest
-            asset_suffix: macos.tar.gz
-            executable: jqx
+          # Temporarily paused until macOS runner capacity recovers.
+          # - os: macos-latest
+          #   asset_suffix: macos.tar.gz
+          #   executable: jqx
           - os: windows-latest
             asset_suffix: windows.zip
             executable: jqx.exe
