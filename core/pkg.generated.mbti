@@ -336,8 +336,9 @@ pub struct LocalDateTime {
   second : Double
   day_of_week : Int32
   day_of_year : Int32
+  zone_name : String
 }
-pub fn LocalDateTime::new(year~ : Int32, month~ : Int32, day~ : Int32, hour~ : Int32, minute~ : Int32, second~ : Double, day_of_week~ : Int32, day_of_year~ : Int32) -> Self
+pub fn LocalDateTime::new(year~ : Int32, month~ : Int32, day~ : Int32, hour~ : Int32, minute~ : Int32, second~ : Double, day_of_week~ : Int32, day_of_year~ : Int32, zone_name? : String) -> Self
 
 pub struct ModuleSource {
   source : String

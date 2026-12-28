@@ -54,5 +54,16 @@ MOONBIT_FFI_EXPORT int32_t jqx_cli_local_datetime_ffi(
   fields[6] = (double)tmv.tm_wday;
   fields[7] = (double)tmv.tm_yday;
   memcpy(out, fields, sizeof(fields));
+  char zone[64];
+  zone[0] = '\0';
+  if (strftime(zone, sizeof(zone), "%Z", &tmv) == 0) {
+    zone[0] = '\0';
+  }
+  memset(out + sizeof(fields), 0, 64);
+  size_t zone_len = strlen(zone);
+  if (zone_len > 63) {
+    zone_len = 63;
+  }
+  memcpy(out + sizeof(fields), zone, zone_len);
   return 0;
 }

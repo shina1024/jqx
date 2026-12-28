@@ -8,8 +8,30 @@ fn cli_local_datetime_field(bytes : Bytes, index : Int32) -> Double {
 }
 
 ///|
+fn cli_local_datetime_zone_name(bytes : Bytes) -> String {
+  let sb = StringBuilder()
+  let mut i = 64
+  while i < bytes.length() {
+    let b = bytes[i].to_int()
+    if b == 0 {
+      break
+    }
+    if b >= 0x20 && b <= 0x7e {
+      sb.write_char(b.unsafe_to_char())
+    }
+    i += 1
+  }
+  let name = sb.to_string()
+  if name.length() == 0 {
+    "GMT"
+  } else {
+    name
+  }
+}
+
+///|
 fn cli_local_datetime_internal(seconds : Double) -> @lib.LocalDateTime? {
-  let out = Bytes::make(64, b'\x00')
+  let out = Bytes::make(128, b'\x00')
   if cli_local_datetime_ffi(seconds, out) != 0 {
     return None
   }
@@ -23,6 +45,7 @@ fn cli_local_datetime_internal(seconds : Double) -> @lib.LocalDateTime? {
       second=cli_local_datetime_field(out, 5),
       day_of_week=cli_local_datetime_field(out, 6).to_int(),
       day_of_year=cli_local_datetime_field(out, 7).to_int(),
+      zone_name=cli_local_datetime_zone_name(out),
     ),
   )
 }

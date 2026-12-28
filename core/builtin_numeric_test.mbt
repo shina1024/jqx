@@ -266,3 +266,160 @@ test "jq 1.8.2 todate aliases retain strftime input errors" {
     ["[\"todate/0\",\"todateiso8601/0\"]"],
   )
 }
+
+///|
+test "strftime supports C-locale datetime directives without native fallback" {
+  @debug.assert_eq(
+    must_run_json_text(
+      (
+        #|0 | strftime("%a|%A|%b|%B|%h|%c|%C|%d|%D|%e|%F|%g|%G")
+      ),
+      "null",
+    ),
+    [
+      "\"Thu|Thursday|Jan|January|Jan|Thu Jan  1 00:00:00 1970|19|01|01/01/70| 1|1970-01-01|70|1970\"",
+    ],
+  )
+  @debug.assert_eq(
+    must_run_json_text(
+      (
+        #|0 | strftime("%H|%I|%j|%k|%l|%m|%M|%p|%P|%r|%R|%s|%S|%T|%u|%U|%V|%w|%W|%x|%X|%y|%Y")
+      ),
+      "null",
+    ),
+    [
+      "\"00|12|001| 0|12|01|00|AM|am|12:00:00 AM|00:00|0|00|00:00:00|4|00|01|4|00|01/01/70|00:00:00|70|1970\"",
+    ],
+  )
+  @debug.assert_eq(
+    must_run_json_text(
+      (
+        #|0 | strftime("%z|%Z|%%|%Q|%|%E|%O|%Ec|%Od|%OY")
+      ),
+      "null",
+    ),
+    ["\"+0000|GMT|%|%Q|%|%E|%O|Thu Jan  1 00:00:00 1970|01|%OY\""],
+  )
+}
+
+///|
+test "strftime normalizes datetime arrays like jq timegm" {
+  @debug.assert_eq(
+    must_run_json_text(
+      (
+        #|[[2015], [2015,2], [2015,2,0], [2015,13,1], [2015,1,31], [2015,0,1,25,0,0]]
+        #|| map(strftime("%Y-%m-%d %H:%M:%S %u %j"))
+      ),
+      "null",
+    ),
+    [
+      "[\"2014-12-31 00:00:00 3 365\",\"2015-02-28 00:00:00 6 059\",\"2015-02-28 00:00:00 6 059\",\"2016-02-01 00:00:00 1 032\",\"2015-03-03 00:00:00 2 062\",\"2015-01-02 01:00:00 5 002\"]",
+    ],
+  )
+}
+
+///|
+test "strptime parses composite, name, week, timezone, and epoch directives" {
+  @debug.assert_eq(
+    must_run_json_text(
+      (
+        #|[
+        #|  ("2015-3-5" | strptime("%F")),
+        #|  ("23:51:47" | strptime("%T")),
+        #|  ("03/05/15" | strptime("%D")),
+        #|  ("11:51:47 PM" | strptime("%r")),
+        #|  ("Thu Mar  5 23:51:47 2015" | strptime("%c"))
+        #|]
+      ),
+      "null",
+    ),
+    [
+      "[[2015,2,5,0,0,0,4,63],[1900,0,1,23,51,47,1,0],[2015,2,5,0,0,0,4,63],[1900,0,1,23,51,47,1,0],[2015,2,5,23,51,47,4,63]]",
+    ],
+  )
+  @debug.assert_eq(
+    must_run_json_text(
+      (
+        #|[
+        #|  ("Thursday" | strptime("%A")),
+        #|  ("Mar" | strptime("%B")),
+        #|  ("2015 064" | strptime("%Y %j")),
+        #|  ("2015 09 4" | strptime("%Y %U %u")),
+        #|  ("2015 09 4" | strptime("%Y %W %u")),
+        #|  ("2015-W10-4" | strptime("%G-W%V-%u")),
+        #|  (" 5" | strptime("%e")),
+        #|  (" 3" | strptime("%k")),
+        #|  ("12 PM" | strptime("%I %p")),
+        #|  ("12" | strptime("%I")),
+        #|  ("1425599507" | strptime("%s")),
+        #|  ("+09:00" | strptime("%z")),
+        #|  ("UTC" | strptime("%Z"))
+        #|]
+      ),
+      "null",
+    ),
+    [
+      "[[1900,0,1,0,0,0,4,0],[1900,2,1,0,0,0,4,59],[2015,2,5,0,0,0,4,63],[2015,2,5,0,0,0,4,63],[2015,2,5,0,0,0,4,63],[1900,0,1,0,0,0,4,0],[1900,0,5,0,0,0,5,4],[1900,0,1,3,0,0,1,0],[1900,0,1,12,0,0,1,0],[1900,0,1,0,0,0,1,0],[2015,2,5,23,51,47,4,63],[1900,0,1,0,0,0,1,0],[1900,0,1,0,0,0,1,0]]",
+    ],
+  )
+  @debug.assert_eq(
+    must_run_json_text(
+      (
+        #|[
+        #|  ("2015   " | strptime("%Y")),
+        #|  ("2015-03-05  trailing" | strptime("%Y-%m-%d")),
+        #|  ("2015-02-30T00:00:00Z" | strptime("%Y-%m-%dT%H:%M:%SZ")),
+        #|  ("2015-03-05T23:51:60Z" | strptime("%Y-%m-%dT%H:%M:%SZ"))
+        #|]
+      ),
+      "null",
+    ),
+    [
+      "[[2015,0,1,0,0,0,4,0,\"   \"],[2015,2,5,0,0,0,4,63,\"  trailing\"],[2015,1,30,0,0,0,1,60],[2015,2,5,23,51,60,4,63]]",
+    ],
+  )
+}
+
+///|
+test "strflocaltime and strptime %s use the host timezone offset" {
+  let host = RuntimeHost::default().with_local_datetime(fn(_seconds) {
+    Some(
+      LocalDateTime::new(
+        year=1970,
+        month=1,
+        day=1,
+        hour=9,
+        minute=0,
+        second=0.0,
+        day_of_week=4,
+        day_of_year=0,
+        zone_name="JST",
+      ),
+    )
+  })
+  let out = execute_with_host(
+    compile(
+      "[strftime(\"%s %z %Z\"), strflocaltime(\"%Y-%m-%d %H:%M:%S %z %Z %s\"), (\"0\" | strptime(\"%s\"))]",
+    ),
+    Value::number(0.0),
+    host,
+  ) catch {
+    err => fail("execute_with_host failed: " + err.to_string())
+  }
+  @debug.assert_eq(out, [
+    Value::array([
+      Value::string("-32400 +0000 GMT"),
+      Value::string("1970-01-01 09:00:00 +0900 JST 0"),
+      Value::array([
+        Value::number(1970.0),
+        Value::number(0.0),
+        Value::number(1.0),
+        Value::number(9.0),
+        Value::number(0.0),
+        Value::number(0.0),
+        Value::number(4.0),
+        Value::number(0.0),
+      ]),
+    ]),
+  ])
+}

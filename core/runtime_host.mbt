@@ -15,6 +15,7 @@ pub struct LocalDateTime {
   second : Double
   day_of_week : Int32
   day_of_year : Int32
+  zone_name : String
 }
 
 ///|
@@ -27,8 +28,19 @@ pub fn LocalDateTime::new(
   second~ : Double,
   day_of_week~ : Int32,
   day_of_year~ : Int32,
+  zone_name~ : String = "GMT",
 ) -> LocalDateTime {
-  { year, month, day, hour, minute, second, day_of_week, day_of_year, }
+  {
+    year,
+    month,
+    day,
+    hour,
+    minute,
+    second,
+    day_of_week,
+    day_of_year,
+    zone_name,
+  }
 }
 
 ///|

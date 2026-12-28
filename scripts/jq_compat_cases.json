@@ -2766,4 +2766,46 @@
     "filter": "path(select(true,true))",
     "input": "{\"a\":1}",
     "compat_status": "pass"
+  },
+  {
+    "name": "strftime-core-c-locale-directives",
+    "filter": "0 | strftime(\"%Y|%y|%C|%m|%d|%e|%H|%I|%j|%M|%R|%S|%T|%u|%U|%V|%w|%W|%F|%D|%%|%n|%t\")",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "strptime-basic-date",
+    "filter": "\"2015-3-5\" | strptime(\"%Y-%m-%d\")",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "strptime-year-yday",
+    "filter": "\"2015 064\" | strptime(\"%Y %j\")",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "strptime-year-week-u",
+    "filter": "\"2015 09 4\" | strptime(\"%Y %U %u\")",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "strptime-year-week-w",
+    "filter": "\"2015 09 4\" | strptime(\"%Y %W %u\")",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "strptime-invalid-unknown-directive",
+    "filter": "\"x\" | try strptime(\"%Q\") catch .",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "strptime-invalid-trailing-text",
+    "filter": "\"2015-03-05x\" | try strptime(\"%Y-%m-%d\") catch .",
+    "input": "null",
+    "compat_status": "pass"
   }]
