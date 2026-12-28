@@ -13,6 +13,19 @@ extern "c" fn c_windows_utf8_arg_copy(
 ) -> Int32 = "jqx_windows_utf8_arg_copy"
 
 ///|
+extern "c" fn c_isatty(fd : Int32) -> Int32 = "jqx_isatty"
+
+///|
+fn cli_stdin_is_tty() -> Bool {
+  c_isatty(0) != 0
+}
+
+///|
+fn cli_stdout_is_tty() -> Bool {
+  c_isatty(1) != 0
+}
+
+///|
 fn utf8_decode_bytes_lossy_prefix(bytes : Bytes, len : Int32) -> String {
   let ints = []
   for i in 0..<len {

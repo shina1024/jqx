@@ -134,6 +134,33 @@ test "run cli native file operands support slurp, raw, stream, and stdin" {
 
 ///|
 test "run cli native file operands report missing files lazily" {
+  let first_missing = run_cli(
+    ["jqx", "-c", ".", "cmd/testdata/missing.json", "cmd/testdata/first.json"],
+    "",
+  )
+  @debug.assert_eq(first_missing.stdout_lines, ["1", "2"])
+  @debug.assert_eq(first_missing.stderr_lines, [
+    "jqx: error: Could not open file cmd/testdata/missing.json: No such file or directory",
+  ])
+  @debug.assert_eq(first_missing.exit_code, Some(2))
+  let middle_missing = run_cli(
+    [
+      "jqx", "-c", ".", "cmd/testdata/first.json", "cmd/testdata/missing.json", "cmd/testdata/second.json",
+    ],
+    "",
+  )
+  @debug.assert_eq(middle_missing.stdout_lines, ["1", "2", "3"])
+  @debug.assert_eq(middle_missing.stderr_lines, first_missing.stderr_lines)
+  @debug.assert_eq(middle_missing.exit_code, Some(2))
+  let two_missing = run_cli(
+    [
+      "jqx", "-c", ".", "cmd/testdata/missing.json", "cmd/testdata/missing2.json",
+    ],
+    "",
+  )
+  @debug.assert_eq(two_missing.stdout_lines, [])
+  @debug.assert_eq(two_missing.stderr_lines.length(), 2)
+  @debug.assert_eq(two_missing.exit_code, Some(2))
   let missing = run_cli(
     ["jqx", "-c", ".", "cmd/testdata/first.json", "cmd/testdata/missing.json"],
     "",
@@ -171,6 +198,18 @@ test "run cli native file operands report missing files lazily" {
   @debug.assert_eq(unused.stdout_lines, ["null"])
   @debug.assert_eq(unused.stderr_lines, [])
   @debug.assert_eq(unused.exit_code, None)
+  let slurped_first_missing = run_cli(
+    [
+      "jqx", "-s", "-c", ".", "cmd/testdata/missing.json", "cmd/testdata/first.json",
+    ],
+    "",
+  )
+  @debug.assert_eq(slurped_first_missing.stdout_lines, ["[1,2]"])
+  @debug.assert_eq(
+    slurped_first_missing.stderr_lines,
+    first_missing.stderr_lines,
+  )
+  @debug.assert_eq(slurped_first_missing.exit_code, Some(2))
 }
 
 ///|
@@ -179,6 +218,27 @@ test "run cli native file-backed options load filters and named files" {
   @debug.assert_eq(from_file.stdout_lines, ["11", "12"])
   @debug.assert_eq(from_file.stderr_lines, [])
   @debug.assert_eq(from_file.exit_code, None)
+  let from_file_flag_order = run_cli(
+    ["jqx", "-f", "-c", "cmd/testdata/add_ten.jq", "cmd/testdata/first.json"],
+    "",
+  )
+  @debug.assert_eq(from_file_flag_order.stdout_lines, ["11", "12"])
+  @debug.assert_eq(from_file_flag_order.stderr_lines, [])
+  @debug.assert_eq(from_file_flag_order.exit_code, None)
+  let repeated_from_file = run_cli(
+    ["jqx", "-f", "cmd/testdata/add_ten.jq", "-f", "cmd/testdata/second.json"],
+    "",
+  )
+  @debug.assert_eq(repeated_from_file.stdout_lines, ["13"])
+  @debug.assert_eq(repeated_from_file.stderr_lines, [])
+  @debug.assert_eq(repeated_from_file.exit_code, None)
+  let repeated_from_file_no_input = run_cli(
+    ["jqx", "-f", "-f", "cmd/testdata/add_ten.jq"],
+    "",
+  )
+  @debug.assert_eq(repeated_from_file_no_input.stdout_lines, [])
+  @debug.assert_eq(repeated_from_file_no_input.stderr_lines, [])
+  @debug.assert_eq(repeated_from_file_no_input.exit_code, None)
   let named = run_cli(
     [
       "jqx", "-n", "-c", "--slurpfile", "s", "cmd/testdata/first.json", "--rawfile",

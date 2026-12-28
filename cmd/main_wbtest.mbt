@@ -1371,12 +1371,52 @@ test "run cli debug and stderr write through the stderr sink" {
   @debug.assert_eq(debug.stdout_lines, ["null"])
   @debug.assert_eq(debug.stderr_lines, [])
   @debug.assert_eq(debug.stderr_chunks, ["[\"DEBUG:\",null]\n"])
+  let sorted_ascii = run_cli(
+    ["jqx", "-n", "-c", "-S", "-a", "{b:1,a:\"é\"}|debug"],
+    "",
+  )
+  @debug.assert_eq(sorted_ascii.stderr_chunks, [
+    "[\"DEBUG:\",{\"a\":\"\\u00e9\",\"b\":1}]\n",
+  ])
   let text = run_cli(["jqx", "-n", "-c", "\"hi\" | stderr"], "")
   @debug.assert_eq(text.stdout_lines, ["\"hi\""])
   @debug.assert_eq(text.stderr_lines, [])
   @debug.assert_eq(text.stderr_chunks, ["hi"])
   let object = run_cli(["jqx", "-n", "-c", "{a:1} | stderr"], "")
   @debug.assert_eq(object.stderr_chunks, ["{\"a\":1}"])
+}
+
+///|
+test "run cli prints usage for missing filter on a tty" {
+  guard parse_cli_args(["jqx"]) is Ok(cfg) else { fail("expected Ok") }
+  @debug.assert_eq(cli_should_print_usage(cfg, false), false)
+  @debug.assert_eq(cli_should_print_usage(cfg, true), true)
+  guard parse_cli_args(["jqx", "-f"]) is Ok(from_file) else {
+    fail("expected Ok")
+  }
+  @debug.assert_eq(cli_should_print_usage(from_file, false), true)
+  guard parse_cli_args(["jqx", "-f", "program.jq"]) is Ok(program) else {
+    fail("expected Ok")
+  }
+  @debug.assert_eq(cli_should_print_usage(program, true), false)
+}
+
+///|
+test "run cli clamps halt_error status codes like jq" {
+  for
+    pair in [
+      ("halt_error(-1)", 0),
+      ("halt_error(0)", 0),
+      ("halt_error(1)", 1),
+      ("halt_error(1.9)", 1),
+      ("halt_error(256)", 256),
+      ("halt_error(2147483648)", 0),
+      ("halt_error(infinite)", 0),
+      ("halt_error(nan)", 0),
+    ] {
+    let result = run_cli(["jqx", "-n", pair.0], "")
+    @debug.assert_eq(result.exit_code, Some(pair.1))
+  }
 }
 
 ///|

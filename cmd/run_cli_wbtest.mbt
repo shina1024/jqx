@@ -37,7 +37,7 @@ fn run_cli(args : Array[String], stdin_text : String) -> CliRunResult {
   let stdout = StringBuilder()
   let stdout_lines = []
   let stderr_chunks = []
-  let result = execute_cli(
+  let result = execute_cli_with_tty(
     args,
     stdin_text,
     fn(format, value) {
@@ -48,7 +48,10 @@ fn run_cli(args : Array[String], stdin_text : String) -> CliRunResult {
       stdout.write_string(output)
       stdout.write_string(cli_output_separator(format))
     },
-    stderr_sink=fn(chunk) { stderr_chunks.push(chunk) },
+    false,
+    Some(fn(chunk) { stderr_chunks.push(chunk) }),
+    false,
+    false,
   )
   match result.stdout_text {
     Some(text) => {

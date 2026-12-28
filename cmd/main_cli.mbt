@@ -259,12 +259,39 @@ fn configure_module_search_paths(cfg : CliArgs, argv0~ : String = "") -> Unit {
 }
 
 ///|
+fn cli_should_print_usage(cfg : CliArgs, stdin_is_tty : Bool) -> Bool {
+  (cfg.from_file && !cfg.filter_provided) ||
+  (!cfg.filter_provided && stdin_is_tty)
+}
+
+///|
 fn execute_cli(
   args : Array[String],
   stdin_text : String,
   emit : (CliFormat, @lib.Value) -> Unit,
   stream_stdin~ : Bool = false,
   stderr_sink? : (String) -> Unit,
+) -> CliExecutionResult {
+  execute_cli_with_tty(
+    args,
+    stdin_text,
+    emit,
+    stream_stdin,
+    stderr_sink,
+    cli_stdin_is_tty(),
+    cli_stdout_is_tty(),
+  )
+}
+
+///|
+fn execute_cli_with_tty(
+  args : Array[String],
+  stdin_text : String,
+  emit : (CliFormat, @lib.Value) -> Unit,
+  stream_stdin : Bool,
+  stderr_sink : ((String) -> Unit)?,
+  stdin_is_tty : Bool,
+  stdout_is_tty : Bool,
 ) -> CliExecutionResult {
   let parsed = parse_cli_args(args)
   guard parsed is Ok(cfg) else {
@@ -297,6 +324,14 @@ fn execute_cli(
       stderr_lines: [],
       halt_message: None,
       exit_code: Some(cli_exit_ok),
+    }
+  }
+  if cli_should_print_usage(cfg, stdin_is_tty) {
+    return {
+      stdout_text: None,
+      stderr_lines: [usage_summary_line()],
+      halt_message: None,
+      exit_code: Some(cli_fault_exit_code(Usage)),
     }
   }
   let named = match resolve_cli_named_args(cfg.named_args) {
@@ -335,6 +370,13 @@ fn execute_cli(
   }
   let (color_palette, jq_colors_ok) = jq_colors_from_env()
   cfg.color_palette = color_palette
+  let no_color_set = match @env.get_env_var("NO_COLOR") {
+    Some(_) => true
+    None => false
+  }
+  if cli_color_enabled(cfg, stdout_is_tty, no_color_set) {
+    cfg.color_output = true
+  }
   let format = CliFormat::from_args(cfg)
   let filter_text = match resolve_cli_filter(cfg) {
     Ok(text) => text
@@ -390,8 +432,6 @@ fn execute_cli(
   let halted : Array[(Int32, String?)?] = [None]
   let stopped = [false]
   let last_input_fault : Array[CliFaultKind?] = [None]
-  let fatal_open_error : Array[String?] = [None]
-  let fatal_open_error_reported = [false]
   let feed = CliInputFeed::make(cfg, stdin_text, stream_stdin~)
   let input_origin = fn() { feed.input_origin() }
   fn flush_warnings() {
@@ -399,21 +439,10 @@ fn execute_cli(
       stderr_lines.push("jqx: ignoring parse error: " + warning)
     }
   }
-  fn report_open_error(message : String) {
-    stderr_lines.push(format_error_message(message))
-    last_input_fault[0] = Some(Io)
-    stopped[0] = true
-  }
-  fn finish_open_error() {
-    match fatal_open_error[0] {
-      Some(message) =>
-        if fatal_open_error_reported[0] {
-          last_input_fault[0] = Some(Io)
-          stopped[0] = true
-        } else {
-          report_open_error(message)
-        }
-      None => ()
+  fn flush_open_errors() {
+    for message in feed.take_open_errors() {
+      stderr_lines.push(format_error_message(message))
+      last_input_fault[0] = Some(Io)
     }
   }
   fn run_one(input : @lib.Value) {
@@ -427,15 +456,9 @@ fn execute_cli(
         value => value
       }
       flush_warnings()
+      flush_open_errors()
       match next_result {
-        Ok(value) =>
-          match feed.open_error_message() {
-            Some(message) => {
-              fatal_open_error[0] = Some(message)
-              Err(message)
-            }
-            None => Ok(value)
-          }
+        Ok(value) => Ok(value)
         Err(err) => {
           parse_failure[0] = Some(err.to_string())
           Err(err.to_string())
@@ -495,32 +518,21 @@ fn execute_cli(
             }
           _ => (@lib.eval_error_message(err), false)
         }
-        let is_open_error = match fatal_open_error[0] {
-          Some(open_message) => message == open_message
-          None => false
-        }
-        if is_open_error {
-          fatal_open_error_reported[0] = true
-        }
-        let location = if is_open_error {
-          ""
-        } else {
-          match parse_failure[0] {
-            Some(parse_message) if parse_message == message =>
-              if feed.last_error_origin_line() > 0 {
-                " (at " +
-                feed.current_filename() +
-                ":" +
-                feed.last_error_origin_line().to_string() +
-                ")"
-              } else {
-                let (origin_file, origin_line) = feed.input_origin()
-                runtime_origin_location(origin_file, origin_line)
-              }
-            _ => {
+        let location = match parse_failure[0] {
+          Some(parse_message) if parse_message == message =>
+            if feed.last_error_origin_line() > 0 {
+              " (at " +
+              feed.current_filename() +
+              ":" +
+              feed.last_error_origin_line().to_string() +
+              ")"
+            } else {
               let (origin_file, origin_line) = feed.input_origin()
               runtime_origin_location(origin_file, origin_line)
             }
+          _ => {
+            let (origin_file, origin_line) = feed.input_origin()
+            runtime_origin_location(origin_file, origin_line)
           }
         }
         stderr_lines.push(
@@ -532,7 +544,7 @@ fn execute_cli(
   }
   if cfg.no_input {
     run_one(@lib.Value::null())
-    finish_open_error()
+    flush_open_errors()
   } else {
     while !stopped[0] {
       let next_result : Result[@lib.Value?, String] = try
@@ -543,18 +555,12 @@ fn execute_cli(
         value => value
       }
       flush_warnings()
+      flush_open_errors()
       match next_result {
-        Ok(None) =>
-          match feed.open_error_message() {
-            Some(message) => {
-              report_open_error(message)
-              break
-            }
-            None => break
-          }
+        Ok(None) => break
         Ok(Some(input)) => {
           run_one(input)
-          finish_open_error()
+          flush_open_errors()
           if stopped[0] {
             break
           }

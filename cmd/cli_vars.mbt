@@ -155,4 +155,5 @@ fn cli_runtime_host(
   .with_search_list(cli_jq_search_list(cfg, cwd))
   .with_module_loader(@lib.filesystem_module_loader())
   .with_stderr(stderr_write)
+  .with_debug_format(cli_debug_format_options(cfg))
 }

@@ -84,3 +84,19 @@ test "cli format options pass color palette" {
     None => fail("expected color palette to be passed through")
   }
 }
+
+///|
+test "cli color selection honors explicit flags, NO_COLOR, and tty" {
+  let base = CliArgs::default()
+  @debug.assert_eq(cli_color_enabled(base, false, false), false)
+  @debug.assert_eq(cli_color_enabled(base, true, false), true)
+  @debug.assert_eq(cli_color_enabled(base, true, true), false)
+  let forced = { ..CliArgs::default(), color_output: true, }
+  @debug.assert_eq(cli_color_enabled(forced, false, true), true)
+  let monochrome = {
+    ..CliArgs::default(),
+    color_output: true,
+    monochrome_output: true,
+  }
+  @debug.assert_eq(cli_color_enabled(monochrome, true, false), false)
+}

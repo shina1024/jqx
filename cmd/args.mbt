@@ -33,6 +33,8 @@ struct CliArgs {
   mut unbuffered : Bool
   mut binary : Bool
   mut indent : Int32
+  mut from_file : Bool
+  mut filter_provided : Bool
   module_search_paths : Array[String]
   mut filter : String
   mut filter_file : String?
@@ -66,6 +68,8 @@ fn CliArgs::default() -> CliArgs {
     unbuffered: false,
     binary: false,
     indent: 2,
+    from_file: false,
+    filter_provided: false,
     module_search_paths: [],
     filter: ".",
     filter_file: None,
@@ -182,15 +186,7 @@ fn parse_cli_args(args : Array[String]) -> Result[CliArgs, String] {
             Err(message) => return Err(message)
           }
         }
-        "--from-file" => {
-          idx += 1
-          if idx >= args.length() {
-            return Err("missing argument for -f")
-          }
-          if cfg.filter_file is None {
-            cfg.filter_file = Some(args[idx])
-          }
-        }
+        "--from-file" => cfg.from_file = true
         "--library-path" => {
           idx += 1
           if idx >= args.length() {
@@ -273,17 +269,7 @@ fn parse_cli_args(args : Array[String]) -> Result[CliArgs, String] {
           pos = a.length()
           continue
         }
-        'f' => {
-          idx += 1
-          if idx >= args.length() {
-            return Err("missing argument for -f")
-          }
-          if cfg.filter_file is None {
-            cfg.filter_file = Some(args[idx])
-          }
-          pos = a.length()
-          continue
-        }
+        'f' => cfg.from_file = true
         _ => return Err("unknown option: -" + ch.to_string())
       }
       pos += 1
@@ -291,8 +277,13 @@ fn parse_cli_args(args : Array[String]) -> Result[CliArgs, String] {
     idx += 1
   }
   let mut start = 0
-  if cfg.filter_file is None && non_options.length() > 0 {
-    cfg.filter = non_options[0].0
+  if non_options.length() > 0 {
+    if cfg.from_file {
+      cfg.filter_file = Some(non_options[0].0)
+    } else {
+      cfg.filter = non_options[0].0
+    }
+    cfg.filter_provided = true
     start = 1
   }
   for i in start..<non_options.length() {

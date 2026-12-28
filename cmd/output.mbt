@@ -11,6 +11,34 @@ fn cli_format_options(cfg : CliArgs) -> @lib.JsonFormatOptions {
 }
 
 ///|
+fn cli_color_enabled(
+  cfg : CliArgs,
+  stdout_is_tty : Bool,
+  no_color_set : Bool,
+) -> Bool {
+  if cfg.monochrome_output {
+    false
+  } else if cfg.color_output {
+    true
+  } else if no_color_set {
+    false
+  } else {
+    stdout_is_tty
+  }
+}
+
+///|
+fn cli_debug_format_options(cfg : CliArgs) -> @lib.JsonFormatOptions {
+  @lib.JsonFormatOptions::new(
+    pretty=false,
+    sort_keys=cfg.sort_keys,
+    ascii_only=cfg.ascii_output,
+    color=cfg.color_output && !cfg.monochrome_output,
+    color_palette=cfg.color_palette,
+  )
+}
+
+///|
 priv enum CliEmitStyle {
   CliEmitJson
   CliEmitRaw

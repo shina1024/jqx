@@ -337,13 +337,53 @@ test "parse args collects named and positional arguments" {
 }
 
 ///|
-test "parse args -f keeps the first filter file and treats operands as files" {
+test "parse args -f selects the first operand as the program file" {
   guard parse_cli_args([
       "jqx", ".", "-f", "first.jq", "--from-file", "second.jq", "data.json",
     ])
     is Ok(cfg) else {
     fail("expected Ok")
   }
-  @debug.assert_eq(cfg.filter_file, Some("first.jq"))
-  @debug.assert_eq(cfg_inputs_match(cfg, [".", "data.json"]), true)
+  @debug.assert_eq(cfg.from_file, true)
+  @debug.assert_eq(cfg.filter_provided, true)
+  @debug.assert_eq(cfg.filter_file, Some("."))
+  @debug.assert_eq(
+    cfg_inputs_match(cfg, ["first.jq", "second.jq", "data.json"]),
+    true,
+  )
+}
+
+///|
+test "parse args -f is a flag independent of option order" {
+  guard parse_cli_args(["jqx", "-f", "-c", "add_ten.jq", "first.json"])
+    is Ok(cfg) else {
+    fail("expected Ok")
+  }
+  @debug.assert_eq(cfg.from_file, true)
+  @debug.assert_eq(cfg.compact, true)
+  @debug.assert_eq(cfg.filter_file, Some("add_ten.jq"))
+  @debug.assert_eq(cfg_inputs_match(cfg, ["first.json"]), true)
+  guard parse_cli_args(["jqx", "-fc", "add_ten.jq", "first.json"])
+    is Ok(clustered) else {
+    fail("expected Ok")
+  }
+  @debug.assert_eq(clustered.from_file, true)
+  @debug.assert_eq(clustered.compact, true)
+  @debug.assert_eq(clustered.filter_file, Some("add_ten.jq"))
+  @debug.assert_eq(cfg_inputs_match(clustered, ["first.json"]), true)
+}
+
+///|
+test "parse args repeated -f is idempotent" {
+  guard parse_cli_args(["jqx", "-f", "add_ten.jq", "-f", "second.json"])
+    is Ok(cfg) else {
+    fail("expected Ok")
+  }
+  @debug.assert_eq(cfg.filter_file, Some("add_ten.jq"))
+  @debug.assert_eq(cfg_inputs_match(cfg, ["second.json"]), true)
+  guard parse_cli_args(["jqx", "-f", "-f", "add_ten.jq"]) is Ok(cfg2) else {
+    fail("expected Ok")
+  }
+  @debug.assert_eq(cfg2.filter_file, Some("add_ten.jq"))
+  @debug.assert_eq(cfg_inputs_match(cfg2, []), true)
 }

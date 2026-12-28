@@ -67,7 +67,7 @@ priv struct CliInputFeed {
   mut last_filename : String?
   mut last_error_origin_line : Int32
   mut active_filename : String
-  mut open_error : String?
+  mut open_errors : Array[String]
   mut warnings : Array[String]
 }
 
@@ -120,7 +120,7 @@ fn CliInputFeed::make_with_source(
     last_filename: None,
     last_error_origin_line: 0,
     active_filename: "<stdin>",
-    open_error: None,
+    open_errors: [],
     warnings: [],
   }
 }
@@ -212,46 +212,43 @@ fn CliInputFeed::init_reader(self : CliInputFeed) -> Unit {
 
 ///|
 fn CliInputFeed::load_next_source(self : CliInputFeed) -> Bool {
-  if self.open_error is Some(_) {
-    return false
-  }
-  if self.spec_index >= self.specs.length() {
-    return false
-  }
-  let spec = self.specs[self.spec_index]
-  self.spec_index += 1
-  match spec {
-    Stdin => {
-      self.text = ""
-      self.active_filename = "<stdin>"
-      self.start = 0
-      self.source_done = false
-      self.source_newlines = 0
-    }
-    File(path) =>
-      match read_cli_file(path) {
-        Ok(input) => {
-          self.text = input
-          self.active_filename = path
-          self.start = 0
-          self.source_done = true
-          self.source_newlines = count_newlines(input)
-        }
-        Err(message) => {
-          self.active_filename = path
-          self.last_filename = Some(path)
-          self.last_line = 0
-          self.open_error = Some(message)
-          return false
-        }
+  while self.spec_index < self.specs.length() {
+    let spec = self.specs[self.spec_index]
+    self.spec_index += 1
+    match spec {
+      Stdin => {
+        self.text = ""
+        self.active_filename = "<stdin>"
+        self.start = 0
+        self.source_done = false
+        self.source_newlines = 0
       }
+      File(path) =>
+        match read_cli_file(path) {
+          Ok(input) => {
+            self.text = input
+            self.active_filename = path
+            self.start = 0
+            self.source_done = true
+            self.source_newlines = count_newlines(input)
+          }
+          Err(message) => {
+            self.active_filename = path
+            self.last_filename = Some(path)
+            self.last_line = 0
+            self.open_errors.push(message)
+            continue
+          }
+        }
+    }
+    self.done = false
+    self.reader = None
+    self.counted_through = 0
+    self.newline_count = 0
+    self.init_reader()
+    return true
   }
-  self.done = false
-  self.reader = None
-  self.counted_through = 0
-  self.newline_count = 0
-  self.init_reader()
-  true
+  false
 }
 
 ///|
@@ -305,8 +302,10 @@ fn CliInputFeed::last_error_origin_line(self : CliInputFeed) -> Int32 {
 }
 
 ///|
-fn CliInputFeed::open_error_message(self : CliInputFeed) -> String? {
-  self.open_error
+fn CliInputFeed::take_open_errors(self : CliInputFeed) -> Array[String] {
+  let out = self.open_errors.copy()
+  self.open_errors = []
+  out
 }
 
 ///|
@@ -454,9 +453,6 @@ fn CliInputFeed::next_value(
   self : CliInputFeed,
   explicit~ : Bool = false,
 ) -> @lib.Value? raise CliInputError {
-  if self.open_error is Some(_) {
-    return None
-  }
   if self.cfg.slurp {
     if self.slurp_loaded {
       return None
