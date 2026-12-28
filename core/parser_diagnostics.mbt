@@ -1183,9 +1183,19 @@ fn compile_token_matches_at(
 ///|
 fn compile_skip_ws_forward(input : StringView, offset : Int32) -> Int32 {
   let mut i = offset
-  while i < input.length() &&
-        compile_char_is_ws(input.unsafe_get(i).to_int().unsafe_to_char()) {
-    i += 1
+  while i < input.length() {
+    let ch = input.unsafe_get(i).to_int().unsafe_to_char()
+    if compile_char_is_ws(ch) {
+      i += 1
+    } else if ch == '#' {
+      i += 1
+      while i < input.length() &&
+            input.unsafe_get(i).to_int().unsafe_to_char() != '\n' {
+        i += 1
+      }
+    } else {
+      break
+    }
   }
   i
 }

@@ -110,6 +110,51 @@ fn diagnostic_char_is_ws(c : Char) -> Bool {
 }
 
 ///|
+fn diagnostic_utf8_column_to_index(line_text : String, column : Int32) -> Int32 {
+  let target = if column > 1 { column - 1 } else { 0 }
+  let mut bytes = 0
+  let mut index = 0
+  for ch in line_text {
+    if bytes >= target {
+      break
+    }
+    let code = ch.to_int()
+    bytes += utf8_codepoint_byte_length(code)
+    index += if code > 0xffff { 2 } else { 1 }
+  }
+  index
+}
+
+///|
+fn diagnostic_utf8_len_between(
+  line_text : String,
+  start : Int32,
+  end : Int32,
+) -> Int32 {
+  let len = line_text.length()
+  let s = if start < 0 { 0 } else if start > len { len } else { start }
+  let e = if end < 0 { 0 } else if end > len { len } else { end }
+  if e <= s {
+    return 0
+  }
+  builtin_utf8_byte_length(line_text.exact_view(start=s, end=e).to_owned())
+}
+
+///|
+fn diagnostic_span_to_utf8_bytes(
+  line_text : String,
+  start : Int32,
+  unit_span : Int32,
+) -> Int32 {
+  let bytes = diagnostic_utf8_len_between(line_text, start, start + unit_span)
+  if bytes > 0 {
+    bytes
+  } else {
+    1
+  }
+}
+
+///|
 fn diagnostic_starts_with_at(s : String, start : Int32, token : String) -> Bool {
   if start < 0 || start + token.length() > s.length() {
     return false
@@ -520,30 +565,29 @@ fn diagnostic_object_key_caret_length(
   column : Int32,
   prev : Position?,
 ) -> Int32 {
-  let start = if column > 1 { column - 1 } else { 0 }
+  let start = diagnostic_utf8_column_to_index(line_text, column)
   match prev {
     Some(prev) if prev.line == line && prev.column > column => {
-      let error_index = prev.column - 1
+      let error_index = diagnostic_utf8_column_to_index(line_text, prev.column)
       match diagnostic_object_key_colon_index(line_text, start) {
         Some(first_colon) if error_index > first_colon =>
           match diagnostic_object_key_recovery_colon(line_text, error_index) {
             Some(recovery_colon) =>
               if recovery_colon == error_index {
-                recovery_colon - start + 1
+                diagnostic_span_to_utf8_bytes(
+                  line_text,
+                  start,
+                  recovery_colon - start + 1,
+                )
               } else {
                 let end = diagnostic_trim_trailing_ws_before(
                   line_text, start, recovery_colon,
                 )
-                let span = end - start
-                if span > 0 {
-                  span
-                } else {
-                  1
-                }
+                diagnostic_span_to_utf8_bytes(line_text, start, end - start)
               }
             None => {
               let len = line_text.length()
-              let span = len - start + 1
+              let span = diagnostic_utf8_len_between(line_text, start, len) + 1
               if span > 0 {
                 span
               } else {
@@ -551,10 +595,20 @@ fn diagnostic_object_key_caret_length(
               }
             }
           }
-        _ => diagnostic_object_key_span(line_text, start)
+        _ =>
+          diagnostic_span_to_utf8_bytes(
+            line_text,
+            start,
+            diagnostic_object_key_span(line_text, start),
+          )
       }
     }
-    _ => diagnostic_object_key_span(line_text, start)
+    _ =>
+      diagnostic_span_to_utf8_bytes(
+        line_text,
+        start,
+        diagnostic_object_key_span(line_text, start),
+      )
   }
 }
 
@@ -565,12 +619,16 @@ fn diagnostic_unusual_field_caret_length(
   column : Int32,
   prev : Position?,
 ) -> Int32 {
-  let start = if column > 1 { column - 1 } else { 0 }
+  let start = diagnostic_utf8_column_to_index(line_text, column)
   match prev {
     Some(prev) if prev.line == line && prev.column > column => {
-      let error_index = prev.column - 1
+      let error_index = diagnostic_utf8_column_to_index(line_text, prev.column)
       let token_span = diagnostic_unexpected_token_span(line_text, error_index)
-      let span = error_index + token_span - start
+      let span = diagnostic_utf8_len_between(
+        line_text,
+        start,
+        error_index + token_span,
+      )
       if span > 0 {
         span
       } else {
@@ -579,7 +637,7 @@ fn diagnostic_unusual_field_caret_length(
     }
     _ => {
       let len = line_text.length()
-      let span = len - start
+      let span = diagnostic_utf8_len_between(line_text, start, len)
       if span > 0 {
         span
       } else {
@@ -619,7 +677,7 @@ fn diagnostic_defined_caret_length(
         _ => break
       }
     }
-    let span = i - start
+    let span = diagnostic_utf8_len_between(line_text, start, i)
     if span > 0 {
       span
     } else {
@@ -637,7 +695,7 @@ fn diagnostic_defined_caret_length(
         _ => break
       }
     }
-    let span = i - start
+    let span = diagnostic_utf8_len_between(line_text, start, i)
     if span > 0 {
       span
     } else {
@@ -660,7 +718,8 @@ fn diagnostic_caret_length(
 ) -> Int32 {
   let pos = filter_offset_to_position(input, offset)
   let line_text = diagnostic_source_line_at(input, pos.line)
-  let start = if pos.column > 1 { pos.column - 1 } else { 0 }
+  let start = diagnostic_utf8_column_to_index(line_text, pos.column)
+  let byte_start = if pos.column > 1 { pos.column - 1 } else { 0 }
   if message.has_prefix("May need parentheses around object key expression") {
     return diagnostic_object_key_caret_length(
       line_text,
@@ -680,52 +739,48 @@ fn diagnostic_caret_length(
     )
   }
   if message.has_prefix("syntax error, unexpected end of file") {
-    let len = line_text.length()
-    return if len > start { len - start } else { 1 }
+    let len = builtin_utf8_byte_length(line_text)
+    return if len > byte_start { len - byte_start } else { 1 }
   }
   if message.has_prefix("Possibly unterminated '") {
-    let len = line_text.length()
-    return if len > start { len - start } else { 1 }
+    let len = builtin_utf8_byte_length(line_text)
+    return if len > byte_start { len - byte_start } else { 1 }
   }
-  if message.has_prefix("Module metadata must be ") {
-    return diagnostic_balanced_expression_span(line_text, start)
+  if message.has_prefix("syntax error, unexpected INVALID_CHARACTER") {
+    return 1
   }
-  if message.has_prefix("Import path must be constant") {
-    return diagnostic_quoted_span(line_text, start)
-  }
-  if message.contains("\\uXXXX") {
-    return diagnostic_string_escape_token_span(line_text, start)
-  }
-  if message.has_prefix("Invalid escape") {
-    return 2
-  }
-  if message.contains(" is not defined") {
-    return diagnostic_defined_caret_length(message, line_text, start)
-  }
-  if message.has_prefix("Cannot use number") {
-    return diagnostic_number_span(line_text, start)
-  }
-  if message.has_prefix("Cannot use boolean") ||
+  let unit_span = if message.has_prefix("Module metadata must be ") {
+    diagnostic_balanced_expression_span(line_text, start)
+  } else if message.has_prefix("Import path must be constant") {
+    diagnostic_quoted_span(line_text, start)
+  } else if message.contains("\\uXXXX") {
+    diagnostic_string_escape_token_span(line_text, start)
+  } else if message.has_prefix("Invalid escape") {
+    2
+  } else if message.contains(" is not defined") {
+    diagnostic_defined_caret_length(message, line_text, start)
+  } else if message.has_prefix("Cannot use number") {
+    diagnostic_number_span(line_text, start)
+  } else if message.has_prefix("Cannot use boolean") ||
     message.has_prefix("Cannot use null") {
-    return diagnostic_word_span(line_text, start)
-  }
-  if message.has_prefix("syntax error, unexpected LITERAL") {
-    return diagnostic_number_span(line_text, start)
-  }
-  if message.has_prefix("syntax error, unexpected ..") {
-    return 2
-  }
-  if message.has_prefix("syntax error, unexpected ") {
+    diagnostic_word_span(line_text, start)
+  } else if message.has_prefix("syntax error, unexpected LITERAL") {
+    diagnostic_number_span(line_text, start)
+  } else if message.has_prefix("syntax error, unexpected ..") {
+    2
+  } else if message.has_prefix("syntax error, unexpected ") {
     let span = diagnostic_operator_span(line_text, start)
     if span > 1 {
-      return span
+      span
+    } else {
+      1
     }
+  } else if message.has_prefix("syntax error, unexpected FIELD") {
+    diagnostic_field_span(line_text, start)
+  } else if message.has_prefix("syntax error, unexpected IDENT") {
+    diagnostic_word_span(line_text, start)
+  } else {
+    1
   }
-  if message.has_prefix("syntax error, unexpected FIELD") {
-    return diagnostic_field_span(line_text, start)
-  }
-  if message.has_prefix("syntax error, unexpected IDENT") {
-    return diagnostic_word_span(line_text, start)
-  }
-  1
+  diagnostic_span_to_utf8_bytes(line_text, start, unit_span)
 }

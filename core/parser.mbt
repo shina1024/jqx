@@ -115,9 +115,17 @@ fn parse_filter_ast_with_compile_context(
 
 ///|
 fn is_blank_filter_input(input : StringView) -> Bool {
-  for i in 0..<input.length() {
+  let len = input.length()
+  let mut i = 0
+  while i < len {
     match input.unsafe_get(i).to_int().unsafe_to_char() {
-      ' ' | '\t' | '\r' | '\n' => ()
+      ' ' | '\t' | '\r' | '\n' => i += 1
+      '#' => {
+        i += 1
+        while i < len && input.unsafe_get(i).to_int().unsafe_to_char() != '\n' {
+          i += 1
+        }
+      }
       _ => return false
     }
   }

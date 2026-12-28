@@ -42,9 +42,27 @@ fn source_line_at(source : String, line : Int32) -> String? {
 }
 
 ///|
+fn error_format_utf8_byte_length(s : String) -> Int32 {
+  let mut total = 0
+  for ch in s {
+    let code = ch.to_int()
+    total += if code <= 0x7f {
+      1
+    } else if code <= 0x7ff {
+      2
+    } else if code <= 0xffff {
+      3
+    } else {
+      4
+    }
+  }
+  total
+}
+
+///|
 fn rest_of_line_caret_length(line_text : String, column : Int32) -> Int32 {
   let start = if column > 1 { column - 1 } else { 0 }
-  let len = line_text.length()
+  let len = error_format_utf8_byte_length(line_text)
   if len > start {
     len - start
   } else {

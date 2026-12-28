@@ -69,15 +69,46 @@ fn FilterCursor::make_with_range(
 }
 
 ///|
+fn utf8_codepoint_byte_length(code : Int32) -> Int32 {
+  if code <= 0x7f {
+    1
+  } else if code <= 0x7ff {
+    2
+  } else if code <= 0xffff {
+    3
+  } else {
+    4
+  }
+}
+
+///|
+fn utf16_codepoint_at(input : StringView, index : Int32) -> (Int32, Int32) {
+  let len = input.length()
+  let hi = input.unsafe_get(index).to_int()
+  if hi >= 0xD800 && hi <= 0xDBFF && index + 1 < len {
+    let lo = input.unsafe_get(index + 1).to_int()
+    if lo >= 0xDC00 && lo <= 0xDFFF {
+      return (0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00), 2)
+    }
+  }
+  (hi, 1)
+}
+
+///|
 fn filter_offset_to_position(input : StringView, offset : Int32) -> Position {
+  let len = input.length()
+  let limit = if offset < len { offset } else { len }
   let mut line = 1
   let mut column = 1
-  for i in 0..<offset {
-    if input.unsafe_get(i) == '\n' {
+  let mut i = 0
+  while i < limit {
+    let (code, units) = utf16_codepoint_at(input, i)
+    i += units
+    if code == '\n'.to_int() {
       line += 1
       column = 1
     } else {
-      column += 1
+      column += utf8_codepoint_byte_length(code)
     }
   }
   return { line, column, }
@@ -85,20 +116,21 @@ fn filter_offset_to_position(input : StringView, offset : Int32) -> Position {
 
 ///|
 fn filter_position_to_offset(input : StringView, pos : Position) -> Int32 {
+  let len = input.length()
   let mut offset = 0
   let mut line = 1
   let mut column = 1
-  while offset < input.length() {
+  while offset < len {
     if line == pos.line && column == pos.column {
       return offset
     }
-    let ch = input.unsafe_get(offset).to_int().unsafe_to_char()
-    offset += 1
-    if ch == '\n' {
+    let (code, units) = utf16_codepoint_at(input, offset)
+    offset += units
+    if code == '\n'.to_int() {
       line += 1
       column = 1
     } else {
-      column += 1
+      column += utf8_codepoint_byte_length(code)
     }
   }
   offset
@@ -256,8 +288,14 @@ fn filter_skip_string(input : StringView, start : Int32, end : Int32) -> Int32 {
 fn filter_next_non_ws(input : StringView, start : Int32, end : Int32) -> Int32 {
   let mut i = start
   while i < end {
-    if filter_char_is_ws(input.unsafe_get(i).to_int().unsafe_to_char()) {
+    let ch = input.unsafe_get(i).to_int().unsafe_to_char()
+    if filter_char_is_ws(ch) {
       i += 1
+    } else if ch == '#' {
+      i += 1
+      while i < end && input.unsafe_get(i).to_int().unsafe_to_char() != '\n' {
+        i += 1
+      }
     } else {
       break
     }
@@ -677,15 +715,21 @@ fn FilterCursor::try_qslash_fallback_sep(ctx : FilterCursor) -> Bool {
 ///|
 fn FilterCursor::skip_ws(ctx : FilterCursor) -> Unit {
   let end = ctx.end_offset
-  ctx.offset = for offset = ctx.offset {
-    if offset >= end {
-      break offset
-    }
+  let mut offset = ctx.offset
+  while offset < end {
     match ctx.input.unsafe_get(offset) {
-      ' ' | '\t' | '\r' | '\n' => continue offset + 1
-      _ => break offset
+      ' ' | '\t' | '\r' | '\n' => offset += 1
+      '#' => {
+        offset += 1
+        while offset < end &&
+              ctx.input.unsafe_get(offset).to_int().unsafe_to_char() != '\n' {
+          offset += 1
+        }
+      }
+      _ => break
     }
   }
+  ctx.offset = offset
 }
 
 ///|
