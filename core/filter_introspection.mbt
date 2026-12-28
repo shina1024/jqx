@@ -66,6 +66,10 @@ pub fn filter_reads_input(filter : Filter) -> Bool {
         stack.push((inner, shadowed))
         stack.push((handler, shadowed))
       }
+      TryCatchNoBreak(inner, handler) => {
+        stack.push((inner, shadowed))
+        stack.push((handler, shadowed))
+      }
       Reduce(source, _, init, update) => {
         stack.push((source, shadowed))
         stack.push((init, shadowed))

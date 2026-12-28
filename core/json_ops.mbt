@@ -88,7 +88,11 @@ fn json_value_dump_trunc(value : Value) -> String {
 
 ///|
 fn json_number_value(n : Double) -> Value {
-  Value::number(n)
+  if n == 0.0 && 1.0 / n == @double.neg_infinity {
+    Value::number(n, repr="-0")
+  } else {
+    Value::number(n)
+  }
 }
 
 ///|

@@ -102,6 +102,12 @@ test "try catch receives label ids and break propagates through try" {
     ),
     ["{\"__jq\":0}", "{\"__jq\":2}"],
   )
+  @debug.assert_eq(
+    must_run_json_text(
+      "label $out | . as [$a] ?// $b | {$a, $b}, break $out", "[7]",
+    ),
+    ["{\"a\":7,\"b\":null}"],
+  )
 }
 
 ///|

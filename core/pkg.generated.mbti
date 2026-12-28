@@ -214,6 +214,7 @@ pub enum Filter {
   Break(String)
   Try(Filter)
   TryCatch(Filter, Filter)
+  TryCatchNoBreak(Filter, Filter)
   Reduce(Filter, String, Filter, Filter)
   Foreach(Filter, String, Filter, Filter, Filter)
   Eq(Filter, Filter)
@@ -279,6 +280,7 @@ pub fn Filter::to_repr(Self) -> @debug.Repr
 pub fn Filter::to_string(Self) -> String
 pub fn Filter::try_(Self) -> Self
 pub fn Filter::try_catch(Self, Self) -> Self
+pub fn Filter::try_catch_no_break(Self, Self) -> Self
 pub fn Filter::var_(String) -> Self
 pub impl Show for Filter
 
@@ -372,8 +374,10 @@ pub struct RuntimeHost {
   search_list : Array[String]
   module_loader : ((String, Array[String]) -> ModuleSource?)?
   stderr_write : (String) -> Unit
+  debug_format : JsonFormatOptions
 }
 pub fn RuntimeHost::default() -> Self
+pub fn RuntimeHost::with_debug_format(Self, JsonFormatOptions) -> Self
 pub fn RuntimeHost::with_env(Self, Map[String, String]) -> Self
 pub fn RuntimeHost::with_initial_var(Self, String, Value) -> Self
 pub fn RuntimeHost::with_initial_vars(Self, Map[String, Value]) -> Self

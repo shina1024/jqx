@@ -62,7 +62,10 @@ fn FilterCursor::lower_as_alternatives(
       patterns[idx],
       body,
     )
-    branch = Filter::try_catch(candidate, Filter::pipe(input_var, branch))
+    branch = Filter::try_catch_no_break(
+      candidate,
+      Filter::pipe(input_var, branch),
+    )
   }
   branch = lower_with_null_defaults_for_patterns(branch, patterns)
   Filter::as_(

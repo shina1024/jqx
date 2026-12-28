@@ -450,6 +450,11 @@ fn prefix_module_filter_refs(
         prefix_module_filter_refs(inner, module_defs, module_alias, shadowed),
         prefix_module_filter_refs(handler, module_defs, module_alias, shadowed),
       )
+    TryCatchNoBreak(inner, handler) =>
+      Filter::try_catch_no_break(
+        prefix_module_filter_refs(inner, module_defs, module_alias, shadowed),
+        prefix_module_filter_refs(handler, module_defs, module_alias, shadowed),
+      )
     Reduce(source, name, init, update) =>
       Filter::reduce(
         prefix_module_filter_refs(source, module_defs, module_alias, shadowed),

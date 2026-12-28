@@ -39,6 +39,7 @@ pub enum Filter {
   Break(String)
   Try(Filter)
   TryCatch(Filter, Filter)
+  TryCatchNoBreak(Filter, Filter)
   Reduce(Filter, String, Filter, Filter)
   Foreach(Filter, String, Filter, Filter, Filter)
   Eq(Filter, Filter)
@@ -176,6 +177,11 @@ pub fn Filter::try_(inner : Filter) -> Filter {
 ///|
 pub fn Filter::try_catch(inner : Filter, handler : Filter) -> Filter {
   TryCatch(inner, handler)
+}
+
+///|
+pub fn Filter::try_catch_no_break(inner : Filter, handler : Filter) -> Filter {
+  TryCatchNoBreak(inner, handler)
 }
 
 ///|

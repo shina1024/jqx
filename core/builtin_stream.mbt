@@ -455,6 +455,22 @@ fn walk_transform(
 }
 
 ///|
+fn format_debug_line(runtime : RuntimeContext, value : Value) -> String {
+  Value::array([Value::string("DEBUG:"), value]).to_json_string_with_options(
+    runtime.host.debug_format,
+  )
+}
+
+///|
+fn jq_halt_exit_code(n : Double) -> Int32 {
+  if !n.is_finite() || n <= 0.0 || n >= 2147483648.0 {
+    0
+  } else {
+    n.to_int()
+  }
+}
+
+///|
 fn dispatch_stream_builtin(
   runtime : RuntimeContext,
   name : String,
@@ -467,7 +483,7 @@ fn dispatch_stream_builtin(
       guard args.length() == 1 else { raise UnknownFunction(name) }
       let values = execute_with_runtime(runtime, args[0], input, env)
       for value in values {
-        let line = Value::array([Value::string("DEBUG:"), value]).to_json_string()
+        let line = format_debug_line(runtime, value)
         runtime.host.write_stderr(line + "\n")
       }
       Some([input])
@@ -477,7 +493,7 @@ fn dispatch_stream_builtin(
       let codes = execute_with_runtime(runtime, args[0], input, env)
       match codes {
         [] => Some([])
-        [Number(n, _), ..] => raise HaltSignal(n.to_int(), input, [])
+        [Number(n, _), ..] => raise HaltSignal(jq_halt_exit_code(n), input, [])
         _ =>
           raise TypeError(
             json_type_with_value_preview(input) +

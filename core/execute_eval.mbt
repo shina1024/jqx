@@ -52,7 +52,7 @@ fn filter_is_single(filter : Filter) -> Bool {
     }
     Recurse | Iter | IterOpt | Break(_) | Comma(_, _) | Reduce(_, _, _, _) =>
       false
-    Foreach(_, _, _, _, _) | TryCatch(_, _) => false
+    Foreach(_, _, _, _, _) | TryCatch(_, _) | TryCatchNoBreak(_, _) => false
     Pipe(left, right) => filter_is_single(left) && filter_is_single(right)
     Scope(_, body) => filter_is_single(body)
     As(value, _, body) => filter_is_single(value) && filter_is_single(body)
@@ -136,6 +136,90 @@ fn emit_downstream_guarded(
       downstream_error[0] = Some(err)
       true
     }
+  }
+}
+
+///|
+fn eval_try_catch_fallback(
+  runtime : RuntimeContext,
+  handler : Filter,
+  err : EvalError,
+  catch_input : Value,
+  env : Map[String, Value],
+  emit_guarded : (Value) -> Bool raise EvalError,
+  tail : Bool,
+  once : Bool,
+) -> Bool raise EvalError {
+  let mut stop = false
+  for value in eval_error_prefix(err) {
+    if emit_guarded(value) {
+      stop = true
+      break
+    }
+  }
+  if stop {
+    true
+  } else {
+    eval_filter(runtime, handler, catch_input, env, emit_guarded, tail~, once~)
+  }
+}
+
+///|
+fn eval_try_catch_stage(
+  runtime : RuntimeContext,
+  inner : Filter,
+  handler : Filter,
+  input : Value,
+  env : Map[String, Value],
+  next : (Value) -> Bool raise EvalError,
+  tail : Bool,
+  once : Bool,
+  propagate_break : Bool,
+) -> Bool raise EvalError {
+  let downstream_error : Array[EvalError?] = [None]
+  let emit_guarded : (Value) -> Bool raise EvalError = fn(value) {
+    emit_downstream_guarded(next, downstream_error, value)
+  }
+  let stopped = try
+    eval_filter(runtime, inner, input, env, emit_guarded, tail~, once~)
+  catch {
+    err =>
+      match err {
+        HaltSignal(code, message, values) =>
+          raise HaltSignal(code, message, values)
+        BreakSignal(name, values) =>
+          if propagate_break {
+            raise BreakSignal(name, values)
+          } else {
+            eval_try_catch_fallback(
+              runtime,
+              handler,
+              err,
+              runtime_break_catch_input(runtime, name),
+              env,
+              emit_guarded,
+              tail,
+              once,
+            )
+          }
+        _ =>
+          eval_try_catch_fallback(
+            runtime,
+            handler,
+            err,
+            eval_error_to_catch_input(err),
+            env,
+            emit_guarded,
+            tail,
+            once,
+          )
+      }
+  } noraise {
+    stopped => stopped
+  }
+  match downstream_error[0] {
+    Some(err) => raise err
+    None => stopped
   }
 }
 
@@ -304,7 +388,7 @@ fn runtime_filter_is_single_in_scope(
     }
     Recurse | Iter | IterOpt | Break(_) | Comma(_, _) | Reduce(_, _, _, _) =>
       false
-    Foreach(_, _, _, _, _) | TryCatch(_, _) => false
+    Foreach(_, _, _, _, _) | TryCatch(_, _) | TryCatchNoBreak(_, _) => false
     Pipe(left, right) =>
       runtime_filter_is_single_in_scope(
         definitions,
@@ -797,61 +881,14 @@ fn eval_stages(
         None => stopped
       }
     }
-    TryCatch(inner, handler) => {
-      let downstream_error : Array[EvalError?] = [None]
-      let emit_guarded : (Value) -> Bool raise EvalError = fn(value) {
-        emit_downstream_guarded(next, downstream_error, value)
-      }
-      let stopped = try
-        eval_filter(
-          runtime,
-          inner,
-          input,
-          env,
-          emit_guarded,
-          tail=stage_tail,
-          once~,
-        )
-      catch {
-        err =>
-          match err {
-            HaltSignal(code, message, values) =>
-              raise HaltSignal(code, message, values)
-            _ => {
-              let catch_input = match err {
-                BreakSignal(name, _) => runtime_break_catch_input(runtime, name)
-                _ => eval_error_to_catch_input(err)
-              }
-              let mut stop = false
-              for value in eval_error_prefix(err) {
-                if emit_guarded(value) {
-                  stop = true
-                  break
-                }
-              }
-              if stop {
-                true
-              } else {
-                eval_filter(
-                  runtime,
-                  handler,
-                  catch_input,
-                  env,
-                  emit_guarded,
-                  tail=stage_tail,
-                  once~,
-                )
-              }
-            }
-          }
-      } noraise {
-        stopped => stopped
-      }
-      match downstream_error[0] {
-        Some(err) => raise err
-        None => stopped
-      }
-    }
+    TryCatch(inner, handler) =>
+      eval_try_catch_stage(
+        runtime, inner, handler, input, env, next, stage_tail, once, false,
+      )
+    TryCatchNoBreak(inner, handler) =>
+      eval_try_catch_stage(
+        runtime, inner, handler, input, env, next, stage_tail, once, true,
+      )
     Reduce(source, name, init, update) => {
       let seeds = execute_with_runtime(runtime, init, input, env)
       for seed in seeds {

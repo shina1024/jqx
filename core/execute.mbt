@@ -390,7 +390,7 @@ fn filter_param_needs_direct_inline(filter : Filter, name : String) -> Bool {
       filter_param_needs_direct_inline(left, name) ||
       filter_param_needs_direct_inline(right, name)
     Not(inner) | Try(inner) => filter_param_needs_direct_inline(inner, name)
-    TryCatch(inner, handler) =>
+    TryCatch(inner, handler) | TryCatchNoBreak(inner, handler) =>
       filter_param_needs_direct_inline(inner, name) ||
       filter_param_needs_direct_inline(handler, name)
     As(value, _, body) =>

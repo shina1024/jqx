@@ -12,6 +12,8 @@ fn format_html_escape(input : String) -> String {
       buf.write_string("&apos;")
     } else if ch == '\"' {
       buf.write_string("&quot;")
+    } else if ch.to_int() == 0 {
+      buf.write_string("\\0")
     } else {
       buf.write_char(ch)
     }
@@ -30,6 +32,8 @@ fn format_sh_quote(input : String) -> String {
       buf.write_char('\\')
       buf.write_char(squote)
       buf.write_char(squote)
+    } else if ch.to_int() == 0 {
+      buf.write_string("\\0")
     } else {
       buf.write_char(ch)
     }
@@ -90,7 +94,8 @@ fn format_csv_scalar(value : Value) -> String raise EvalError {
   match value {
     JNull => ""
     String(s) => format_csv_field_string(s)
-    Number(_, _) | JTrue | JFalse => value.to_json_string()
+    Number(n, _) => if n != n { "" } else { value.to_json_string() }
+    JTrue | JFalse => value.to_json_string()
     _ =>
       raise TypeError("@csv only supports null, booleans, numbers, and strings")
   }
@@ -120,7 +125,8 @@ fn format_tsv_scalar(value : Value) -> String raise EvalError {
   match value {
     JNull => ""
     String(s) => format_tsv_escape(s)
-    Number(_, _) | JTrue | JFalse => value.to_json_string()
+    Number(n, _) => if n != n { "" } else { value.to_json_string() }
+    JTrue | JFalse => value.to_json_string()
     _ =>
       raise TypeError("@tsv only supports null, booleans, numbers, and strings")
   }

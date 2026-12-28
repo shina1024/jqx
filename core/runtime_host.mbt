@@ -57,6 +57,7 @@ pub struct RuntimeHost {
   search_list : Array[String]
   module_loader : ((String, Array[String]) -> ModuleSource?)?
   stderr_write : (String) -> Unit
+  debug_format : JsonFormatOptions
 }
 
 ///|
@@ -92,6 +93,7 @@ pub fn RuntimeHost::default() -> RuntimeHost {
     search_list: ["~/.jq", "$ORIGIN/../lib/jq", "$ORIGIN/../lib"],
     module_loader: None,
     stderr_write: fn(_text) { () },
+    debug_format: JsonFormatOptions::new(pretty=false),
   }
 }
 
@@ -113,6 +115,7 @@ pub fn RuntimeHost::with_env(
     search_list: self.search_list.copy(),
     module_loader: self.module_loader,
     stderr_write: self.stderr_write,
+    debug_format: self.debug_format,
   }
 }
 
@@ -134,6 +137,7 @@ pub fn RuntimeHost::with_initial_vars(
     search_list: self.search_list.copy(),
     module_loader: self.module_loader,
     stderr_write: self.stderr_write,
+    debug_format: self.debug_format,
   }
 }
 
@@ -166,6 +170,7 @@ pub fn RuntimeHost::with_now_millis(
     search_list: self.search_list.copy(),
     module_loader: self.module_loader,
     stderr_write: self.stderr_write,
+    debug_format: self.debug_format,
   }
 }
 
@@ -187,6 +192,7 @@ pub fn RuntimeHost::with_local_datetime(
     search_list: self.search_list.copy(),
     module_loader: self.module_loader,
     stderr_write: self.stderr_write,
+    debug_format: self.debug_format,
   }
 }
 
@@ -210,6 +216,7 @@ pub fn RuntimeHost::with_limits(
     search_list: self.search_list.copy(),
     module_loader: self.module_loader,
     stderr_write: self.stderr_write,
+    debug_format: self.debug_format,
   }
 }
 
@@ -231,6 +238,7 @@ pub fn RuntimeHost::with_jq_origin(
     search_list: self.search_list.copy(),
     module_loader: self.module_loader,
     stderr_write: self.stderr_write,
+    debug_format: self.debug_format,
   }
 }
 
@@ -252,6 +260,7 @@ pub fn RuntimeHost::with_prog_origin(
     search_list: self.search_list.copy(),
     module_loader: self.module_loader,
     stderr_write: self.stderr_write,
+    debug_format: self.debug_format,
   }
 }
 
@@ -273,6 +282,7 @@ pub fn RuntimeHost::with_search_list(
     search_list: search_list.copy(),
     module_loader: self.module_loader,
     stderr_write: self.stderr_write,
+    debug_format: self.debug_format,
   }
 }
 
@@ -294,6 +304,7 @@ pub fn RuntimeHost::with_module_loader(
     search_list: self.search_list.copy(),
     module_loader: Some(module_loader),
     stderr_write: self.stderr_write,
+    debug_format: self.debug_format,
   }
 }
 
@@ -315,6 +326,29 @@ pub fn RuntimeHost::with_stderr(
     search_list: self.search_list.copy(),
     module_loader: self.module_loader,
     stderr_write,
+    debug_format: self.debug_format,
+  }
+}
+
+///|
+pub fn RuntimeHost::with_debug_format(
+  self : RuntimeHost,
+  debug_format : JsonFormatOptions,
+) -> RuntimeHost {
+  {
+    env: clone_string_env(self.env),
+    initial_vars: clone_value_env(self.initial_vars),
+    now_millis: self.now_millis,
+    local_datetime: self.local_datetime,
+    max_call_depth: self.max_call_depth,
+    max_tail_call_steps: self.max_tail_call_steps,
+    max_value_depth: self.max_value_depth,
+    jq_origin: self.jq_origin,
+    prog_origin: self.prog_origin,
+    search_list: self.search_list.copy(),
+    module_loader: self.module_loader,
+    stderr_write: self.stderr_write,
+    debug_format,
   }
 }
 

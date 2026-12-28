@@ -556,6 +556,96 @@ fn path_emit_downstream_guarded(
 }
 
 ///|
+fn path_eval_try_catch_fallback(
+  runtime : RuntimeContext,
+  handler : Filter,
+  err : EvalError,
+  catch_input : Value,
+  state : PathEvalState,
+  env : Map[String, Value],
+  bindings : Map[String, PathEvalState],
+  emit_guarded : (PathEvalState) -> Bool raise EvalError,
+) -> Bool raise EvalError {
+  let mut stop = false
+  for value in eval_error_prefix(err) {
+    if emit_guarded(
+        path_eval_state(value, state.path.copy(), state.value_at_path),
+      ) {
+      stop = true
+      break
+    }
+  }
+  if stop {
+    true
+  } else {
+    let catch_state = path_eval_state(
+      catch_input,
+      state.path.copy(),
+      state.value_at_path,
+    )
+    path_eval_states(runtime, handler, catch_state, env, bindings, emit_guarded)
+  }
+}
+
+///|
+fn path_eval_try_catch_stage(
+  runtime : RuntimeContext,
+  inner : Filter,
+  handler : Filter,
+  state : PathEvalState,
+  env : Map[String, Value],
+  bindings : Map[String, PathEvalState],
+  emit : (PathEvalState) -> Bool raise EvalError,
+  propagate_break : Bool,
+) -> Bool raise EvalError {
+  let downstream_error : Array[EvalError?] = [None]
+  let emit_guarded : (PathEvalState) -> Bool raise EvalError = fn(value) {
+    path_emit_downstream_guarded(emit, downstream_error, value)
+  }
+  let stopped = try
+    path_eval_states(runtime, inner, state, env, bindings, emit_guarded)
+  catch {
+    err =>
+      match err {
+        HaltSignal(code, message, values) =>
+          raise HaltSignal(code, message, values)
+        BreakSignal(name, values) =>
+          if propagate_break {
+            raise BreakSignal(name, values)
+          } else {
+            path_eval_try_catch_fallback(
+              runtime,
+              handler,
+              err,
+              runtime_break_catch_input(runtime, name),
+              state,
+              env,
+              bindings,
+              emit_guarded,
+            )
+          }
+        _ =>
+          path_eval_try_catch_fallback(
+            runtime,
+            handler,
+            err,
+            eval_error_to_catch_input(err),
+            state,
+            env,
+            bindings,
+            emit_guarded,
+          )
+      }
+  } noraise {
+    stopped => stopped
+  }
+  match downstream_error[0] {
+    Some(err) => raise err
+    None => stopped
+  }
+}
+
+///|
 fn path_field_state(
   state : PathEvalState,
   name : String,
@@ -1463,58 +1553,14 @@ fn path_eval_states(
         None => stopped
       }
     }
-    TryCatch(inner, handler) => {
-      let downstream_error : Array[EvalError?] = [None]
-      let emit_guarded : (PathEvalState) -> Bool raise EvalError = fn(value) {
-        path_emit_downstream_guarded(emit, downstream_error, value)
-      }
-      let stopped = try
-        path_eval_states(runtime, inner, state, env, bindings, emit_guarded)
-      catch {
-        err =>
-          match err {
-            HaltSignal(code, message, values) =>
-              raise HaltSignal(code, message, values)
-            _ => {
-              let catch_input = match err {
-                BreakSignal(name, _) => runtime_break_catch_input(runtime, name)
-                _ => eval_error_to_catch_input(err)
-              }
-              let mut stop = false
-              for value in eval_error_prefix(err) {
-                if emit_guarded(
-                    path_eval_state(
-                      value,
-                      state.path.copy(),
-                      state.value_at_path,
-                    ),
-                  ) {
-                  stop = true
-                  break
-                }
-              }
-              if stop {
-                true
-              } else {
-                let catch_state = path_eval_state(
-                  catch_input,
-                  state.path.copy(),
-                  state.value_at_path,
-                )
-                path_eval_states(
-                  runtime, handler, catch_state, env, bindings, emit_guarded,
-                )
-              }
-            }
-          }
-      } noraise {
-        stopped => stopped
-      }
-      match downstream_error[0] {
-        Some(err) => raise err
-        None => stopped
-      }
-    }
+    TryCatch(inner, handler) =>
+      path_eval_try_catch_stage(
+        runtime, inner, handler, state, env, bindings, emit, false,
+      )
+    TryCatchNoBreak(inner, handler) =>
+      path_eval_try_catch_stage(
+        runtime, inner, handler, state, env, bindings, emit, true,
+      )
     Reduce(source, name, init, update) => {
       let init_states = []
       ignore(

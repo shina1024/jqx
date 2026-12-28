@@ -62,3 +62,33 @@ test "round uses half away from zero" {
     ["[null,1.7976931348623157e+308,-1.7976931348623157e+308]"],
   )
 }
+
+///|
+test "arithmetic preserves IEEE negative zero" {
+  @debug.assert_eq(
+    must_run_json_text(
+      "[0*-1, -1*0, 0/-1, 1/(-infinite), ((0*-1)+(0*-1)), ((0*-1)+0), ((0*-1)-(0))] | map(tojson)",
+      "null",
+    ),
+    ["[\"-0\",\"-0\",\"-0\",\"-0\",\"-0\",\"0\",\"-0\"]"],
+  )
+}
+
+///|
+test "tonumber preserves numeric representation and rejects underscores" {
+  @debug.assert_eq(
+    must_run_json_text(
+      "[\"1.0\",\"9007199254740993\",\"1.234567890123456789\",\"1e2\",\"123456789012345678901234567890\",\"-0\",\"-0.0\",\"01\",\"1.\",\".5\",\"nan\",\"Infinity\",\"-Infinity\"] | map(try tonumber catch \"ERR\")",
+      "null",
+    ),
+    [
+      "[1.0,9007199254740993,1.234567890123456789,1E+2,123456789012345678901234567890,-0,-0.0,1,1,0.5,null,1.7976931348623157e+308,-1.7976931348623157e+308]",
+    ],
+  )
+  @debug.assert_eq(
+    must_run_json_text(
+      "[\"1_000\",\"1_0.5\",\"1e1_0\"] | map(try tonumber catch \"ERR\")", "null",
+    ),
+    ["[\"ERR\",\"ERR\",\"ERR\"]"],
+  )
+}

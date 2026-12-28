@@ -101,6 +101,11 @@ fn lower_filter_param_refs(
         lower_filter_param_refs(inner, params, args),
         lower_filter_param_refs(handler, params, args),
       )
+    TryCatchNoBreak(inner, handler) =>
+      Filter::try_catch_no_break(
+        lower_filter_param_refs(inner, params, args),
+        lower_filter_param_refs(handler, params, args),
+      )
     Reduce(source, name, init, update) =>
       Filter::reduce(
         lower_filter_param_refs(source, params, args),

@@ -87,7 +87,7 @@ fn dispatch_nullary_stream_builtin(
     "halt" => raise HaltSignal(0, Value::null(), [])
     "halt_error" => raise HaltSignal(5, input, [])
     "debug" => {
-      let line = Value::array([Value::string("DEBUG:"), input]).to_json_string()
+      let line = format_debug_line(runtime, input)
       runtime.host.write_stderr(line + "\n")
       [input]
     }

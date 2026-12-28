@@ -164,33 +164,25 @@ fn dispatch_nullary_numeric_builtin(
       match input {
         Number(_, _) => [input]
         String(s) => {
-          let parse_input = s
-          if builtin_has_outer_trim_ws(parse_input) {
+          if builtin_has_outer_trim_ws(s) {
             raise TypeError(
               json_type_with_value(input) + " cannot be parsed as a number",
             )
           }
-          try @string.parse_double(parse_input) catch {
-            _ =>
-              try parse(parse_input) catch {
+          match parse_json_bare_token(s) {
+            Ok(j) =>
+              match j {
+                Number(_, _) => [j]
                 _ =>
                   raise TypeError(
                     json_type_with_value(input) +
                     " cannot be parsed as a number",
                   )
-              } noraise {
-                j =>
-                  match j {
-                    Number(_, _) => [j]
-                    _ =>
-                      raise TypeError(
-                        json_type_with_value(input) +
-                        " cannot be parsed as a number",
-                      )
-                  }
               }
-          } noraise {
-            n => [json_number_value(n)]
+            Err(_) =>
+              raise TypeError(
+                json_type_with_value(input) + " cannot be parsed as a number",
+              )
           }
         }
         _ =>

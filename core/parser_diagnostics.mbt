@@ -574,6 +574,20 @@ fn compile_mark_reachable(
               visible_functions: frame.visible_functions,
             })
           }
+          TryCatchNoBreak(inner, handler) => {
+            stack.push({
+              filter: handler,
+              vars: frame.vars,
+              labels: frame.labels,
+              visible_functions: frame.visible_functions,
+            })
+            stack.push({
+              filter: inner,
+              vars: frame.vars,
+              labels: frame.labels,
+              visible_functions: frame.visible_functions,
+            })
+          }
           Reduce(source, name, init, update) => {
             let update_vars = frame.vars.copy()
             update_vars.push(name)
@@ -963,6 +977,24 @@ fn compile_collect_with_mode(
               source_end: frame.source_end,
             })
           TryCatch(inner, handler) => {
+            stack.push({
+              filter: handler,
+              vars: frame.vars,
+              labels: frame.labels,
+              visible_functions: frame.visible_functions,
+              source_start: frame.source_start,
+              source_end: frame.source_end,
+            })
+            stack.push({
+              filter: inner,
+              vars: frame.vars,
+              labels: frame.labels,
+              visible_functions: frame.visible_functions,
+              source_start: frame.source_start,
+              source_end: frame.source_end,
+            })
+          }
+          TryCatchNoBreak(inner, handler) => {
             stack.push({
               filter: handler,
               vars: frame.vars,

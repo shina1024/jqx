@@ -164,3 +164,26 @@ test "runtime host writes stderr chunks" {
   @debug.assert_eq(out, [Value::string("hi")])
   @debug.assert_eq(chunks, ["hi"])
 }
+
+///|
+test "runtime host applies debug format options" {
+  let chunks = []
+  let host = RuntimeHost::default()
+    .with_stderr(fn(chunk) { chunks.push(chunk) })
+    .with_debug_format(
+      @core.JsonFormatOptions::new(
+        pretty=false,
+        sort_keys=true,
+        ascii_only=true,
+      ),
+    )
+  let out = execute_with_host(
+    compile("{b:1,a:\"é\"}|debug"),
+    Value::null(),
+    host,
+  ) catch {
+    err => fail("execute_with_host failed: " + err.to_string())
+  }
+  @debug.assert_eq(out.length(), 1)
+  @debug.assert_eq(chunks, ["[\"DEBUG:\",{\"a\":\"\\u00e9\",\"b\":1}]\n"])
+}
