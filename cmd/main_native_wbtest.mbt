@@ -214,3 +214,26 @@ test "run cli native file-backed options load filters and named files" {
     "jqx: Bad JSON in --rawfile r cmd/testdata/missing.txt: Could not open cmd/testdata/missing.txt: No such file or directory",
   ])
 }
+
+///|
+test "run cli native deep non-tail recursion uses the large stack budget" {
+  let outputs : Array[Array[String]] = []
+  let errors : Array[Array[String]] = []
+  let exits : Array[Int32?] = []
+  let code = run_with_large_stack(fn() {
+    let result = run_cli(
+      [
+        "jqx", "-n", "-c", "def f: if . == 0 then 0 else (. - 1) | 1 + f end; 20000 | f",
+      ],
+      "",
+    )
+    outputs.push(result.stdout_lines)
+    errors.push(result.stderr_lines)
+    exits.push(result.exit_code)
+    0
+  })
+  @debug.assert_eq(code, 0)
+  @debug.assert_eq(outputs, [["20000"]])
+  @debug.assert_eq(errors, [[]])
+  @debug.assert_eq(exits, [None])
+}

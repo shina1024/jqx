@@ -222,6 +222,18 @@
     "compat_status": "pass"
   },
   {
+    "name": "def-deep-non-tail-recursion",
+    "filter": "def f: if . == 0 then 0 else (. - 1) | 1 + f end; 20000 | f",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "def-tail-recursion-over-one-million",
+    "filter": "def f: if . == 0 then 0 else . - 1 | f end; 1100000 | f",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
     "name": "def-filter-closure-multi-output",
     "filter": "def f(g): if . == 0 then 0 else . - 1 | g | f(g) end; 100 | f((0,0))",
     "input": "null",

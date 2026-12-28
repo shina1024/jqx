@@ -144,6 +144,11 @@ fn cli_runtime_host(
   @lib.RuntimeHost::default()
   .with_env(@env.get_env_vars())
   .with_initial_vars(vars)
+  .with_limits(
+    max_call_depth=cli_max_call_depth(),
+    max_value_depth=@lib.MAX_VALUE_DEPTH,
+    max_tail_call_steps=@lib.DEFAULT_MAX_TAIL_CALL_STEPS,
+  )
   .with_local_datetime(cli_local_datetime_internal)
   .with_jq_origin(cli_normalize_drive_path(module_origin_dir(argv0)))
   .with_prog_origin(cli_prog_origin(cfg, cwd))

@@ -1,15 +1,17 @@
 ///|
 /// Shared execution budgets. jq 1.8.2 uses a 10,000-slot parse stack and a
-/// 10,000-level print limit; the remaining limits keep the CLI, MoonBit, and
-/// JS/TS surfaces on the same bounds.
+/// 10,000-level print limit. The default call depth stays conservative for
+/// embedded MoonBit and JS/TS hosts; the native CLI derives a larger budget
+/// from its reserved thread stack.
 
 ///|
 pub const DEFAULT_MAX_CALL_DEPTH : Int32 = 64
 
 ///|
 /// Safety budget for trampolined tail calls. Tail calls do not consume the
-/// recursive call-depth budget, so they get a separate cap.
-pub const DEFAULT_MAX_TAIL_CALL_STEPS : Int32 = 1000000
+/// recursive call-depth budget, so they get a separate cap far above jq's
+/// practical recursion depths.
+pub const DEFAULT_MAX_TAIL_CALL_STEPS : Int32 = 100000000
 
 ///|
 pub const MAX_PARSE_DEPTH : Int32 = 10000

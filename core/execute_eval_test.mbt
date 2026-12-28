@@ -414,6 +414,11 @@ test "tail calls trampoline without consuming call depth" {
 }
 
 ///|
+test "default tail call budget exceeds one million steps" {
+  @debug.assert_eq(@core.DEFAULT_MAX_TAIL_CALL_STEPS > 1000000, true)
+}
+
+///|
 test "tail calls propagate through generators, try, and label" {
   let null_json = Value::null()
   @debug.assert_eq(

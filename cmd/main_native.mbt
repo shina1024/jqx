@@ -1,5 +1,5 @@
 ///|
-fn main {
+fn run_cli_main() -> Int32 {
   let args = read_cli_args()
   cli_prepare_io(args)
   let result = execute_cli(
@@ -26,5 +26,14 @@ fn main {
   match result.exit_code {
     Some(code) => jqx_exit(code)
     None => ()
+  }
+  0
+}
+
+///|
+fn main {
+  let code = run_with_large_stack(run_cli_main)
+  if code != 0 {
+    jqx_exit(code)
   }
 }

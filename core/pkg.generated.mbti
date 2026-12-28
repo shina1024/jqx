@@ -9,7 +9,7 @@ import {
 // Values
 pub const DEFAULT_MAX_CALL_DEPTH : Int32 = 64
 
-pub const DEFAULT_MAX_TAIL_CALL_STEPS : Int32 = 1000000
+pub const DEFAULT_MAX_TAIL_CALL_STEPS : Int32 = 100000000
 
 pub const JSON_BUFFER_COMPACT_THRESHOLD : Int32 = 32768
 
