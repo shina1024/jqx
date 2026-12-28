@@ -206,7 +206,8 @@ test "parse args -L paths" {
 test "parse args -L missing value" {
   let args = ["jqx", "-L"]
   let parsed = parse_cli_args(args)
-  guard parsed is Err(msg) && msg == "missing argument for -L" else {
+  guard parsed is Err(msg) &&
+    msg == "-L takes a parameter: (e.g. -L /search/path or -L/search/path)" else {
     fail("expected missing argument error for -L")
   }
 }

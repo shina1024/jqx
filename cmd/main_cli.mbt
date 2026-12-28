@@ -12,6 +12,26 @@ fn usage_summary_line() -> String {
 }
 
 ///|
+fn cli_option_error_footer_lines() -> Array[String] {
+  [
+    "Use jqx --help for help with command-line options,", "or see the jq manpage, or online docs at https://jqlang.org",
+  ]
+}
+
+///|
+fn cli_option_error_lines(message : String) -> Array[String] {
+  let out = if message.has_prefix("-L takes a parameter") {
+    [message]
+  } else {
+    ["jqx: " + message]
+  }
+  for line in cli_option_error_footer_lines() {
+    out.push(line)
+  }
+  out
+}
+
+///|
 fn cli_help_text() -> String {
   "jqx - commandline JSON processor [version " +
   cli_version() +
@@ -60,6 +80,23 @@ fn cli_help_text() -> String {
   "  --                        terminates argument processing;\n\n" +
   "Named arguments are also available as $ARGS.named[], while\n" +
   "positional arguments are available as $ARGS.positional[].\n"
+}
+
+///|
+fn cli_help_text_lines() -> Array[String] {
+  let text = cli_help_text()
+  let out = []
+  let mut start = 0
+  for i in 0..<text.length() {
+    if text.unsafe_get(i).to_int().unsafe_to_char() == '\n' {
+      out.push(text.exact_view(start~, end=i).to_owned())
+      start = i + 1
+    }
+  }
+  if start < text.length() {
+    out.push(text.exact_view(start~).to_owned())
+  }
+  out
 }
 
 ///|
@@ -297,7 +334,7 @@ fn execute_cli_with_tty(
   guard parsed is Ok(cfg) else {
     return {
       stdout_text: None,
-      stderr_lines: ["jqx: error: " + parsed.unwrap_err(), usage_summary_line()],
+      stderr_lines: cli_option_error_lines(parsed.unwrap_err()),
       halt_message: None,
       exit_code: Some(cli_fault_exit_code(Usage)),
     }
@@ -326,6 +363,14 @@ fn execute_cli_with_tty(
       exit_code: Some(cli_exit_ok),
     }
   }
+  if cfg.from_file && !cfg.filter_provided {
+    return {
+      stdout_text: None,
+      stderr_lines: cli_help_text_lines(),
+      halt_message: None,
+      exit_code: Some(cli_fault_exit_code(Usage)),
+    }
+  }
   if cli_should_print_usage(cfg, stdin_is_tty) {
     return {
       stdout_text: None,
@@ -339,7 +384,7 @@ fn execute_cli_with_tty(
     Err(UsageError(message)) =>
       return {
         stdout_text: None,
-        stderr_lines: ["jqx: error: " + message, usage_summary_line()],
+        stderr_lines: cli_option_error_lines(message),
         halt_message: None,
         exit_code: Some(cli_fault_exit_code(Usage)),
       }
@@ -356,7 +401,7 @@ fn execute_cli_with_tty(
     Err(UsageError(message)) =>
       return {
         stdout_text: None,
-        stderr_lines: ["jqx: error: " + message, usage_summary_line()],
+        stderr_lines: cli_option_error_lines(message),
         halt_message: None,
         exit_code: Some(cli_fault_exit_code(Usage)),
       }
@@ -442,7 +487,10 @@ fn execute_cli_with_tty(
   fn flush_open_errors() {
     for message in feed.take_open_errors() {
       stderr_lines.push(format_error_message(message))
-      last_input_fault[0] = Some(Io)
+      match last_input_fault[0] {
+        Some(Io) => ()
+        _ => last_input_fault[0] = Some(Io)
+      }
     }
   }
   fn run_one(input : @lib.Value) {
@@ -489,7 +537,10 @@ fn execute_cli_with_tty(
           ),
         )
         invalid_output = true
-        last_input_fault[0] = Some(Runtime)
+        match last_input_fault[0] {
+          Some(Io) => ()
+          _ => last_input_fault[0] = Some(Runtime)
+        }
         break
       }
       last_output[0] = Some(value)
@@ -509,7 +560,11 @@ fn execute_cli_with_tty(
         stopped[0] = true
       }
       Some(err) => {
-        last_input_fault[0] = Some(cli_eval_error_fault(err))
+        let fault = cli_eval_error_fault(err)
+        match last_input_fault[0] {
+          Some(Io) => ()
+          _ => last_input_fault[0] = Some(fault)
+        }
         let (message, not_a_string) = match err {
           Thrown(value) =>
             match value {
@@ -561,12 +616,15 @@ fn execute_cli_with_tty(
         Ok(Some(input)) => {
           run_one(input)
           flush_open_errors()
-          if stopped[0] {
+          if stopped[0] || feed.had_open_error() {
             break
           }
         }
         Err(err) => {
-          last_input_fault[0] = Some(Parse)
+          match last_input_fault[0] {
+            Some(Io) => ()
+            _ => last_input_fault[0] = Some(Parse)
+          }
           stderr_lines.push(render_parse_error(err.to_string()))
           break
         }
@@ -574,8 +632,18 @@ fn execute_cli_with_tty(
     }
   }
   match halted[0] {
-    Some((code, halt_message)) =>
-      { stdout_text: None, stderr_lines, halt_message, exit_code: Some(code), }
+    Some((code, halt_message)) => {
+      let exit_code = match last_input_fault[0] {
+        Some(Io) => cli_fault_exit_code(Io)
+        _ => code
+      }
+      {
+        stdout_text: None,
+        stderr_lines,
+        halt_message,
+        exit_code: Some(exit_code),
+      }
+    }
     None => {
       let exit_code = match last_input_fault[0] {
         Some(kind) => Some(cli_fault_exit_code(kind))

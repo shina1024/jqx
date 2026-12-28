@@ -138,7 +138,7 @@ test "run cli native file operands report missing files lazily" {
     ["jqx", "-c", ".", "cmd/testdata/missing.json", "cmd/testdata/first.json"],
     "",
   )
-  @debug.assert_eq(first_missing.stdout_lines, ["1", "2"])
+  @debug.assert_eq(first_missing.stdout_lines, ["1"])
   @debug.assert_eq(first_missing.stderr_lines, [
     "jqx: error: Could not open file cmd/testdata/missing.json: No such file or directory",
   ])

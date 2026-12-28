@@ -1,7 +1,11 @@
 ///|
-fn read_cli_file_internal(path : String) -> String? {
+fn read_cli_file_internal(
+  path : String,
+  load_file~ : Bool = false,
+) -> Result[String, String] {
   ignore(path)
-  None
+  ignore(load_file)
+  Err("No such file or directory")
 }
 
 ///|

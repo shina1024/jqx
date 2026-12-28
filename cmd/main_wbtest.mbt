@@ -367,7 +367,7 @@ test "parse cli inputs raw lines keep empty records" {
 }
 
 ///|
-test "parse cli inputs raw lines trim crlf" {
+test "parse cli inputs raw lines preserve cr" {
   let cfg = {
     ..CliArgs::default(),
     raw: false,
@@ -385,7 +385,10 @@ test "parse cli inputs raw lines trim crlf" {
     inputs: [],
   }
   let parsed = parse_cli_inputs(cfg, "a\r\nb\r\n")
-  @debug.assert_eq(parsed, [@lib.Value::string("a"), @lib.Value::string("b")])
+  @debug.assert_eq(parsed, [
+    @lib.Value::string("a\r"),
+    @lib.Value::string("b\r"),
+  ])
 }
 
 ///|
@@ -470,12 +473,12 @@ test "run cli usage text uses jqx command" {
 }
 
 ///|
-test "run cli reports arg parse errors with short usage" {
+test "run cli reports option errors with jq footer" {
   let result = run_cli(["jqx", "-L"], "")
   @debug.assert_eq(result.stdout_lines, [])
   @debug.assert_eq(result.stderr_lines, [
-    "jqx: error: missing argument for -L",
-    usage_summary_line(),
+    "-L takes a parameter: (e.g. -L /search/path or -L/search/path)", "Use jqx --help for help with command-line options,",
+    "or see the jq manpage, or online docs at https://jqlang.org",
   ])
   @debug.assert_eq(exit_code_matches(result.exit_code, Some(2)), true)
 }
@@ -1291,14 +1294,14 @@ test "run cli binds named and positional arguments" {
   let bad_argjson = run_cli(["jqx", "-n", "--argjson", "x", "{bad}", "$x"], "")
   @debug.assert_eq(bad_argjson.stdout_lines, [])
   @debug.assert_eq(bad_argjson.stderr_lines, [
-    "jqx: error: invalid JSON text passed to --argjson",
-    usage_summary_line(),
+    "jqx: invalid JSON text passed to --argjson", "Use jqx --help for help with command-line options,",
+    "or see the jq manpage, or online docs at https://jqlang.org",
   ])
   @debug.assert_eq(bad_argjson.exit_code, Some(2))
   let bad_jsonargs = run_cli(["jqx", "-n", "--jsonargs", "$ARGS", "1", "b"], "")
   @debug.assert_eq(bad_jsonargs.stderr_lines, [
-    "jqx: error: invalid JSON text passed to --jsonargs",
-    usage_summary_line(),
+    "jqx: invalid JSON text passed to --jsonargs", "Use jqx --help for help with command-line options,",
+    "or see the jq manpage, or online docs at https://jqlang.org",
   ])
   @debug.assert_eq(bad_jsonargs.exit_code, Some(2))
 }
@@ -1359,8 +1362,8 @@ test "run cli rejects --indent=2 like jq" {
   let result = run_cli(["jqx", "--indent=2", "."], "null")
   @debug.assert_eq(result.stdout_lines, [])
   @debug.assert_eq(result.stderr_lines, [
-    "jqx: error: unknown option: --indent=2",
-    usage_summary_line(),
+    "jqx: Unknown option --indent=2", "Use jqx --help for help with command-line options,",
+    "or see the jq manpage, or online docs at https://jqlang.org",
   ])
   @debug.assert_eq(result.exit_code, Some(2))
 }

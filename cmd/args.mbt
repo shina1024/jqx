@@ -190,7 +190,9 @@ fn parse_cli_args(args : Array[String]) -> Result[CliArgs, String] {
         "--library-path" => {
           idx += 1
           if idx >= args.length() {
-            return Err("missing argument for -L")
+            return Err(
+              "-L takes a parameter: (e.g. -L /search/path or -L/search/path)",
+            )
           }
           cfg.module_search_paths.push(args[idx])
         }
@@ -213,7 +215,7 @@ fn parse_cli_args(args : Array[String]) -> Result[CliArgs, String] {
         "--slurpfile" => {
           if idx + 2 >= args.length() {
             return Err(
-              "--slurpfile takes two parameters (e.g. --slurpfile varname file)",
+              "--slurpfile takes two parameters (e.g. --slurpfile varname filename)",
             )
           }
           cfg.named_args.push(NamedSlurpFile(args[idx + 1], args[idx + 2]))
@@ -222,13 +224,13 @@ fn parse_cli_args(args : Array[String]) -> Result[CliArgs, String] {
         "--rawfile" => {
           if idx + 2 >= args.length() {
             return Err(
-              "--rawfile takes two parameters (e.g. --rawfile varname file)",
+              "--rawfile takes two parameters (e.g. --rawfile varname filename)",
             )
           }
           cfg.named_args.push(NamedRawFile(args[idx + 1], args[idx + 2]))
           idx += 2
         }
-        _ => return Err("unknown option: " + a)
+        _ => return Err("Unknown option " + a)
       }
       idx += 1
       continue
@@ -262,7 +264,9 @@ fn parse_cli_args(args : Array[String]) -> Result[CliArgs, String] {
           } else {
             idx += 1
             if idx >= args.length() {
-              return Err("missing argument for -L")
+              return Err(
+                "-L takes a parameter: (e.g. -L /search/path or -L/search/path)",
+              )
             }
             cfg.module_search_paths.push(args[idx])
           }
@@ -270,7 +274,7 @@ fn parse_cli_args(args : Array[String]) -> Result[CliArgs, String] {
           continue
         }
         'f' => cfg.from_file = true
-        _ => return Err("unknown option: -" + ch.to_string())
+        _ => return Err("Unknown option -" + ch.to_string())
       }
       pos += 1
     }
