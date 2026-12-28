@@ -269,6 +269,12 @@ fn compare_json(
         match (left, right) {
           (JNull, JNull) | (JFalse, JFalse) | (JTrue, JTrue) => ()
           (Number(x, rx), Number(y, ry)) => {
+            if x != x {
+              return -1
+            }
+            if y != y {
+              return 1
+            }
             let cmp = match (rx, ry) {
               (Some(a), Some(b)) =>
                 match decimal_compare_repr(a, b) {

@@ -369,23 +369,28 @@ fn json_compare_pair(
   max_depth : Int32,
 ) -> Value raise EvalError {
   match (a, b) {
-    (Number(x, rx), Number(y, ry)) => {
-      let decimal_cmp = match (rx, ry) {
-        (Some(a), Some(b)) => decimal_compare_repr(a, b)
-        _ => None
+    (Number(x, rx), Number(y, ry)) =>
+      if x != x {
+        Value::boolean(op == "<" || op == "<=")
+      } else if y != y {
+        Value::boolean(op == ">" || op == ">=")
+      } else {
+        let decimal_cmp = match (rx, ry) {
+          (Some(a), Some(b)) => decimal_compare_repr(a, b)
+          _ => None
+        }
+        let ok = match (op, decimal_cmp) {
+          ("<", Some(cmp)) => cmp < 0
+          ("<=", Some(cmp)) => cmp <= 0
+          (">", Some(cmp)) => cmp > 0
+          (_, Some(cmp)) => cmp >= 0
+          ("<", None) => x < y
+          ("<=", None) => x <= y
+          (">", None) => x > y
+          _ => x >= y
+        }
+        Value::boolean(ok)
       }
-      let ok = match (op, decimal_cmp) {
-        ("<", Some(cmp)) => cmp < 0
-        ("<=", Some(cmp)) => cmp <= 0
-        (">", Some(cmp)) => cmp > 0
-        (_, Some(cmp)) => cmp >= 0
-        ("<", None) => x < y
-        ("<=", None) => x <= y
-        (">", None) => x > y
-        _ => x >= y
-      }
-      Value::boolean(ok)
-    }
     _ => Value::boolean(compare_ok(op, compare_json(a, b, max_depth~)))
   }
 }
@@ -421,32 +426,35 @@ fn json_arith_pair(
 ) -> Value raise EvalError {
   match (a, b) {
     (Number(x, _), Number(y, _)) => {
-      fn modulo_operand(n : Double) -> Double {
-        if n == @double.infinity {
-          9223372036854775807.0
-        } else if n == @double.neg_infinity {
-          -9223372036854775808.0
+      fn modulo_operand(n : Double) -> Int64 {
+        if n < -9223372036854775808.0 {
+          -9223372036854775807L - 1L
+        } else if n >= 9223372036854775808.0 {
+          9223372036854775807L
         } else {
-          n
+          n.to_int64()
         }
       }
       let v = match op {
         "-" => x - y
         "*" => x * y
         "%" => {
+          if x != x || y != y {
+            return json_number_value(@double.infinity - @double.infinity)
+          }
           let mx = modulo_operand(x)
           let my = modulo_operand(y)
-          if my == 0.0 {
+          if my == 0L {
             raise TypeError(
               json_type_with_value(a) +
               " and " +
               json_type_with_value(b) +
               " cannot be divided (remainder) because the divisor is zero",
             )
-          } else if x == @double.neg_infinity && y == @double.infinity {
-            -1.0
+          } else if my == -1L {
+            0.0
           } else {
-            mx.mod(my)
+            (mx % my).to_double()
           }
         }
         _ =>

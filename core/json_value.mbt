@@ -136,6 +136,10 @@ fn json_equal(a : Value, b : Value) -> Bool {
     let left = current.0
     let right = current.1
     let depth = current.2
+    match (left, right) {
+      (Number(x, _), Number(y, _)) => if x != x || y != y { return false }
+      _ => ()
+    }
     if physical_equal(left, right) {
       continue
     }
@@ -198,6 +202,10 @@ fn json_equal_checked(
     let left = current.0
     let right = current.1
     let depth = current.2
+    match (left, right) {
+      (Number(x, _), Number(y, _)) => if x != x || y != y { return false }
+      _ => ()
+    }
     if physical_equal(left, right) {
       continue
     }

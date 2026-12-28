@@ -4,6 +4,29 @@ fn builtin_number_is_normal(n : Double) -> Bool {
 }
 
 ///|
+fn jq_round_double(x : Double) -> Double {
+  if !x.is_finite() {
+    return x
+  }
+  let f = x.floor()
+  let diff = x - f
+  let rounded = if diff < 0.5 {
+    f
+  } else if diff > 0.5 {
+    f + 1.0
+  } else if x >= 0.0 {
+    f + 1.0
+  } else {
+    f
+  }
+  if rounded == 0.0 && x < 0.0 {
+    -0.0
+  } else {
+    rounded
+  }
+}
+
+///|
 fn dispatch_nullary_numeric_builtin(
   runtime : RuntimeContext,
   name : String,
@@ -51,7 +74,7 @@ fn dispatch_nullary_numeric_builtin(
     "ceil" => [json_number_value(call_require_number(name, input).ceil())]
     "trunc" => [json_number_value(call_require_number(name, input).trunc())]
     "round" =>
-      [json_number_value(@math.round(call_require_number(name, input)))]
+      [json_number_value(jq_round_double(call_require_number(name, input)))]
     "rint" =>
       [json_number_value(math_extra_rint(call_require_number(name, input)))]
     "nearbyint" =>

@@ -2898,4 +2898,46 @@
     "filter": "walk(if type == \"number\" then ., .+1 else . end)",
     "input": "{\"a\":1,\"b\":2}",
     "compat_status": "pass"
+  },
+  {
+    "name": "modulo-fractional-and-infinite",
+    "filter": "[(5.5 % 2), (5 % 2.5), ((-5.5) % 2), (5.5 % (-2)), ((-5.5) % (-2)), (infinite % 3), (3 % infinite)]",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "modulo-negative-infinite",
+    "filter": "[(-infinite % 3), (3 % -infinite), (infinite % -infinite), (-infinite % infinite), (infinite % infinite)]",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "modulo-nan",
+    "filter": "[(nan % 2), (2 % nan), (nan % 0)]",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "nan-relational-comparison",
+    "filter": "[nan < 1, nan <= 1, nan > 1, nan >= 1, nan == nan, nan != nan]",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "nan-sort-order",
+    "filter": "[nan, -infinite, -1, 0, 1, infinite] | sort",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "nan-min-max-unique",
+    "filter": "[[1,nan,0] | min, max, unique]",
+    "input": "null",
+    "compat_status": "pass"
+  },
+  {
+    "name": "round-half-away-from-zero",
+    "filter": "[(-2.5), (-1.5), (-0.5), (0.5), (1.5), (2.5)] | map(round)",
+    "input": "null",
+    "compat_status": "pass"
   }]
