@@ -436,7 +436,9 @@ fn regex_compile_pattern_uncached(
   let longest = split_regex_flag_enabled(flags, 'l')
   let use_fast = !longest &&
     !regex_pattern_may_need_multi_fold(pattern, flags) &&
-    !pattern.contains("\\u")
+    !pattern.contains("\\u") &&
+    !pattern.contains("(?<=") &&
+    !pattern.contains("(?<!")
   if use_fast {
     let (fast, fast_error) = regex_compile_fast_pattern_result(pattern, flags)
     match fast {

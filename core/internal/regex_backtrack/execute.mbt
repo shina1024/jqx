@@ -30,9 +30,19 @@ pub fn MatchResult::capture(
 }
 
 ///|
+priv struct CaptureRecord {
+  group : Int32
+  depth : Int32
+  start : Int32
+  end_ : Int32
+}
+
+///|
 priv struct SubMatch {
   end_pos : Int32
   caps : Array[Int32]
+  history : Array[CaptureRecord]
+  right_limit : Int32
 }
 
 ///|
@@ -40,6 +50,16 @@ priv struct Choice {
   pc : Int32
   pos : Int32
   caps : Array[Int32]
+  history : Array[CaptureRecord]
+  right_limit : Int32
+}
+
+///|
+priv struct RepeatState {
+  pos : Int32
+  caps : Array[Int32]
+  history : Array[CaptureRecord]
+  right_limit : Int32
 }
 
 ///|
@@ -55,6 +75,7 @@ priv struct VmContext {
   input : Array[Char]
   search_start : Int32
   word : RecharSet
+  has_level : Bool
   mut remaining : Int32
 }
 
@@ -74,6 +95,7 @@ fn assertion_holds(
   pos : Int32,
   search_start : Int32,
   word : RecharSet,
+  right_limit : Int32,
 ) -> Bool {
   let len = input.length()
   match kind {
@@ -85,29 +107,21 @@ fn assertion_holds(
       pos == 0 || (pos > 0 && pos < len && input[pos - 1].to_int() == 0x0A)
     EndOfLine => pos == len || (pos < len && input[pos].to_int() == 0x0A)
     WordBoundary =>
-      is_word_at(input, pos - 1, word) != is_word_at(input, pos, word)
+      if pos == 0 {
+        pos < right_limit && is_word_at(input, pos, word)
+      } else {
+        is_word_at(input, pos - 1, word) != is_word_at(input, pos, word)
+      }
     NotWordBoundary =>
-      is_word_at(input, pos - 1, word) == is_word_at(input, pos, word)
+      if pos == 0 {
+        !(pos < right_limit && is_word_at(input, pos, word))
+      } else {
+        is_word_at(input, pos - 1, word) == is_word_at(input, pos, word)
+      }
     GraphemeBoundary => @regex_unicode.is_grapheme_boundary(input, pos)
     NotGraphemeBoundary => !@regex_unicode.is_grapheme_boundary(input, pos)
     SearchStart => pos == search_start
   }
-}
-
-///|
-fn find_backref_group(
-  groups : ReadOnlyArray[Int32],
-  caps : Array[Int32],
-) -> Int32? {
-  let mut i = groups.length() - 1
-  while i >= 0 {
-    let group = groups[i]
-    if caps[group * 2] >= 0 {
-      return Some(group)
-    }
-    i -= 1
-  }
-  None
 }
 
 ///|
@@ -183,6 +197,75 @@ fn backref_match_len(
 }
 
 ///|
+fn match_backref_groups(
+  input : Array[Char],
+  pos : Int32,
+  groups : ReadOnlyArray[Int32],
+  caps : Array[Int32],
+  caseless : Bool,
+  right_limit : Int32,
+) -> Int32? {
+  for group in groups {
+    let start_slot = group * 2
+    if start_slot + 1 < caps.length() {
+      let start = caps[start_slot]
+      let end_ = caps[start_slot + 1]
+      if start >= 0 && end_ >= start {
+        match backref_match_len(input, pos, start, end_, caseless) {
+          Some(len) if pos + len <= right_limit => return Some(pos + len)
+          _ => ()
+        }
+      }
+    }
+  }
+  None
+}
+
+///|
+fn capture_record_matches_group(
+  record : CaptureRecord,
+  groups : ReadOnlyArray[Int32],
+) -> Bool {
+  for group in groups {
+    if record.group == group {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn find_level_capture(
+  groups : ReadOnlyArray[Int32],
+  level : Int32,
+  history : Array[CaptureRecord],
+) -> CaptureRecord? {
+  let mut i = history.length() - 1
+  while i >= 0 {
+    let record = history[i]
+    if record.depth == level && capture_record_matches_group(record, groups) {
+      return Some(record)
+    }
+    i -= 1
+  }
+  None
+}
+
+///|
+fn has_level_capture(
+  groups : ReadOnlyArray[Int32],
+  level : Int32,
+  history : Array[CaptureRecord],
+) -> Bool {
+  for record in history {
+    if record.depth == level && capture_record_matches_group(record, groups) {
+      return true
+    }
+  }
+  false
+}
+
+///|
 fn merge_sub_caps(
   outer_caps : Array[Int32],
   sub_caps : Array[Int32],
@@ -194,14 +277,81 @@ fn merge_sub_caps(
 }
 
 ///|
+fn merge_call_caps(
+  outer_caps : Array[Int32],
+  sub_caps : Array[Int32],
+) -> Array[Int32] {
+  let merged = merge_sub_caps(outer_caps, sub_caps)
+  let mut group = 1
+  while group * 2 + 1 < outer_caps.length() {
+    let start_slot = group * 2
+    let end_slot = start_slot + 1
+    if outer_caps[start_slot] >= 0 && outer_caps[end_slot] < 0 {
+      merged[start_slot] = outer_caps[start_slot]
+      merged[end_slot] = outer_caps[end_slot]
+    }
+    group += 1
+  }
+  merged
+}
+
+///|
+fn group_captured(groups : ReadOnlyArray[Int32], caps : Array[Int32]) -> Bool {
+  for group in groups {
+    if group * 2 < caps.length() && caps[group * 2] >= 0 {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn absent_limit(
+  vm : VmContext,
+  sub : Int32,
+  pos : Int32,
+  caps : Array[Int32],
+  history : Array[CaptureRecord],
+  depth : Int32,
+  right_limit : Int32,
+  call_depth : Int32,
+) -> Int32 {
+  let len = vm.input.length()
+  let end_limit = if right_limit < len { right_limit } else { len }
+  let mut start = pos
+  while start <= end_limit {
+    let results = run_program(
+      vm,
+      sub,
+      start,
+      caps.copy(),
+      history.copy(),
+      None,
+      First,
+      depth + 1,
+      right_limit,
+      call_depth,
+    )
+    if results.length() > 0 {
+      return start
+    }
+    start += 1
+  }
+  end_limit
+}
+
+///|
 fn run_program(
   vm : VmContext,
   program_id : Int32,
   start_pos : Int32,
   initial_caps : Array[Int32],
+  initial_history : Array[CaptureRecord],
   required_end : Int32?,
   mode : RunMode,
   depth : Int32,
+  initial_right_limit : Int32,
+  call_depth : Int32,
 ) -> Array[SubMatch] {
   if depth > MAX_VM_DEPTH || vm.remaining <= 0 {
     return []
@@ -210,6 +360,8 @@ fn run_program(
   let mut pc = 0
   let mut pos = start_pos
   let mut caps = initial_caps.copy()
+  let mut history = initial_history.copy()
+  let mut right_limit = initial_right_limit
   let stack : Array[Choice] = []
   let results : Array[SubMatch] = []
   let mut best : SubMatch? = None
@@ -222,7 +374,9 @@ fn run_program(
     let mut step_ok = true
     match program[pc] {
       Char(set) =>
-        if pos < vm.input.length() && set.contains(vm.input[pos].to_int()) {
+        if pos < right_limit &&
+          pos < vm.input.length() &&
+          set.contains(vm.input[pos].to_int()) {
           pos += 1
           pc += 1
         } else {
@@ -230,14 +384,21 @@ fn run_program(
         }
       GraphemeCluster =>
         match @regex_unicode.grapheme_cluster_end(vm.input, pos) {
-          Some(end_) => {
+          Some(end_) if end_ <= right_limit => {
             pos = end_
             pc += 1
           }
-          None => step_ok = false
+          _ => step_ok = false
         }
       Assert(kind) =>
-        if assertion_holds(kind, vm.input, pos, vm.search_start, vm.word) {
+        if assertion_holds(
+            kind,
+            vm.input,
+            pos,
+            vm.search_start,
+            vm.word,
+            right_limit,
+          ) {
           pc += 1
         } else {
           step_ok = false
@@ -245,27 +406,324 @@ fn run_program(
       Save(slot) =>
         if slot >= 0 && slot < caps.length() {
           caps[slot] = pos
+          if vm.has_level && (slot & 1) == 1 {
+            let group = slot / 2
+            if group > 0 {
+              let start = caps[slot - 1]
+              if start >= 0 {
+                history.push({ group, depth: call_depth, start, end_: pos, })
+              }
+            }
+          }
           pc += 1
         } else {
           step_ok = false
         }
       Backref(groups, caseless) =>
-        match find_backref_group(groups, caps) {
-          Some(group) => {
-            let start = caps[group * 2]
-            let end_ = caps[group * 2 + 1]
-            match backref_match_len(vm.input, pos, start, end_, caseless) {
-              Some(len) => {
-                pos += len
-                pc += 1
-              }
-              None => step_ok = false
-            }
+        match
+          match_backref_groups(
+            vm.input,
+            pos,
+            groups,
+            caps,
+            caseless,
+            right_limit,
+          ) {
+          Some(next_pos) => {
+            pos = next_pos
+            pc += 1
           }
           None => step_ok = false
         }
+      BackrefLevel(groups, level, caseless) =>
+        match find_level_capture(groups, level, history) {
+          Some(record) =>
+            match
+              backref_match_len(
+                vm.input,
+                pos,
+                record.start,
+                record.end_,
+                caseless,
+              ) {
+              Some(len) if pos + len <= right_limit => {
+                pos += len
+                pc += 1
+              }
+              _ => step_ok = false
+            }
+          None => step_ok = false
+        }
+      Call(sub) => {
+        let sub_results = run_program(
+          vm,
+          sub,
+          pos,
+          caps.copy(),
+          history.copy(),
+          None,
+          All(LOOK_RESULT_LIMIT),
+          depth + 1,
+          right_limit,
+          call_depth + 1,
+        )
+        if sub_results.length() == 0 {
+          step_ok = false
+        } else {
+          let mut i = sub_results.length() - 1
+          while i >= 1 {
+            let result = sub_results[i]
+            let merged = merge_call_caps(caps, result.caps)
+            stack.push({
+              pc: pc + 1,
+              pos: result.end_pos,
+              caps: merged,
+              history: result.history.copy(),
+              right_limit: result.right_limit,
+            })
+            i -= 1
+          }
+          let first = sub_results[0]
+          caps = merge_call_caps(caps, first.caps)
+          history = first.history.copy()
+          pos = first.end_pos
+          right_limit = first.right_limit
+          pc += 1
+        }
+      }
+      ConditionalRef(groups, then_id, else_id) => {
+        let branch = if group_captured(groups, caps) {
+          then_id
+        } else {
+          else_id
+        }
+        let sub_results = run_program(
+          vm,
+          branch,
+          pos,
+          caps.copy(),
+          history.copy(),
+          None,
+          All(LOOK_RESULT_LIMIT),
+          depth + 1,
+          right_limit,
+          call_depth,
+        )
+        if sub_results.length() == 0 {
+          step_ok = false
+        } else {
+          let mut i = sub_results.length() - 1
+          while i >= 1 {
+            let result = sub_results[i]
+            let merged = merge_sub_caps(caps, result.caps)
+            stack.push({
+              pc: pc + 1,
+              pos: result.end_pos,
+              caps: merged,
+              history: result.history.copy(),
+              right_limit: result.right_limit,
+            })
+            i -= 1
+          }
+          let first = sub_results[0]
+          caps = merge_sub_caps(caps, first.caps)
+          history = first.history.copy()
+          pos = first.end_pos
+          right_limit = first.right_limit
+          pc += 1
+        }
+      }
+      ConditionalRefLevel(groups, level, then_id, else_id) => {
+        let branch = if has_level_capture(groups, level, history) {
+          then_id
+        } else {
+          else_id
+        }
+        let sub_results = run_program(
+          vm,
+          branch,
+          pos,
+          caps.copy(),
+          history.copy(),
+          None,
+          All(LOOK_RESULT_LIMIT),
+          depth + 1,
+          right_limit,
+          call_depth,
+        )
+        if sub_results.length() == 0 {
+          step_ok = false
+        } else {
+          let mut i = sub_results.length() - 1
+          while i >= 1 {
+            let result = sub_results[i]
+            let merged = merge_sub_caps(caps, result.caps)
+            stack.push({
+              pc: pc + 1,
+              pos: result.end_pos,
+              caps: merged,
+              history: result.history.copy(),
+              right_limit: result.right_limit,
+            })
+            i -= 1
+          }
+          let first = sub_results[0]
+          caps = merge_sub_caps(caps, first.caps)
+          history = first.history.copy()
+          pos = first.end_pos
+          right_limit = first.right_limit
+          pc += 1
+        }
+      }
+      Conditional(condition_id, then_id, else_id) => {
+        let condition_results = run_program(
+          vm,
+          condition_id,
+          pos,
+          caps.copy(),
+          history.copy(),
+          None,
+          First,
+          depth + 1,
+          right_limit,
+          call_depth,
+        )
+        let branch = if condition_results.length() > 0 {
+          then_id
+        } else {
+          else_id
+        }
+        let branch_pos = if condition_results.length() > 0 {
+          condition_results[0].end_pos
+        } else {
+          pos
+        }
+        let branch_caps = if condition_results.length() > 0 {
+          merge_sub_caps(caps, condition_results[0].caps)
+        } else {
+          caps.copy()
+        }
+        let branch_right_limit = if condition_results.length() > 0 {
+          condition_results[0].right_limit
+        } else {
+          right_limit
+        }
+        let branch_history = if condition_results.length() > 0 {
+          condition_results[0].history.copy()
+        } else {
+          history.copy()
+        }
+        let sub_results = run_program(
+          vm,
+          branch,
+          branch_pos,
+          branch_caps,
+          branch_history,
+          None,
+          All(LOOK_RESULT_LIMIT),
+          depth + 1,
+          branch_right_limit,
+          call_depth,
+        )
+        if sub_results.length() == 0 {
+          step_ok = false
+        } else {
+          let mut i = sub_results.length() - 1
+          while i >= 1 {
+            let result = sub_results[i]
+            let merged = merge_sub_caps(caps, result.caps)
+            stack.push({
+              pc: pc + 1,
+              pos: result.end_pos,
+              caps: merged,
+              history: result.history.copy(),
+              right_limit: result.right_limit,
+            })
+            i -= 1
+          }
+          let first = sub_results[0]
+          caps = merge_sub_caps(caps, first.caps)
+          history = first.history.copy()
+          pos = first.end_pos
+          right_limit = first.right_limit
+          pc += 1
+        }
+      }
+      Absent(sub) => {
+        let limit = absent_limit(
+          vm, sub, pos, caps, history, depth, right_limit, call_depth,
+        )
+        let mut end_ = pos
+        while end_ < limit {
+          stack.push({
+            pc: pc + 1,
+            pos: end_,
+            caps: caps.copy(),
+            history: history.copy(),
+            right_limit,
+          })
+          end_ += 1
+        }
+        pos = limit
+        pc += 1
+      }
+      AbsentExpr(absent_sub, expr_sub) => {
+        let limit = absent_limit(
+          vm, absent_sub, pos, caps, history, depth, right_limit, call_depth,
+        )
+        let sub_results = run_program(
+          vm,
+          expr_sub,
+          pos,
+          caps.copy(),
+          history.copy(),
+          None,
+          All(LOOK_RESULT_LIMIT),
+          depth + 1,
+          limit,
+          call_depth,
+        )
+        if sub_results.length() == 0 {
+          step_ok = false
+        } else {
+          let mut i = sub_results.length() - 1
+          while i >= 1 {
+            let result = sub_results[i]
+            let merged = merge_sub_caps(caps, result.caps)
+            stack.push({
+              pc: pc + 1,
+              pos: result.end_pos,
+              caps: merged,
+              history: result.history.copy(),
+              right_limit,
+            })
+            i -= 1
+          }
+          let first = sub_results[0]
+          caps = merge_sub_caps(caps, first.caps)
+          history = first.history.copy()
+          pos = first.end_pos
+          pc += 1
+        }
+      }
+      AbsentStopper(absent_sub) => {
+        right_limit = absent_limit(
+          vm, absent_sub, pos, caps, history, depth, right_limit, call_depth,
+        )
+        pc += 1
+      }
+      RangeClear => {
+        right_limit = vm.input.length()
+        pc += 1
+      }
       Split(pc1, pc2) => {
-        stack.push({ pc: pc2, pos, caps: caps.copy(), })
+        stack.push({
+          pc: pc2,
+          pos,
+          caps: caps.copy(),
+          history: history.copy(),
+          right_limit,
+        })
         pc = pc1
       }
       Jump(target) => pc = target
@@ -275,9 +733,12 @@ fn run_program(
           sub,
           pos,
           caps.copy(),
+          history.copy(),
           None,
           All(LOOK_RESULT_LIMIT),
           depth + 1,
+          right_limit,
+          call_depth,
         )
         if negative {
           if sub_results.length() > 0 {
@@ -291,10 +752,18 @@ fn run_program(
           let mut i = sub_results.length() - 1
           while i >= 1 {
             let merged = merge_sub_caps(caps, sub_results[i].caps)
-            stack.push({ pc: pc + 1, pos, caps: merged, })
+            stack.push({
+              pc: pc + 1,
+              pos,
+              caps: merged,
+              history: sub_results[i].history.copy(),
+              right_limit: sub_results[i].right_limit,
+            })
             i -= 1
           }
           caps = merge_sub_caps(caps, sub_results[0].caps)
+          history = sub_results[0].history.copy()
+          right_limit = sub_results[0].right_limit
           pc += 1
         }
       }
@@ -308,9 +777,12 @@ fn run_program(
               sub,
               start,
               caps.copy(),
+              history.copy(),
               Some(pos),
               First,
               depth + 1,
+              right_limit,
+              call_depth,
             )
             if sub_results.length() > 0 {
               found = true
@@ -332,9 +804,12 @@ fn run_program(
               sub,
               start,
               caps.copy(),
+              history.copy(),
               Some(pos),
               All(LOOK_RESULT_LIMIT),
               depth + 1,
+              right_limit,
+              call_depth,
             )
             for result in sub_results {
               if all.length() < LOOK_RESULT_LIMIT {
@@ -349,10 +824,17 @@ fn run_program(
             let mut i = all.length() - 1
             while i >= 1 {
               let merged = merge_sub_caps(caps, all[i].caps)
-              stack.push({ pc: pc + 1, pos, caps: merged, })
+              stack.push({
+                pc: pc + 1,
+                pos,
+                caps: merged,
+                history: all[i].history.copy(),
+                right_limit,
+              })
               i -= 1
             }
             caps = merge_sub_caps(caps, all[0].caps)
+            history = all[0].history.copy()
             pc += 1
           }
         }
@@ -362,26 +844,33 @@ fn run_program(
           sub,
           pos,
           caps.copy(),
+          history.copy(),
           None,
           First,
           depth + 1,
+          right_limit,
+          call_depth,
         )
         if sub_results.length() == 0 {
           step_ok = false
         } else {
           let result = sub_results[0]
           caps = merge_sub_caps(caps, result.caps)
+          history = result.history.copy()
           pos = result.end_pos
+          right_limit = result.right_limit
           pc += 1
         }
       }
       Repeat(sub, min, max, greedy, possessive) => {
-        let levels = repeat_levels(vm, sub, pos, caps, min, max, depth)
+        let levels = repeat_levels(
+          vm, sub, pos, caps, history, right_limit, min, max, depth, call_depth,
+        )
         let max_level = levels.length() - 1
         if max_level < min {
           step_ok = false
         } else {
-          let ordered : Array[(Int32, Array[Int32])] = []
+          let ordered : Array[RepeatState] = []
           if greedy {
             let mut count = max_level
             while count >= min {
@@ -406,12 +895,20 @@ fn run_program(
               let mut i = ordered.length() - 1
               while i >= 1 {
                 let state = ordered[i]
-                stack.push({ pc: pc + 1, pos: state.0, caps: state.1, })
+                stack.push({
+                  pc: pc + 1,
+                  pos: state.pos,
+                  caps: state.caps,
+                  history: state.history.copy(),
+                  right_limit: state.right_limit,
+                })
                 i -= 1
               }
             }
-            pos = ordered[0].0
-            caps = ordered[0].1
+            pos = ordered[0].pos
+            caps = ordered[0].caps
+            history = ordered[0].history.copy()
+            right_limit = ordered[0].right_limit
             pc += 1
           }
         }
@@ -422,14 +919,23 @@ fn run_program(
       }
       Fail => step_ok = false
       Match => {
-        let accept = match required_end {
-          Some(end_) => pos == end_
-          None => true
+        let accept = if pos <= right_limit {
+          match required_end {
+            Some(end_) => pos == end_
+            None => true
+          }
+        } else {
+          false
         }
         if accept {
           let matched_caps = caps.copy()
           matched_caps[1] = pos
-          let result : SubMatch = { end_pos: pos, caps: matched_caps, }
+          let result : SubMatch = {
+            end_pos: pos,
+            caps: matched_caps,
+            history: history.copy(),
+            right_limit,
+          }
           match mode {
             First => {
               results.push(result)
@@ -459,6 +965,8 @@ fn run_program(
           pc = choice.pc
           pos = choice.pos
           caps = choice.caps
+          history = choice.history
+          right_limit = choice.right_limit
         }
         None => break
       }
@@ -480,36 +988,54 @@ fn repeat_levels(
   sub : Int32,
   start_pos : Int32,
   initial_caps : Array[Int32],
+  initial_history : Array[CaptureRecord],
+  initial_right_limit : Int32,
   min : Int32,
   max : Int32,
   depth : Int32,
-) -> Array[Array[(Int32, Array[Int32])]] {
-  let levels : Array[Array[(Int32, Array[Int32])]] = []
-  let level0 : Array[(Int32, Array[Int32])] = [(start_pos, initial_caps.copy())]
+  call_depth : Int32,
+) -> Array[Array[RepeatState]] {
+  let levels : Array[Array[RepeatState]] = []
+  let level0 : Array[RepeatState] = [
+    {
+      pos: start_pos,
+      caps: initial_caps.copy(),
+      history: initial_history.copy(),
+      right_limit: initial_right_limit,
+    },
+  ]
   levels.push(level0)
   let max_count = if max >= 0 { max } else { vm.input.length() + 1 + min }
   let mut count = 1
   while count <= max_count {
     let prev = levels[count - 1]
-    let next : Array[(Int32, Array[Int32])] = []
+    let next : Array[RepeatState] = []
     for state in prev {
-      let state_pos = state.0
-      let state_caps = state.1
       let sub_results = run_program(
         vm,
         sub,
-        state_pos,
-        state_caps.copy(),
+        state.pos,
+        state.caps.copy(),
+        state.history.copy(),
         None,
         All(REPEAT_RESULT_LIMIT),
         depth + 1,
+        state.right_limit,
+        call_depth,
       )
       for result in sub_results {
-        if result.end_pos == state_pos && count > min {
+        if result.end_pos == state.pos &&
+          result.right_limit == state.right_limit &&
+          count > min {
           continue
         }
         let merged = merge_sub_caps(initial_caps, result.caps)
-        next.push((result.end_pos, merged))
+        next.push({
+          pos: result.end_pos,
+          caps: merged,
+          history: result.history.copy(),
+          right_limit: result.right_limit,
+        })
         if next.length() >= REPEAT_STATE_LIMIT {
           break
         }
@@ -545,6 +1071,7 @@ pub fn find_at(
     input,
     search_start,
     word: compiled.word,
+    has_level: compiled.has_level,
     remaining: MAX_VM_STEPS,
   }
   let mode = if longest { Longest } else { First }
@@ -553,8 +1080,11 @@ pub fn find_at(
     compiled.main_id,
     start_pos,
     caps,
+    [],
     None,
     mode,
+    0,
+    input.length(),
     0,
   )
   if results.length() == 0 {
