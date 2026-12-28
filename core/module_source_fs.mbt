@@ -2,6 +2,7 @@
 priv struct ModuleFileSource {
   source : String
   directory : String
+  path : String
 }
 
 ///|
@@ -143,8 +144,17 @@ fn load_module_source_from_filesystem(
   let candidates = module_candidate_paths(module_name, search_dirs, suffix)
   for path in candidates {
     match module_source_read_file(path) {
-      Some(source) =>
-        return Some({ source, directory: module_path_parent(path), })
+      Some(source) => {
+        let resolved = match module_source_realpath(path) {
+          Some(path) => path
+          None => path
+        }
+        return Some({
+          source,
+          directory: module_path_parent(resolved),
+          path: resolved,
+        })
+      }
       None => ()
     }
   }
@@ -163,6 +173,7 @@ pub fn filesystem_module_loader() -> (String, Array[String]) -> ModuleSource? {
           ModuleSource::new(
             source=file_source.source,
             directory=file_source.directory,
+            path=file_source.path,
           ),
         )
       None => None
@@ -182,6 +193,7 @@ pub fn filesystem_data_loader() -> (String, Array[String]) -> ModuleSource? {
           ModuleSource::new(
             source=file_source.source,
             directory=file_source.directory,
+            path=file_source.path,
           ),
         )
       None => None

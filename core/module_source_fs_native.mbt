@@ -15,6 +15,15 @@ extern "c" fn module_source_file_read_ffi(
 ) -> Int32 = "jqx_read_file_into_ffi"
 
 ///|
+#borrow(path, out)
+extern "c" fn module_source_realpath_ffi(
+  path : Bytes,
+  path_len : Int32,
+  out : Bytes,
+  out_len : Int32,
+) -> Int32 = "jqx_realpath_ffi"
+
+///|
 fn module_source_utf8_is_continuation_byte(b : Int32) -> Bool {
   b >= 0x80 && b <= 0xBF
 }
@@ -79,10 +88,11 @@ fn module_source_utf8_decode_next_strict(
 }
 
 ///|
-fn module_source_decode_utf8(bytes : Bytes) -> String {
+fn module_source_decode_utf8_range(bytes : Bytes, limit : Int32) -> String {
   let out = StringBuilder()
   let mut i = 0
-  while i < bytes.length() {
+  let end = if limit < bytes.length() { limit } else { bytes.length() }
+  while i < end {
     match module_source_utf8_decode_next_strict(bytes, i) {
       Some((code, width)) => {
         out.write_char(code.unsafe_to_char())
@@ -95,6 +105,11 @@ fn module_source_decode_utf8(bytes : Bytes) -> String {
     }
   }
   out.to_string()
+}
+
+///|
+fn module_source_decode_utf8(bytes : Bytes) -> String {
+  module_source_decode_utf8_range(bytes, bytes.length())
 }
 
 ///|
@@ -113,4 +128,23 @@ fn module_source_read_file(path : String) -> String? {
     return None
   }
   Some(module_source_decode_utf8(out))
+}
+
+///|
+fn module_source_realpath(path : String) -> String? {
+  let path_buf = Buffer(capacity=path.length() * 4)
+  path_buf.write_string_utf8(path)
+  let path_bytes = path_buf.to_bytes()
+  let out = Bytes::make(4096, b'\x00')
+  let len = module_source_realpath_ffi(
+    path_bytes,
+    path_bytes.length(),
+    out,
+    out.length(),
+  )
+  if len < 0 {
+    None
+  } else {
+    Some(module_source_decode_utf8_range(out, len))
+  }
 }

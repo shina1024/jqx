@@ -167,9 +167,11 @@ pub impl Show for RunError
 pub struct CompileHost {
   module_loader : ((String, Array[String]) -> ModuleSource?)?
   data_loader : ((String, Array[String]) -> ModuleSource?)?
+  home_dir : String?
 }
 pub fn CompileHost::default() -> Self
 pub fn CompileHost::with_data_loader(Self, (String, Array[String]) -> ModuleSource?) -> Self
+pub fn CompileHost::with_home_dir(Self, String) -> Self
 pub fn CompileHost::with_module_loader(Self, (String, Array[String]) -> ModuleSource?) -> Self
 
 type CompiledFilter
@@ -184,6 +186,8 @@ pub struct Diagnostic {
   line : Int32
   column : Int32
   caret_length : Int32
+  source_name : String?
+  source_line : String?
 }
 pub fn Diagnostic::has_location(Self) -> Bool
 pub fn Diagnostic::text(Self) -> String
@@ -349,8 +353,9 @@ pub fn LocalDateTime::new(year~ : Int32, month~ : Int32, day~ : Int32, hour~ : I
 pub struct ModuleSource {
   source : String
   directory : String?
+  path : String?
 }
-pub fn ModuleSource::new(source~ : String, directory? : String) -> Self
+pub fn ModuleSource::new(source~ : String, directory? : String, path? : String) -> Self
 
 #derive(Eq, @debug.Debug)
 pub struct Position {

@@ -647,3 +647,178 @@ test "compile reports dot-dot recovery diagnostics" {
     fail("expected multiline dot-dot recovery diagnostics")
   }
 }
+
+///|
+fn compile_diagnostics(source : String) -> Array[Diagnostic] {
+  try {
+    ignore(compile(source))
+    []
+  } catch {
+    Diagnostics(lines) => lines
+    err => filter_error_to_diagnostics(source.exact_view(), err).unwrap_or([])
+  }
+}
+
+///|
+test "compile reports invalid escape newline coordinates" {
+  let diagnostics = compile_diagnostics("\"\\\n\"")
+  @debug.assert_eq(diagnostics.length(), 1)
+  @debug.assert_eq(
+    diagnostics[0].message.has_prefix("Invalid escape at line 2, column 1"),
+    true,
+  )
+  @debug.assert_eq(diagnostics[0].line, 1)
+  @debug.assert_eq(diagnostics[0].column, 2)
+  @debug.assert_eq(diagnostics[0].caret_length, 1)
+}
+
+///|
+test "compile reports unterminated if and try recovery diagnostics" {
+  let if_diagnostics = compile_diagnostics("if true then 1")
+  @debug.assert_eq(if_diagnostics.length(), 2)
+  @debug.assert_eq(
+    if_diagnostics[0].message,
+    "syntax error, unexpected end of file",
+  )
+  @debug.assert_eq(if_diagnostics[0].line, 1)
+  @debug.assert_eq(if_diagnostics[0].column, 14)
+  @debug.assert_eq(if_diagnostics[0].caret_length, 1)
+  @debug.assert_eq(
+    if_diagnostics[1].message,
+    "Possibly unterminated 'if' statement",
+  )
+  @debug.assert_eq(if_diagnostics[1].column, 1)
+  @debug.assert_eq(if_diagnostics[1].caret_length, 14)
+
+  let try_diagnostics = compile_diagnostics("try . catch +")
+  @debug.assert_eq(try_diagnostics.length(), 2)
+  @debug.assert_eq(try_diagnostics[0].message, "syntax error, unexpected '+'")
+  @debug.assert_eq(try_diagnostics[0].column, 13)
+  @debug.assert_eq(
+    try_diagnostics[1].message,
+    "Possibly unterminated 'try' statement",
+  )
+  @debug.assert_eq(try_diagnostics[1].column, 1)
+  @debug.assert_eq(try_diagnostics[1].caret_length, 13)
+
+  let no_hint = compile_diagnostics("try . catch 1 +")
+  @debug.assert_eq(no_hint.length(), 1)
+  @debug.assert_eq(no_hint[0].message, "syntax error, unexpected end of file")
+  @debug.assert_eq(no_hint[0].column, 15)
+}
+
+///|
+test "compile reports as-pattern recovery diagnostics" {
+  let nested = compile_diagnostics(". as {a:$x ?// {a:$x}} | $x")
+  @debug.assert_eq(nested.length(), 3)
+  @debug.assert_eq(
+    nested[0].message,
+    "syntax error, unexpected ?//, expecting ',' or '}'",
+  )
+  @debug.assert_eq(nested[0].column, 12)
+  @debug.assert_eq(nested[0].caret_length, 3)
+  @debug.assert_eq(
+    nested[1].message,
+    "May need parentheses around object key expression",
+  )
+  @debug.assert_eq(nested[1].column, 7)
+  @debug.assert_eq(nested[1].caret_length, 14)
+  @debug.assert_eq(
+    nested[2].message,
+    "syntax error, unexpected '}', expecting '|'",
+  )
+  @debug.assert_eq(nested[2].column, 22)
+
+  let after_comma = compile_diagnostics(". as {a:$x, ?// b:$x} | $x")
+  @debug.assert_eq(after_comma.length(), 2)
+  @debug.assert_eq(after_comma[0].message, "syntax error, unexpected ?//")
+  @debug.assert_eq(after_comma[0].column, 13)
+  @debug.assert_eq(after_comma[1].column, 13)
+  @debug.assert_eq(after_comma[1].caret_length, 8)
+
+  let key_colon = compile_diagnostics(". as {a:$x ?// b:$y, c ?// d:$z} | $x")
+  @debug.assert_eq(key_colon.length(), 4)
+  @debug.assert_eq(
+    key_colon[2].message,
+    "syntax error, unexpected ?//, expecting ':'",
+  )
+  @debug.assert_eq(key_colon[2].column, 24)
+  @debug.assert_eq(key_colon[3].column, 22)
+  @debug.assert_eq(key_colon[3].caret_length, 10)
+}
+
+///|
+test "compile rejects slices after term dot bracket" {
+  let diagnostics = compile_diagnostics("[10,20].[0:1]")
+  @debug.assert_eq(diagnostics.length(), 1)
+  @debug.assert_eq(
+    diagnostics[0].message,
+    "syntax error, unexpected ':', expecting '|' or ',' or ']'",
+  )
+  @debug.assert_eq(diagnostics[0].column, 11)
+  ignore(compile("[10,20].[.]"))
+  ignore(compile("[10,20].[0,1]"))
+  ignore(compile("[10,20].[]"))
+}
+
+///|
+test "compile requires colon after computed object key" {
+  let close = compile_diagnostics("{(\"a\")}")
+  @debug.assert_eq(close.length(), 1)
+  @debug.assert_eq(
+    close[0].message,
+    "syntax error, unexpected '}', expecting ':'",
+  )
+  @debug.assert_eq(close[0].column, 7)
+
+  let literal = compile_diagnostics("{(\"a\") 1}")
+  @debug.assert_eq(literal.length(), 1)
+  @debug.assert_eq(
+    literal[0].message,
+    "syntax error, unexpected LITERAL, expecting ':'",
+  )
+  @debug.assert_eq(literal[0].column, 8)
+}
+
+///|
+test "compile accepts ?// as try plus fallback outside destructuring patterns" {
+  let diagnostics = compile_diagnostics("1 ?// 2")
+  @debug.assert_eq(diagnostics.length(), 0)
+  ignore(compile("1? // 2"))
+  ignore(compile("error(0) ?// 1"))
+}
+
+///|
+test "compile reports invalid char and if expectations like jq" {
+  let top = compile_diagnostics("1 ! 2")
+  @debug.assert_eq(top.length(), 1)
+  @debug.assert_eq(
+    top[0].message,
+    "syntax error, unexpected INVALID_CHARACTER, expecting end of file",
+  )
+  @debug.assert_eq(top[0].column, 3)
+
+  let array = compile_diagnostics("[1 ! 2]")
+  @debug.assert_eq(array.length(), 1)
+  @debug.assert_eq(
+    array[0].message,
+    "syntax error, unexpected INVALID_CHARACTER, expecting '|' or ',' or ']'",
+  )
+  @debug.assert_eq(array[0].column, 4)
+
+  let cond = compile_diagnostics("if 1 ! 2 then 3 end")
+  @debug.assert_eq(cond.length(), 1)
+  @debug.assert_eq(
+    cond[0].message,
+    "syntax error, unexpected INVALID_CHARACTER, expecting then or '|' or ','",
+  )
+  @debug.assert_eq(cond[0].column, 6)
+
+  let missing_then = compile_diagnostics("if 1")
+  @debug.assert_eq(missing_then.length(), 1)
+  @debug.assert_eq(
+    missing_then[0].message,
+    "syntax error, unexpected end of file, expecting then or '|' or ','",
+  )
+  @debug.assert_eq(missing_then[0].column, 4)
+}

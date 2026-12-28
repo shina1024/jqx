@@ -84,13 +84,12 @@
 
 - upstream cases old/new: 998 -> 998
 - upstream cases added/removed/changed: 0 / 0 / 0
-- upstream differences old/new: 47 -> 49
-- upstream differences new/resolved/changed: 2 / 0 / 8
+- upstream differences old/new: 49 -> 49
+- upstream differences new/resolved/changed: 0 / 0 / 0
 
 ## New Upstream Differences
 
-- upstream-jq-test-l2018 (`temporary-exception`)
-- upstream-optional-test-l4 (`temporary-exception`)
+- none
 
 ## Resolved Upstream Differences
 
@@ -98,14 +97,7 @@
 
 ## Upstream Difference Behavior Changes
 
-- upstream-jq-test-l2110 (`temporary-exception` -> `temporary-exception`)
-- upstream-jq-test-l2114 (`temporary-exception` -> `temporary-exception`)
-- upstream-jq-test-l2225 (`temporary-exception` -> `temporary-exception`)
-- upstream-jq-test-l2994 (`temporary-exception` -> `temporary-exception`)
-- upstream-jq-test-l954 (`temporary-exception` -> `temporary-exception`)
-- upstream-onig-test-l103 (`temporary-exception` -> `temporary-exception`)
-- upstream-onig-test-l112 (`temporary-exception` -> `temporary-exception`)
-- upstream-optional-test-l9 (`temporary-exception` -> `temporary-exception`)
+- none
 
 ## Upstream Case Behavior Changes
 

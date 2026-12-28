@@ -61,55 +61,28 @@ fn parse_filter_ast_with_compile_context(
   compile_context : CompileContext,
 ) -> Filter raise FilterError {
   let ctx = FilterCursor::make_with_compile_context(input, compile_context)
-  ctx.skip_ws()
-  match ctx.peek_char() {
-    Some('%') =>
-      ctx.raise_syntax_error_at(ctx.offset, "'%'", expecting="end of file")
-    Some('|') =>
-      ctx.raise_syntax_error_at(ctx.offset, "'|'", expecting="end of file")
-    Some(',') =>
-      ctx.raise_syntax_error_at(ctx.offset, "','", expecting="end of file")
-    Some('}') =>
-      ctx.raise_syntax_error_at(
-        ctx.offset,
-        "INVALID_CHARACTER",
-        expecting="end of file",
-      )
-    _ => ()
-  }
-  let filter = ctx.parse_scoped()
+  let filter = ctx.parse_top_level()
   ctx.skip_ws()
   if ctx.offset >= ctx.end_offset {
+    if ctx.pending_diagnostics.length() > 0 {
+      raise Diagnostics(ctx.pending_diagnostics)
+    }
     filter
   } else {
-    let ch = ctx.input.unsafe_get(ctx.offset).to_int().unsafe_to_char()
-    let unexpected = match ch {
-      c if c is ('a'..<='z' | 'A'..<='Z' | '_') => "IDENT"
-      c if c is ('0'..<='9') => "LITERAL"
-      '$' => "BINDING"
-      '\"' => "QQSTRING_START"
-      '(' => "'('"
-      '{' => "'{'"
-      ':' => "':'"
-      ';' => "';'"
-      '%' => "'%'"
-      '.' =>
-        if ctx.offset + 1 < ctx.end_offset {
-          let next = ctx.input
-            .unsafe_get(ctx.offset + 1)
-            .to_int()
-            .unsafe_to_char()
-          if next is ('0'..<='9') {
-            "LITERAL"
-          } else {
-            "INVALID_CHARACTER"
-          }
-        } else {
-          "INVALID_CHARACTER"
-        }
-      _ => "INVALID_CHARACTER"
+    match ctx.next_significant_token_at(ctx.offset) {
+      Some(token) =>
+        ctx.raise_syntax_error_at(
+          token.start,
+          token.name,
+          expecting="end of file",
+        )
+      None =>
+        ctx.raise_syntax_error_at(
+          ctx.offset,
+          "end of file",
+          expecting="end of file",
+        )
     }
-    ctx.raise_syntax_error_at(ctx.offset, unexpected, expecting="end of file")
   }
 }
 

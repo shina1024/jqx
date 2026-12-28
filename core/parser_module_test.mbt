@@ -32,6 +32,63 @@ test "compile_with_host resolves modules through the injected loader" {
 }
 
 ///|
+test "compile_with_host loads implicit home module" {
+  let loader = fn(name : String, dirs : Array[String]) -> ModuleSource? {
+    if name == "" && dirs.length() == 1 && dirs[0] == "/home/me" {
+      Some(ModuleSource::new(source="def fg: \"home\";", path="/home/me/.jq"))
+    } else {
+      None
+    }
+  }
+  let host = CompileHost::default()
+    .with_module_loader(loader)
+    .with_home_dir("/home/me")
+  @debug.assert_eq(
+    must_execute(compile_with_host("fg", host), must_parse("null")),
+    [Value::string("home")],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile_with_host("def fg: \"main\"; fg", host),
+      must_parse("null"),
+    ),
+    [Value::string("main")],
+  )
+}
+
+///|
+test "compile_with_host reports module source paths and rejects main expressions" {
+  let loader = fn(name : String, _dirs : Array[String]) -> ModuleSource? {
+    match name {
+      "bad_syntax" =>
+        Some(ModuleSource::new(source="wat;", path="/mods/bad_syntax.jq"))
+      "main_expr" =>
+        Some(ModuleSource::new(source="1", path="/mods/main_expr.jq"))
+      _ => None
+    }
+  }
+  let host = CompileHost::default().with_module_loader(loader)
+  let syntax_error = try {
+    ignore(compile_with_host("import \"bad_syntax\" as m; 1", host))
+    ""
+  } catch {
+    err => err.to_string()
+  }
+  @debug.assert_eq(
+    syntax_error, "syntax error, unexpected ';', expecting end of file at /mods/bad_syntax.jq, line 1, column 4:",
+  )
+  let main_error = try {
+    ignore(compile_with_host("import \"main_expr\" as m; 1", host))
+    ""
+  } catch {
+    err => err.to_string()
+  }
+  @debug.assert_eq(
+    main_error, "jq: error: library should only have function definitions, not a main expression",
+  )
+}
+
+///|
 test "compile_without_host_does_not_read_the_filesystem" {
   clear_module_sources()
   clear_module_search_paths()
@@ -118,6 +175,24 @@ test "compile_with_host imports data modules and qualified bindings" {
     err => err.to_string()
   }
   @debug.assert_eq(invalid_data.contains("Invalid numeric literal"), true)
+  let data_loader = fn(name : String, _dirs : Array[String]) -> ModuleSource? {
+    if name == "bad" {
+      Some(ModuleSource::new(source="{bad", path="/mods/bad.json"))
+    } else {
+      None
+    }
+  }
+  let path_host = CompileHost::default().with_data_loader(data_loader)
+  let path_error = try {
+    ignore(compile_with_host("import \"bad\" as $d; $d", path_host))
+    ""
+  } catch {
+    err => err.to_string()
+  }
+  @debug.assert_eq(
+    path_error.has_prefix("error loading data file /mods/bad.json: "),
+    true,
+  )
 }
 
 ///|

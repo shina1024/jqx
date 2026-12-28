@@ -73,3 +73,31 @@ MOONBIT_EXPORT int jqx_read_file_into_ffi(moonbit_bytes_t path, int path_len,
   }
   return (int)got;
 }
+
+MOONBIT_EXPORT int jqx_realpath_ffi(moonbit_bytes_t path, int path_len,
+                                    moonbit_bytes_t out, int out_len) {
+  if (path_len < 0 || out_len <= 0) {
+    return -1;
+  }
+  char *c_path = jqx_copy_path(path, path_len);
+  if (c_path == NULL) {
+    return -1;
+  }
+#ifdef _WIN32
+  char *resolved = _fullpath(NULL, c_path, 0);
+#else
+  char *resolved = realpath(c_path, NULL);
+#endif
+  free(c_path);
+  if (resolved == NULL) {
+    return -1;
+  }
+  size_t n = strlen(resolved);
+  if (n + 1 > (size_t)out_len) {
+    free(resolved);
+    return -1;
+  }
+  memcpy(out, resolved, n + 1);
+  free(resolved);
+  return (int)n;
+}

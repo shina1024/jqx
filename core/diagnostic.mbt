@@ -9,11 +9,20 @@ pub struct Diagnostic {
   line : Int32
   column : Int32
   caret_length : Int32
+  source_name : String?
+  source_line : String?
 }
 
 ///|
 fn diagnostic_raw(message : String) -> Diagnostic {
-  { message, line: 0, column: 0, caret_length: 0, }
+  {
+    message,
+    line: 0,
+    column: 0,
+    caret_length: 0,
+    source_name: None,
+    source_line: None,
+  }
 }
 
 ///|
@@ -29,6 +38,8 @@ fn diagnostic_at(
     line: pos.line,
     column: pos.column,
     caret_length: diagnostic_caret_length(input, offset, message, prev),
+    source_name: None,
+    source_line: None,
   }
 }
 
@@ -41,8 +52,14 @@ pub fn Diagnostic::has_location(self : Diagnostic) -> Bool {
 /// jq-style text for embedders that only consume the message string.
 pub fn Diagnostic::text(self : Diagnostic) -> String {
   if self.line > 0 {
+    let source_name = match self.source_name {
+      Some(name) => name
+      None => "<top-level>"
+    }
     self.message +
-    " at <top-level>, line " +
+    " at " +
+    source_name +
+    ", line " +
     self.line.to_string() +
     ", column " +
     self.column.to_string() +
@@ -331,52 +348,31 @@ fn diagnostic_string_escape_token_span(s : String, start : Int32) -> Int32 {
 ///|
 fn diagnostic_balanced_expression_span(s : String, start : Int32) -> Int32 {
   let len = s.length()
-  match diagnostic_char_at(s, start) {
-    Some('(' | '[' | '{') => {
-      let mut i = start
-      let mut depth = 0
-      while i < len {
-        match diagnostic_char_at(s, i) {
-          Some('(' | '[' | '{') => depth += 1
-          Some(')' | ']' | '}') => {
-            depth -= 1
-            if depth == 0 {
-              i += 1
-              break
-            }
-          }
-          _ => ()
+  let mut i = start
+  let mut depth = 0
+  while i < len {
+    match diagnostic_char_at(s, i) {
+      Some('"') => i = diagnostic_skip_quoted_string(s, i)
+      Some('(' | '[' | '{') => {
+        depth += 1
+        i += 1
+      }
+      Some(')' | ']' | '}') => {
+        if depth > 0 {
+          depth -= 1
         }
         i += 1
       }
-      let span = i - start
-      if span > 0 {
-        span
-      } else {
-        1
-      }
+      Some(';') if depth == 0 => break
+      _ => i += 1
     }
-    _ => {
-      let mut i = start
-      while i < len {
-        match diagnostic_char_at(s, i) {
-          Some(';') => break
-          _ => i += 1
-        }
-      }
-      while i > start {
-        match diagnostic_char_at(s, i - 1) {
-          Some(c) if diagnostic_char_is_ws(c) => i -= 1
-          _ => break
-        }
-      }
-      let span = i - start
-      if span > 0 {
-        span
-      } else {
-        1
-      }
-    }
+  }
+  i = diagnostic_trim_trailing_ws_before(s, start, i)
+  let span = i - start
+  if span > 0 {
+    span
+  } else {
+    1
   }
 }
 
@@ -648,6 +644,73 @@ fn diagnostic_unusual_field_caret_length(
 }
 
 ///|
+fn diagnostic_dollar_reference_span(line_text : String, start : Int32) -> Int32 {
+  let len = line_text.length()
+  let mut i = start
+  if diagnostic_char_at(line_text, i) is Some('$') {
+    i += 1
+  }
+  while i < len {
+    match diagnostic_char_at(line_text, i) {
+      Some(c) if diagnostic_char_is_ident(c) => i += 1
+      _ => break
+    }
+  }
+  let mut qualified = true
+  while qualified {
+    qualified = false
+    if diagnostic_char_at(line_text, i) is Some(':') &&
+      diagnostic_char_at(line_text, i + 1) is Some(':') &&
+      diagnostic_char_at(line_text, i + 2) is Some(c) &&
+      diagnostic_char_is_ident(c) {
+      i += 3
+      while i < len {
+        match diagnostic_char_at(line_text, i) {
+          Some(c) if diagnostic_char_is_ident(c) => i += 1
+          _ => break
+        }
+      }
+      qualified = true
+    }
+  }
+  if diagnostic_char_at(line_text, i) is Some(':') {
+    i += 1
+    let mut depth = 0
+    while i < len {
+      match diagnostic_char_at(line_text, i) {
+        Some('"') => i = diagnostic_skip_quoted_string(line_text, i)
+        Some('(' | '[' | '{') => {
+          depth += 1
+          i += 1
+        }
+        Some(')' | ']') => {
+          if depth > 0 {
+            depth -= 1
+          }
+          i += 1
+        }
+        Some('}') =>
+          if depth == 0 {
+            break
+          } else {
+            depth -= 1
+            i += 1
+          }
+        Some(',') => if depth == 0 { break } else { i += 1 }
+        _ => i += 1
+      }
+    }
+    i = diagnostic_trim_trailing_ws_before(line_text, start, i)
+  }
+  let span = diagnostic_utf8_len_between(line_text, start, i)
+  if span > 0 {
+    span
+  } else {
+    1
+  }
+}
+
+///|
 fn diagnostic_defined_caret_length(
   message : String,
   line_text : String,
@@ -684,23 +747,7 @@ fn diagnostic_defined_caret_length(
       1
     }
   } else if message.has_prefix("$") {
-    let len = line_text.length()
-    let mut i = start
-    if diagnostic_char_at(line_text, i) is Some('$') {
-      i += 1
-    }
-    while i < len {
-      match diagnostic_char_at(line_text, i) {
-        Some(c) if diagnostic_char_is_ident(c) => i += 1
-        _ => break
-      }
-    }
-    let span = diagnostic_utf8_len_between(line_text, start, i)
-    if span > 0 {
-      span
-    } else {
-      1
-    }
+    diagnostic_dollar_reference_span(line_text, start)
   } else {
     match message.find("/") {
       Some(slash) if slash > 0 => slash

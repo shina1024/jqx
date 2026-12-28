@@ -26,7 +26,12 @@ fn resolve_cli_filter(cfg : CliArgs) -> Result[String, String] {
   match cfg.filter_file {
     Some(path) =>
       match read_cli_load_file(path) {
-        Ok(text) => Ok(text)
+        Ok(text) =>
+          if text.contains("\u{0000}") {
+            Err("program file contains NUL bytes")
+          } else {
+            Ok(text)
+          }
         Err(message) => Err(message)
       }
     None => Ok(cfg.filter)

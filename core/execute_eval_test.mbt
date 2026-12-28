@@ -657,3 +657,60 @@ test "generic multi-valued recurse enforces the value depth limit" {
     fail("expected recurse depth error")
   }
 }
+
+///|
+test "format names allow digits and underscores in keys" {
+  @debug.assert_eq(
+    must_execute(compile(".@1 \"a\""), must_parse("{\"a\":1}")),
+    [Value::number(1.0)],
+  )
+  @debug.assert_eq(
+    must_execute(compile(".@9_x \"a\""), must_parse("{\"a\":3}")),
+    [Value::number(3.0)],
+  )
+  @debug.assert_eq(must_execute(compile("{@1 \"a\": 1}"), Value::null()), [
+    must_parse("{\"a\":1}"),
+  ])
+  @debug.assert_eq(
+    must_execute(compile(". as {@9_x \"a\": $x} | $x"), must_parse("{\"a\":4}")),
+    [Value::number(4.0)],
+  )
+}
+
+///|
+test "dot dynamic string keys evaluate against the original input" {
+  @debug.assert_eq(
+    must_execute(compile("{\"a\":\"b\",\"ab\":5}.\"a\\(.a)\""), Value::null()),
+    [Value::null()],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile("{\"a\":\"b\",\"ab\":5} | .\"a\\(.a)\""),
+      Value::null(),
+    ),
+    [Value::number(5.0)],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile(". as {\"a\\(1)\": $x} | $x"),
+      must_parse("{\"a1\":3}"),
+    ),
+    [Value::number(3.0)],
+  )
+}
+
+///|
+test "question and fallback operators stay distinct" {
+  @debug.assert_eq(must_execute(compile("1? // 2"), Value::null()), [
+    Value::number(1.0),
+  ])
+  @debug.assert_eq(must_execute(compile("1 ?// 2"), Value::null()), [
+    Value::number(1.0),
+  ])
+  @debug.assert_eq(must_execute(compile("null ?// 2"), Value::null()), [
+    Value::number(2.0),
+  ])
+  @debug.assert_eq(must_execute(compile("error(0) ?// 1"), Value::null()), [
+    Value::number(1.0),
+  ])
+}
