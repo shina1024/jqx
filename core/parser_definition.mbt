@@ -339,35 +339,38 @@ fn FilterCursor::parse_definition_prefix(
     ctx.skip_ws()
     if ctx.peek_char() is Some('(') {
       ctx.read_char() |> ignore
-      ctx.skip_ws()
-      if ctx.peek_char() is Some(')') {
-        ctx.read_char() |> ignore
-        return []
-      }
       let params = []
       let mut closed = false
       while !closed {
         ctx.skip_ws()
-        let (name, is_value_param) = if ctx.peek_char() is Some('$') {
-          ctx.read_char() |> ignore
-          (ctx.parse_identifier(), true)
-        } else {
-          (ctx.parse_identifier(), false)
-        }
-        if is_value_param {
-          params.push("$" + name)
-        } else {
-          params.push(name)
+        match ctx.next_significant_token_at(ctx.offset) {
+          Some(token) if token.name == "BINDING" => {
+            ctx.offset = token.end
+            let name = ctx.input
+              .exact_view(start=token.start + 1, end=token.end)
+              .to_owned()
+            params.push("$" + name)
+          }
+          Some(token) if token.name == "IDENT" => {
+            ctx.offset = token.end
+            params.push(
+              ctx.input.exact_view(start=token.start, end=token.end).to_owned(),
+            )
+          }
+          Some(token) =>
+            ctx.raise_expected_token_or_eof(Some(token), "IDENT or BINDING")
+          None => ctx.raise_eof_expecting(expecting="IDENT or BINDING")
         }
         ctx.skip_ws()
-        match ctx.peek_char() {
-          Some(';') => ctx.read_char() |> ignore
-          Some(')') => {
-            ctx.read_char() |> ignore
+        match ctx.next_significant_token_at(ctx.offset) {
+          Some(token) if token.name == "';'" => ctx.offset = token.end
+          Some(token) if token.name == "')'" => {
+            ctx.offset = token.end
             closed = true
           }
-          Some(_) => ctx.invalid_char()
-          None => raise InvalidEof(filter_eof_position(ctx.input))
+          Some(token) =>
+            ctx.raise_expected_token_or_eof(Some(token), "';' or ')'")
+          None => ctx.raise_eof_expecting(expecting="';' or ')'")
         }
       }
       params
@@ -379,8 +382,22 @@ fn FilterCursor::parse_definition_prefix(
   let defs = []
   ctx.skip_ws()
   while ctx.try_keyword("def") {
-    let name = ctx.parse_identifier()
-    let params = parse_params()
+    ctx.skip_ws()
+    let name = match ctx.next_significant_token_at(ctx.offset) {
+      Some(token) if token.name == "IDENT" => {
+        ctx.offset = token.end
+        ctx.input.exact_view(start=token.start, end=token.end).to_owned()
+      }
+      Some(token) => ctx.raise_expected_token_or_eof(Some(token), "IDENT")
+      None => ctx.raise_eof_expecting(expecting="IDENT")
+    }
+    ctx.skip_ws()
+    let params = match ctx.next_significant_token_at(ctx.offset) {
+      Some(token) if token.name == "'('" => parse_params()
+      Some(token) if token.name == "':'" => []
+      Some(token) => ctx.raise_expected_token_or_eof(Some(token), "':' or '('")
+      None => ctx.raise_eof_expecting(expecting="':' or '('")
+    }
     ctx.expect_char(':')
     ctx.skip_ws()
     let body_start = ctx.offset
@@ -407,7 +424,12 @@ fn FilterCursor::parse_definition_prefix(
       value => Ok(value)
     }
     let body_filter = match body_result {
-      Ok(value) => value
+      Ok(value) => {
+        for line in probe.pending_diagnostics {
+          ctx.pending_diagnostics.push(line)
+        }
+        value
+      }
       Err(InvalidChar(pos, ch)) if ch == ';' =>
         probe.raise_syntax_error_at(
           filter_position_to_offset(probe.input, pos),

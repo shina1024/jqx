@@ -14,9 +14,29 @@ pub fn parse_json(
 
 ///|
 fn default_compile_host() -> @core.CompileHost {
-  @core.CompileHost::default()
-  .with_module_loader(@core.filesystem_module_loader())
-  .with_data_loader(@core.filesystem_data_loader())
+  let host = @core.CompileHost::default()
+    .with_module_loader(@core.filesystem_module_loader())
+    .with_data_loader(@core.filesystem_data_loader())
+  let home = match @env.get_env_var("HOME") {
+    Some(home) => Some(home)
+    None =>
+      match @env.get_env_var("USERPROFILE") {
+        Some(profile) => Some(profile)
+        None =>
+          match @env.get_env_var("HOMEPATH") {
+            Some(path) =>
+              match @env.get_env_var("HOMEDRIVE") {
+                Some(drive) => Some(drive + path)
+                None => Some(path)
+              }
+            None => None
+          }
+      }
+  }
+  match home {
+    Some(home) => host.with_home_dir(home)
+    None => host
+  }
 }
 
 ///|

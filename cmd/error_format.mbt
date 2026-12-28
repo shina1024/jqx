@@ -78,17 +78,29 @@ fn render_compile_diagnostic_block(
   column : Int32,
   caret_length : Int32,
   source : String,
+  source_name? : String,
+  source_line? : String,
 ) -> Unit {
+  let location = match source_name {
+    Some(name) => name
+    None => "<top-level>"
+  }
   out.push(
     "jqx: error: " +
     message +
-    " at <top-level>, line " +
+    " at " +
+    location +
+    ", line " +
     line.to_string() +
     ", column " +
     column.to_string() +
     ":",
   )
-  match source_line_at(source, line) {
+  let line_text = match source_line {
+    Some(text) => Some(text)
+    None => source_line_at(source, line)
+  }
+  match line_text {
     Some(line_text) => {
       out.push("    " + line_text)
       let spaces = if column > 1 { column - 1 } else { 0 }
@@ -153,7 +165,14 @@ fn render_compile_error(
             diag.column,
             diag.caret_length,
             source,
+            source_name?=diag.source_name,
+            source_line?=diag.source_line,
           )
+        } else if diag.message.has_prefix("error loading data file ") {
+          out.push("jqx: " + diag.message)
+          out.push("")
+        } else if diag.message.has_prefix("jq: error: library should only") {
+          out.push("jqx: error: " + diag.message)
         } else {
           out.push("jqx: error: " + diag.message)
           if !diag.message.has_prefix("Top-level program not given") {

@@ -134,7 +134,6 @@ test "execute filesystem module resolution matches jq path validation" {
     (
       "import \"b/b\" as foo; 1", "module names must not have equal consecutive components: b/b",
     ),
-    ("import \"cycle_self\" as s; s::f", "circular import of cycle_self"),
   ]
   for case in cases {
     let message = try {
@@ -145,6 +144,14 @@ test "execute filesystem module resolution matches jq path validation" {
     }
     @debug.assert_eq(message, case.1)
   }
+  let cycle_message = try {
+    ignore(compile_with_host("import \"cycle_self\" as s; s::f", host))
+    ""
+  } catch {
+    err => err.to_string()
+  }
+  @debug.assert_eq(cycle_message.has_prefix("circular import of "), true)
+  @debug.assert_eq(cycle_message.has_suffix("cycle_self.jq"), true)
   clear_module_search_paths()
   clear_module_sources()
 }

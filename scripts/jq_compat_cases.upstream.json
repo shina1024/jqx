@@ -2186,7 +2186,16 @@
     "source_file": "jq.test",
     "source_line": 1135,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-optional-break",
+    "compat_reason": "jq 1.8.2 catches break in the optional operator; jqx follows the vendored upstream fixture",
+    "compat_removal_condition": "latest jq release propagates break through the optional operator and matches the fixture",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "[1]"
+    ]
   },
   {
     "name": "upstream-jq-test-l1139",
@@ -2213,7 +2222,16 @@
     "source_file": "jq.test",
     "source_line": 1147,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-optional-break",
+    "compat_reason": "jq 1.8.2 catches break in the optional operator; jqx follows the vendored upstream fixture",
+    "compat_removal_condition": "latest jq release propagates break through the optional operator and matches the fixture",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "[1,4]"
+    ]
   },
   {
     "name": "upstream-jq-test-l1151",
@@ -2655,7 +2673,16 @@
     "source_file": "jq.test",
     "source_line": 1339,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-slice-offset",
+    "compat_reason": "jq 1.8.2 ignores offsets when comparing slices of the same array (#3802); jqx follows the vendored upstream fixture",
+    "compat_removal_condition": "latest jq release distinguishes slices at different offsets (#3802) and matches the fixture",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "false"
+    ]
   },
   {
     "name": "upstream-jq-test-l1343",
@@ -2673,7 +2700,16 @@
     "source_file": "jq.test",
     "source_line": 1348,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-slice-offset",
+    "compat_reason": "jq 1.8.2 ignores offsets when comparing slices of the same array (#3802); jqx follows the vendored upstream fixture",
+    "compat_removal_condition": "latest jq release distinguishes slices at different offsets (#3802) and matches the fixture",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "[[10,20],[20,30]]"
+    ]
   },
   {
     "name": "upstream-jq-test-l1352",
@@ -2682,7 +2718,16 @@
     "source_file": "jq.test",
     "source_line": 1352,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-slice-offset",
+    "compat_reason": "jq 1.8.2 ignores offsets when comparing slices of the same array (#3802); jqx follows the vendored upstream fixture",
+    "compat_removal_condition": "latest jq release distinguishes slices at different offsets (#3802) and matches the fixture",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "\"Cannot update field at array index of array\""
+    ]
   },
   {
     "name": "upstream-jq-test-l1356",
@@ -4232,7 +4277,18 @@
     "source_file": "jq.test",
     "source_line": 2091,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [
+      "win32"
+    ],
+    "compat_ledger_id": "jq-1.8.2-windows-strftime-unicode",
+    "compat_reason": "jq 1.8.2 on Windows can fail to format non-ASCII text under the active code page; jqx preserves Unicode",
+    "compat_removal_condition": "Windows jq release preserves Unicode format text across code pages",
+    "compat_stale_policy": "allow",
+    "source_expected": [
+      "[\"2015年06月30日 ✓\",\"15時19分 📅\"]"
+    ]
   },
   {
     "name": "upstream-jq-test-l2095",
@@ -4513,7 +4569,16 @@
     "source_file": "jq.test",
     "source_line": 2191,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-datetime-nul",
+    "compat_reason": "jq 1.8.2 truncates datetime inputs or formats at NUL; jqx follows the vendored upstream fixture",
+    "compat_removal_condition": "latest jq release rejects embedded NUL in datetime inputs and formats and matches the fixture",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "\"strptime/1 cannot handle strings containing NUL\""
+    ]
   },
   {
     "name": "upstream-jq-test-l2195",
@@ -4522,7 +4587,16 @@
     "source_file": "jq.test",
     "source_line": 2195,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-datetime-nul",
+    "compat_reason": "jq 1.8.2 truncates datetime inputs or formats at NUL; jqx follows the vendored upstream fixture",
+    "compat_removal_condition": "latest jq release rejects embedded NUL in datetime inputs and formats and matches the fixture",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "\"strptime/1 cannot handle strings containing NUL\""
+    ]
   },
   {
     "name": "upstream-jq-test-l2199",
@@ -4531,7 +4605,16 @@
     "source_file": "jq.test",
     "source_line": 2199,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-datetime-nul",
+    "compat_reason": "jq 1.8.2 truncates datetime inputs or formats at NUL; jqx follows the vendored upstream fixture",
+    "compat_removal_condition": "latest jq release rejects embedded NUL in datetime inputs and formats and matches the fixture",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "\"strftime/1 cannot handle strings containing NUL\""
+    ]
   },
   {
     "name": "upstream-jq-test-l2203",
@@ -4540,7 +4623,16 @@
     "source_file": "jq.test",
     "source_line": 2203,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-datetime-nul",
+    "compat_reason": "jq 1.8.2 truncates datetime inputs or formats at NUL; jqx follows the vendored upstream fixture",
+    "compat_removal_condition": "latest jq release rejects embedded NUL in datetime inputs and formats and matches the fixture",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "\"strftime/1 cannot handle strings containing NUL\""
+    ]
   },
   {
     "name": "upstream-jq-test-l2207",
@@ -4549,7 +4641,16 @@
     "source_file": "jq.test",
     "source_line": 2207,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-datetime-nul",
+    "compat_reason": "jq 1.8.2 truncates datetime inputs or formats at NUL; jqx follows the vendored upstream fixture",
+    "compat_removal_condition": "latest jq release rejects embedded NUL in datetime inputs and formats and matches the fixture",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "\"strflocaltime/1 cannot handle strings containing NUL\""
+    ]
   },
   {
     "name": "upstream-jq-test-l2211",
@@ -4558,7 +4659,16 @@
     "source_file": "jq.test",
     "source_line": 2211,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-datetime-nul",
+    "compat_reason": "jq 1.8.2 truncates datetime inputs or formats at NUL; jqx follows the vendored upstream fixture",
+    "compat_removal_condition": "latest jq release rejects embedded NUL in datetime inputs and formats and matches the fixture",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "\"strflocaltime/1 cannot handle strings containing NUL\""
+    ]
   },
   {
     "name": "upstream-jq-test-l2215",
@@ -4684,7 +4794,16 @@
     "source_file": "jq.test",
     "source_line": 2271,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-iso-expanded-year",
+    "compat_reason": "jq 1.8.2 lacks support for padded and expanded ISO years; jqx follows the vendored fixture",
+    "compat_removal_condition": "latest jq release parses and formats expanded ISO years as specified by the fixture",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "[316995119507,-62198755200,1425599507,\"ERR\",\"ERR\",\"ERR\"]"
+    ]
   },
   {
     "name": "upstream-jq-test-l2277",
@@ -4693,7 +4812,16 @@
     "source_file": "jq.test",
     "source_line": 2277,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-iso-expanded-year",
+    "compat_reason": "jq 1.8.2 lacks support for padded and expanded ISO years; jqx follows the vendored fixture",
+    "compat_removal_condition": "latest jq release parses and formats expanded ISO years as specified by the fixture",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "[\"0001-01-01T00:00:00Z\",\"0999-12-31T23:59:59Z\",\"1000-01-01T00:00:00Z\",\"1970-01-01T00:00:00Z\",\"9999-12-31T23:59:59Z\",\"+010000-01-01T00:00:00Z\",\"+012015-03-05T23:51:47Z\",\"+1000000-01-01T00:00:00Z\",\"0000-01-01T00:00:00Z\",\"-000001-01-01T00:00:00Z\"]"
+    ]
   },
   {
     "name": "upstream-jq-test-l2281",
@@ -6871,7 +6999,16 @@
     "source_file": "optional.test",
     "source_line": 18,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-iso-expanded-year",
+    "compat_reason": "jq 1.8.2 lacks support for padded and expanded ISO years; jqx follows the vendored fixture",
+    "compat_removal_condition": "latest jq release parses and formats expanded ISO years as specified by the fixture",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "[[\"0001-01-01T00:00:00Z\",-62135596800],[\"0999-01-01T00:00:00Z\",-30641760000],[\"+010000-01-01T00:00:00Z\",253402300800],[\"+012015-03-05T23:51:47Z\",316995119507],[\"0000-01-01T00:00:00Z\",-62167219200],[\"-000001-01-01T00:00:00Z\",-62198755200]]"
+    ]
   },
   {
     "name": "upstream-optional-test-l23",
@@ -6889,7 +7026,16 @@
     "source_file": "optional.test",
     "source_line": 28,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [],
+    "compat_ledger_id": "jq-1.8.2-tm-year-overflow",
+    "compat_reason": "jq 1.8.2 cannot reliably represent calendar years above INT_MAX; jqx follows the vendored upstream fixture",
+    "compat_removal_condition": "latest jq release preserves calendar years above INT_MAX for supported timestamps and matches the fixture",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "[[[2147483648,0,1,0,0,0,3,0],\"+2147483648-01-01T00:00:00Z\",67767976233532800],[[2147483700,2,2,12,0,0,2,60],\"+2147483700-03-02T12:00:00Z\",67767977879755200],[[2147485547,11,31,23,46,40,3,364],\"+2147485547-12-31T23:46:40Z\",67768036191676000]]"
+    ]
   },
   {
     "name": "upstream-optional-test-l32",
@@ -6898,7 +7044,18 @@
     "source_file": "optional.test",
     "source_line": 32,
     "source_kind": "runtime",
-    "source_expected_count": 1
+    "source_expected_count": 1,
+    "compat_status": "temporary_exception",
+    "compat_platforms": [
+      "linux"
+    ],
+    "compat_ledger_id": "jq-1.8.2-tm-year-overflow",
+    "compat_reason": "jq 1.8.2 cannot reliably represent calendar years above INT_MAX; jqx follows the vendored upstream fixture",
+    "compat_removal_condition": "latest jq release preserves calendar years above INT_MAX for supported timestamps and matches the fixture",
+    "compat_stale_policy": "fail",
+    "source_expected": [
+      "true"
+    ]
   },
   {
     "name": "upstream-onig-test-l2",

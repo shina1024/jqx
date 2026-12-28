@@ -192,7 +192,15 @@ fn parse_date_digits(
 }
 
 ///|
-fn parse_date_separator(s : String, pos : Int32, separator : Char) -> Int32? {
+fn parse_date_separator(
+  s : String,
+  pos : Int32,
+  separator : Char,
+  basic~ : Bool = false,
+) -> Int32? {
+  if basic {
+    return Some(pos)
+  }
   if pos < s.length() && s.unsafe_get(pos).to_int() == separator.to_int() {
     Some(pos + 1)
   } else {
@@ -205,11 +213,20 @@ fn parse_date_separator(s : String, pos : Int32, separator : Char) -> Int32? {
 // Its strptime accepts one- or two-digit fields, calendar overflow up to day 31,
 // leap seconds, and a trailing whitespace-delimited suffix ignored by mktime.
 fn parse_jq_182_fromdate_seconds(s : String) -> Double? {
-  let (year, pos) = match parse_date_digits(s, 0, 4) {
+  let signed = s.has_prefix("+") || s.has_prefix("-")
+  let (magnitude, pos) = match
+    parse_date_digits(s, if signed { 1 } else { 0 }, if signed { 6 } else { 4 }) {
     Some(fields) => fields
     None => return None
   }
-  let pos = match parse_date_separator(s, pos, '-') {
+  if signed && pos != 7 {
+    return None
+  }
+  let year = if s.has_prefix("-") { -magnitude } else { magnitude }
+  let basic = signed &&
+    s.length() == 19 &&
+    parse_date_separator(s, pos, '-') is None
+  let pos = match parse_date_separator(s, pos, '-', basic~) {
     Some(next) => next
     None => return None
   }
@@ -217,7 +234,7 @@ fn parse_jq_182_fromdate_seconds(s : String) -> Double? {
     Some(fields) => fields
     None => return None
   }
-  let pos = match parse_date_separator(s, pos, '-') {
+  let pos = match parse_date_separator(s, pos, '-', basic~) {
     Some(next) => next
     None => return None
   }
@@ -233,7 +250,7 @@ fn parse_jq_182_fromdate_seconds(s : String) -> Double? {
     Some(fields) => fields
     None => return None
   }
-  let pos = match parse_date_separator(s, pos, ':') {
+  let pos = match parse_date_separator(s, pos, ':', basic~) {
     Some(next) => next
     None => return None
   }
@@ -241,7 +258,7 @@ fn parse_jq_182_fromdate_seconds(s : String) -> Double? {
     Some(fields) => fields
     None => return None
   }
-  let pos = match parse_date_separator(s, pos, ':') {
+  let pos = match parse_date_separator(s, pos, ':', basic~) {
     Some(next) => next
     None => return None
   }
@@ -283,7 +300,7 @@ fn parse_jq_182_fromdate_seconds(s : String) -> Double? {
   }
   Some(
     datetime_components_to_epoch_seconds(
-      year,
+      year.to_int64(),
       month,
       day,
       hour,
@@ -349,11 +366,9 @@ fn day_of_year_from_date(year : Int32, month : Int32, day : Int32) -> Int32 {
 ///|
 fn epoch_seconds_to_datetime_components(
   seconds : Double,
-) -> (Int32, Int32, Int32, Int32, Int32, Double, Int32, Int32) raise EvalError {
-  // January 1 of years INT_MIN + 1900 and INT_MAX + 1. The struct tm year
-  // (relative to 1900) and the calendar year must both fit in Int32.
+) -> (Int64, Int32, Int32, Int32, Int32, Double, Int32, Int32) raise EvalError {
   guard seconds >= -67_768_040_609_740_800.0 &&
-    seconds < 67_767_976_233_532_800.0 else {
+    seconds < 67_768_036_191_676_800.0 else {
     raise TypeError(
       "error converting number of seconds since epoch to datetime",
     )
@@ -375,7 +390,7 @@ fn epoch_seconds_to_datetime_components(
     hour.to_double() * 3600.0 -
     minute.to_double() * 60.0
   let (cycle_year, month, day) = civil_from_days(days)
-  let year = (cycle_year.to_int64() + cycles * 400L).to_int()
+  let year = cycle_year.to_int64() + cycles * 400L
   let day_of_year = day_of_year_from_date(cycle_year, month, day)
   let day_of_week = positive_mod_int(days + 4, 7)
   (year, month, day, hour, minute, second, day_of_week, day_of_year)
@@ -385,7 +400,7 @@ fn epoch_seconds_to_datetime_components(
 fn normalize_datetime_array_components(
   a : Array[Value],
   fn_name : String,
-) -> (Int32, Int32, Int32, Int32, Int32, Double, Int32, Int32) raise EvalError {
+) -> (Int64, Int32, Int32, Int32, Int32, Double, Int32, Int32) raise EvalError {
   let fields = [1900.0, 0.0, 0.0, 0.0, 0.0, 0.0]
   let count = if a.length() < 6 { a.length() } else { 6 }
   for i in 0..<count {
@@ -403,7 +418,7 @@ fn normalize_datetime_array_components(
   carry_time_field(fields, 4, 3, 60.0, 1.0)
   carry_time_field(fields, 3, 2, 24.0, 1.0)
   for i in 0..<6 {
-    let d = fields[i]
+    let d = if i == 0 { fields[i] - 1900.0 } else { fields[i] }
     if d < int32_min_double || d > int32_max_double {
       raise TypeError(fn_name + " requires parsed datetime inputs")
     }
@@ -424,7 +439,7 @@ fn normalize_datetime_array_components(
 fn datetime_input_to_format_components(
   input : Value,
   fn_name : String,
-) -> (Int32, Int32, Int32, Int32, Int32, Double, Int32, Int32) raise EvalError {
+) -> (Int64, Int32, Int32, Int32, Int32, Double, Int32, Int32) raise EvalError {
   match input {
     Number(seconds, _) => epoch_seconds_to_datetime_components(seconds)
     Array(a) => normalize_datetime_array_components(a, fn_name)
@@ -434,14 +449,14 @@ fn datetime_input_to_format_components(
 
 ///|
 fn datetime_components_to_epoch_seconds(
-  year : Int32,
+  year : Int64,
   month : Int32,
   day : Int32,
   hour : Int32,
   minute : Int32,
   second : Double,
 ) -> Double {
-  let days = days_from_civil(year, month, day).to_double()
+  let days = days_from_civil_i64(year, month.to_int64(), day.to_int64()).to_double()
   days * 86400.0 +
   hour.to_double() * 3600.0 +
   minute.to_double() * 60.0 +
@@ -450,7 +465,7 @@ fn datetime_components_to_epoch_seconds(
 
 ///|
 fn datetime_components_to_json_array(
-  year : Int32,
+  year : Int64,
   month : Int32,
   day : Int32,
   hour : Int32,
@@ -585,26 +600,26 @@ fn format_utc_offset(offset_seconds : Int32) -> String {
 
 ///|
 fn iso_week_year_and_number(
-  year : Int32,
+  year : Int64,
   month : Int32,
   day : Int32,
   day_of_week : Int32,
-) -> (Int32, Int32) {
-  let days = days_from_civil(year, month, day).to_int64()
+) -> (Int64, Int32) {
+  let days = days_from_civil_i64(year, month.to_int64(), day.to_int64())
   let iso_wday = if day_of_week == 0 { 7L } else { day_of_week.to_int64() }
   let thursday_days = days + (4L - iso_wday)
-  let jan1 = days_from_civil_i64(year.to_int64(), 1L, 1L)
-  let next_jan1 = days_from_civil_i64(year.to_int64() + 1L, 1L, 1L)
+  let jan1 = days_from_civil_i64(year, 1L, 1L)
+  let next_jan1 = days_from_civil_i64(year + 1L, 1L, 1L)
   let iso_year = if thursday_days < jan1 {
-    year.to_int64() - 1L
+    year - 1L
   } else if thursday_days >= next_jan1 {
-    year.to_int64() + 1L
+    year + 1L
   } else {
-    year.to_int64()
+    year
   }
   let iso_jan1 = days_from_civil_i64(iso_year, 1L, 1L)
   let week = ((thursday_days - iso_jan1) / 7L + 1L).to_int()
-  (iso_year.to_int(), week)
+  (iso_year, week)
 }
 
 ///|
@@ -632,7 +647,7 @@ fn week_number_w(
 
 ///|
 priv struct StrftimeContext {
-  year : Int32
+  year : Int64
   month : Int32
   day : Int32
   hour : Int32
@@ -675,17 +690,18 @@ fn write_strftime_directive(
       sb.write_char(' ')
       sb.write_string(ctx.year.to_string())
     }
-    'C' =>
-      sb.write_string(
-        floor_div_i64(ctx.year.to_int64(), 100L).to_int().to_string(),
-      )
+    'C' => sb.write_string(floor_div_i64(ctx.year, 100L).to_int().to_string())
     'd' => sb.write_string(format_two_digits_zero(ctx.day))
     'D' | 'x' => {
       sb.write_string(format_two_digits_zero(ctx.month))
       sb.write_char('/')
       sb.write_string(format_two_digits_zero(ctx.day))
       sb.write_char('/')
-      sb.write_string(format_two_digits_zero(positive_mod_int(ctx.year, 100)))
+      sb.write_string(
+        format_two_digits_zero(
+          positive_mod_int((ctx.year % 100L).to_int(), 100),
+        ),
+      )
     }
     'e' => sb.write_string(format_two_digits_space(ctx.day))
     'F' => {
@@ -702,7 +718,11 @@ fn write_strftime_directive(
         ctx.day,
         ctx.day_of_week,
       )
-      sb.write_string(format_two_digits_zero(positive_mod_int(iso_year, 100)))
+      sb.write_string(
+        format_two_digits_zero(
+          positive_mod_int((iso_year % 100L).to_int(), 100),
+        ),
+      )
     }
     'G' => {
       let (iso_year, _) = iso_week_year_and_number(
@@ -751,7 +771,12 @@ fn write_strftime_directive(
     'U' =>
       sb.write_string(
         format_two_digits_zero(
-          week_number_u(ctx.year, ctx.month, ctx.day, ctx.day_of_week),
+          week_number_u(
+            (ctx.year % 400L).to_int(),
+            ctx.month,
+            ctx.day,
+            ctx.day_of_week,
+          ),
         ),
       )
     'V' => {
@@ -767,11 +792,20 @@ fn write_strftime_directive(
     'W' =>
       sb.write_string(
         format_two_digits_zero(
-          week_number_w(ctx.year, ctx.month, ctx.day, ctx.day_of_week),
+          week_number_w(
+            (ctx.year % 400L).to_int(),
+            ctx.month,
+            ctx.day,
+            ctx.day_of_week,
+          ),
         ),
       )
     'y' =>
-      sb.write_string(format_two_digits_zero(positive_mod_int(ctx.year, 100)))
+      sb.write_string(
+        format_two_digits_zero(
+          positive_mod_int((ctx.year % 100L).to_int(), 100),
+        ),
+      )
     'Y' => sb.write_string(ctx.year.to_string())
     'z' => sb.write_string(format_utc_offset(ctx.utc_offset_seconds))
     'Z' => sb.write_string(ctx.zone_name)
@@ -813,6 +847,9 @@ fn format_datetime_with_strftime_pattern(
   fn_name : String,
   ctx : StrftimeContext,
 ) -> String raise EvalError {
+  if pattern.contains("\u{0000}") {
+    raise TypeError(fn_name + " cannot handle strings containing NUL")
+  }
   let sb = StringBuilder()
   let mut i = 0
   while i < pattern.length() {
@@ -874,7 +911,7 @@ fn format_datetime_with_strftime_pattern(
 
 ///|
 priv struct ParsedDateTime {
-  year : Int32
+  year : Int64
   month : Int32
   day : Int32
   hour : Int32
@@ -896,7 +933,7 @@ priv struct StrptimeState {
   mut am_pm : Int32?
   mut day_of_week : Int32?
   mut day_of_year : Int32?
-  mut full_year : Int32?
+  mut full_year : Int64?
   mut century : Int32?
   mut short_year : Int32?
   mut week_u : Int32?
@@ -1181,7 +1218,7 @@ fn strptime_apply_epoch(
   let as_double = seconds.to_double()
   match runtime.host.local_datetime_for(as_double) {
     Some(dt) => {
-      state.full_year = Some(dt.year)
+      state.full_year = Some(dt.year.to_int64())
       state.century = None
       state.short_year = None
       state.month = dt.month
@@ -1242,7 +1279,7 @@ fn strptime_directive(
       if value > 9999 {
         return None
       }
-      state.full_year = Some(value)
+      state.full_year = Some(value.to_int64())
       state.year_specified = true
       Some(next)
     }
@@ -1545,6 +1582,9 @@ fn strptime_datetime_components(
   pattern : String,
 ) -> ParsedDateTime? raise EvalError {
   // Upstream #3679 starts from January 1, 1900, including for time-only formats.
+  if input.contains("\u{0000}") || pattern.contains("\u{0000}") {
+    raise TypeError("strptime/1 cannot handle strings containing NUL")
+  }
   let state = strptime_state_new()
   let pos = match strptime_parse_format(runtime, state, input, 0, pattern) {
     Some(next) => next
@@ -1554,10 +1594,10 @@ fn strptime_datetime_components(
     !is_ascii_whitespace_char(input.unsafe_get(pos).to_int().unsafe_to_char()) {
     return None
   }
-  let year = match state.full_year {
+  let full_year = match state.full_year {
     Some(value) => value
     None =>
-      match (state.century, state.short_year) {
+      (match (state.century, state.short_year) {
         (Some(century), Some(short)) => century * 100 + short
         (Some(century), None) => century * 100
         (None, Some(short)) =>
@@ -1567,8 +1607,9 @@ fn strptime_datetime_components(
             2000 + short
           }
         (None, None) => 1900
-      }
+      }).to_int64()
   }
+  let year = (full_year % 400L).to_int() + 2000
   let mut month = state.month
   let mut day = state.day
   let mut day_of_year = state.day_of_year
@@ -1641,7 +1682,7 @@ fn strptime_datetime_components(
     None
   }
   Some({
-    year,
+    year: full_year,
     month,
     day,
     hour,
@@ -1678,7 +1719,7 @@ fn local_datetime_json(
       match runtime.host.local_datetime_for(seconds) {
         Some(dt) =>
           datetime_components_to_json_array(
-            dt.year,
+            dt.year.to_int64(),
             dt.month,
             dt.day,
             dt.hour,
@@ -1701,7 +1742,7 @@ fn host_local_offset_seconds(
   match runtime.host.local_datetime_for(reference.to_double()) {
     Some(dt) => {
       let local_as_utc = datetime_components_to_epoch_seconds(
-          dt.year,
+          dt.year.to_int64(),
           dt.month,
           dt.day,
           dt.hour,
@@ -1774,7 +1815,7 @@ fn make_local_strftime_context(
       match runtime.host.local_datetime_for(seconds) {
         Some(dt) => {
           let local_as_utc = datetime_components_to_epoch_seconds(
-              dt.year,
+              dt.year.to_int64(),
               dt.month,
               dt.day,
               dt.hour,
@@ -1786,7 +1827,7 @@ fn make_local_strftime_context(
           let reference = seconds.floor().to_int64()
           let offset = (local_as_utc - reference).to_int()
           {
-            year: dt.year,
+            year: dt.year.to_int64(),
             month: dt.month,
             day: dt.day,
             hour: dt.hour,
@@ -1901,10 +1942,22 @@ fn make_plain_strftime_context(
 ///|
 fn todate_iso8601_json(input : Value) -> Value raise EvalError {
   let ctx = make_plain_strftime_context(input, "strftime/1")
+  let sign = if ctx.year < 0L {
+    "-"
+  } else if ctx.year > 9999L {
+    "+"
+  } else {
+    ""
+  }
+  let width = if sign == "" { 4 } else { 6 }
+  let mut digits = ctx.year.abs().to_string()
+  while digits.length() < width {
+    digits = "0" + digits
+  }
   Value::string(
-    format_datetime_with_strftime_pattern(
-      "%Y-%m-%dT%H:%M:%SZ", "strftime/1", ctx,
-    ),
+    sign +
+    digits +
+    format_datetime_with_strftime_pattern("-%m-%dT%H:%M:%SZ", "strftime/1", ctx),
   )
 }
 

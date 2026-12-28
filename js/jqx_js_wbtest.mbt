@@ -102,14 +102,17 @@ test "parse_error_to_jqx_error maps parse variants" {
 ///|
 test "filter_error_to_jqx_error maps filter variants" {
   let invalid_number_input = "1 . [99999999999999999999]"
-  let invalid_number = expect_filter_error(invalid_number_input)
-  let mapped_invalid_number = filter_error_to_jqx_error(
-    invalid_number_input, invalid_number,
+  ignore(@core.compile(invalid_number_input))
+
+  let invalid_char_input = ".['x']"
+  let invalid_char = expect_filter_error(invalid_char_input)
+  let mapped_invalid_char = filter_error_to_jqx_error(
+    invalid_char_input, invalid_char,
   )
-  @debug.assert_eq(mapped_invalid_number.code, "filter_invalid_number")
-  @debug.assert_eq(mapped_invalid_number.line, 1)
-  @debug.assert_eq(mapped_invalid_number.column, 6)
-  @debug.assert_eq(mapped_invalid_number.offset, 5)
+  @debug.assert_eq(mapped_invalid_char.code, "filter_invalid_char")
+  @debug.assert_eq(mapped_invalid_char.line, 1)
+  @debug.assert_eq(mapped_invalid_char.column, 3)
+  @debug.assert_eq(mapped_invalid_char.offset, 2)
 
   let invalid_eof_input = ".["
   let invalid_eof = expect_filter_error(invalid_eof_input)

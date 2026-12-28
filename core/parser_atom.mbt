@@ -270,9 +270,10 @@ fn FilterCursor::lower_bracket_items_on_base(
 fn FilterCursor::parse_bracket_postfix(
   ctx : FilterCursor,
   base : Filter,
+  allow_slice~ : Bool = true,
 ) -> Filter raise FilterError {
   let result : Result[Filter, FilterError] = try
-    ctx.parse_bracket_postfix_inner(base)
+    ctx.parse_bracket_postfix_inner(base, allow_slice~)
   catch {
     err => Err(err)
   } noraise {
@@ -291,6 +292,7 @@ fn FilterCursor::parse_bracket_postfix(
 fn FilterCursor::parse_bracket_postfix_inner(
   ctx : FilterCursor,
   base : Filter,
+  allow_slice~ : Bool,
 ) -> Filter raise FilterError {
   ctx.expect_char('[')
   ctx.skip_ws()
@@ -328,6 +330,9 @@ fn FilterCursor::parse_bracket_postfix_inner(
       _ => ()
     }
     let item_start = if ctx.peek_char() is Some(':') {
+      if !allow_slice {
+        ctx.raise_unexpected_at(ctx.offset)
+      }
       if leading_defs.length() > 0 {
         ctx.raise_unexpected_at(ctx.offset)
       }
@@ -353,6 +358,9 @@ fn FilterCursor::parse_bracket_postfix_inner(
     }
     ctx.skip_ws()
     if ctx.peek_char() is Some(':') {
+      if !allow_slice {
+        ctx.raise_unexpected_at(ctx.offset, expecting="'|' or ',' or ']'")
+      }
       ctx.read_char() |> ignore
       ctx.skip_ws()
       if ctx.peek_char() is None {
@@ -432,96 +440,207 @@ fn FilterCursor::parse_bracket_postfix_inner(
 }
 
 ///|
+fn jq_token_is_term_reject_keyword(name : String) -> Bool {
+  name == "then" ||
+  name == "else" ||
+  name == "elif" ||
+  name == "end" ||
+  name == "and" ||
+  name == "or" ||
+  name == "as" ||
+  name == "catch" ||
+  name == "def" ||
+  name == "import" ||
+  name == "include" ||
+  name == "module" ||
+  name == "label"
+}
+
+///|
+fn jq_token_is_keyword(name : String) -> Bool {
+  jq_token_is_term_reject_keyword(name) ||
+  name == "if" ||
+  name == "reduce" ||
+  name == "foreach" ||
+  name == "try" ||
+  name == "break"
+}
+
+///|
+fn jq_token_can_follow_term(name : String) -> Bool {
+  name == "then" ||
+  name == "else" ||
+  name == "elif" ||
+  name == "end" ||
+  name == "and" ||
+  name == "or" ||
+  name == "as" ||
+  name == "catch" ||
+  name == "'+'" ||
+  name == "'-'" ||
+  name == "'*'" ||
+  name == "'/'" ||
+  name == "'%'" ||
+  name == "'='" ||
+  name == "==" ||
+  name == "!=" ||
+  name == "'<'" ||
+  name == "'>'" ||
+  name == "<=" ||
+  name == ">=" ||
+  name == "//" ||
+  name == "|=" ||
+  name == "+=" ||
+  name == "-=" ||
+  name == "*=" ||
+  name == "/=" ||
+  name == "%=" ||
+  name == "//=" ||
+  name == "'|'" ||
+  name == "','" ||
+  name == "';'" ||
+  name == "':'" ||
+  name == "')'" ||
+  name == "']'" ||
+  name == "'}'" ||
+  name == "QQSTRING_INTERP_END"
+}
+
+///|
+fn jq_token_can_start_query(name : String) -> Bool {
+  name == "IDENT" ||
+  name == "BINDING" ||
+  name == "$__loc__" ||
+  name == "'$'" ||
+  name == "LITERAL" ||
+  name == "QQSTRING_START" ||
+  name == "FORMAT" ||
+  name == "FIELD" ||
+  name == ".." ||
+  name == "'.'" ||
+  name == "'['" ||
+  name == "'{'" ||
+  name == "'('" ||
+  name == "'-'" ||
+  name == "if" ||
+  name == "try" ||
+  name == "reduce" ||
+  name == "foreach" ||
+  name == "break" ||
+  name == "label"
+}
+
+///|
+fn jq_token_can_start_expr(name : String) -> Bool {
+  name == "IDENT" ||
+  name == "BINDING" ||
+  name == "$__loc__" ||
+  name == "'$'" ||
+  name == "LITERAL" ||
+  name == "QQSTRING_START" ||
+  name == "FORMAT" ||
+  name == "FIELD" ||
+  name == ".." ||
+  name == "'.'" ||
+  name == "'['" ||
+  name == "'{'" ||
+  name == "'('" ||
+  name == "'-'" ||
+  name == "if" ||
+  name == "try" ||
+  name == "reduce" ||
+  name == "foreach" ||
+  name == "break"
+}
+
+///|
 fn FilterCursor::parse_dot_suffix(
   ctx : FilterCursor,
+  base_input~ : Filter = Filter::identity(),
+  dot_hint_offset? : Int32,
 ) -> Filter raise FilterError {
   ctx.skip_ws()
   let mut dynamic_string_key : Filter? = None
-  fn parse_index_or_field_item() -> Filter raise FilterError {
-    ctx.skip_ws()
-    match ctx.peek_char() {
-      Some('\"') => Filter::field(ctx.parse_string_literal())
-      Some(']') => ctx.raise_syntax_error_at(ctx.offset, "']'")
-      None => ctx.raise_eof_expecting()
-      _ =>
-        match ctx.parse_optional_int() {
-          Some(idx) => Filter::index(idx)
-          None => ctx.invalid_char()
-        }
-    }
-  }
 
   let base = match ctx.peek_char() {
-    Some('[') => {
-      ctx.read_char() |> ignore
-      ctx.skip_ws()
-      match ctx.peek_char() {
-        Some(']') => {
-          ctx.read_char() |> ignore
-          Filter::iter()
-        }
-        _ => {
-          let first_opt = if ctx.peek_char() is Some(':') {
-            None
-          } else {
-            Some(parse_index_or_field_item())
-          }
-          ctx.skip_ws()
-          if ctx.peek_char() is Some(':') {
-            ctx.read_char() |> ignore
-            ctx.skip_ws()
-            let end = ctx.parse_optional_int()
-            let start = match first_opt {
-              Some(Index(start_i)) => Some(start_i)
-              Some(_) => ctx.invalid_char()
-              None => None
-            }
-            if start is None && end is None {
-              ctx.invalid_char()
-            }
-            ctx.skip_ws()
-            ctx.expect_char(']')
-            Filter::slice(start, end)
-          } else {
-            match first_opt {
-              Some(first) => {
-                let mut combined = first
-                let mut closed = false
-                while !closed {
-                  ctx.skip_ws()
-                  match ctx.peek_char() {
-                    Some(',') => {
-                      ctx.read_char() |> ignore
-                      let next = parse_index_or_field_item()
-                      combined = Filter::comma(combined, next)
-                    }
-                    Some(']') => {
-                      ctx.read_char() |> ignore
-                      closed = true
-                    }
-                    Some(_) =>
-                      ctx.raise_unexpected_at(
-                        ctx.offset,
-                        expecting="'|' or ',' or ']'",
-                      )
-                    None =>
-                      ctx.raise_eof_expecting(expecting="'|' or ',' or ']'")
-                  }
-                }
-                combined
-              }
-              None => ctx.raise_eof_expecting(expecting="'|' or ',' or ']'")
-            }
-          }
-        }
-      }
-    }
     Some('\"') => {
       let expr = ctx.parse_string_expr()
       match expr {
         Literal(String(name)) => Filter::field(name)
         _ => {
           dynamic_string_key = Some(expr)
+          Filter::identity()
+        }
+      }
+    }
+    Some('@') => {
+      let format_token = match ctx.next_significant_token_at(ctx.offset) {
+        Some(token) if token.name == "FORMAT" => token
+        Some(token) => ctx.raise_expected_token_or_eof(Some(token), "FORMAT")
+        None => ctx.raise_eof_expecting(expecting="FORMAT")
+      }
+      let format_name = ctx.input
+        .exact_view(start=format_token.start, end=format_token.end)
+        .to_owned()
+      ctx.offset = format_token.end
+      ctx.skip_ws()
+      let quote = ctx.next_significant_token_at(ctx.offset)
+      let key_expr = match quote {
+        Some(token) if token.name == "QQSTRING_START" => {
+          ctx.offset = token.start
+          ctx.parse_format_string_expr(format_name)
+        }
+        Some(token) => {
+          let first_message = "syntax error, unexpected " +
+            token.name +
+            ", expecting QQSTRING_START"
+          match dot_hint_offset {
+            Some(dot_offset) =>
+              ctx.raise_diagnostic_with_span_hint(
+                dot_offset,
+                Some(token),
+                first_message,
+                "try .[\"field\"] instead of .field for unusually named fields",
+              )
+            None =>
+              ctx.raise_diagnostic([
+                diagnostic_at_jq_token(ctx.input, token, first_message),
+              ])
+          }
+        }
+        None => {
+          let first_message = "syntax error, unexpected end of file, expecting QQSTRING_START"
+          match dot_hint_offset {
+            Some(dot_offset) =>
+              ctx.raise_diagnostic_with_span_hint(
+                dot_offset,
+                ctx.last_jq_token(),
+                first_message,
+                "try .[\"field\"] instead of .field for unusually named fields",
+              )
+            None =>
+              match ctx.last_jq_token() {
+                Some(token) =>
+                  ctx.raise_diagnostic([
+                    diagnostic_at_jq_token(ctx.input, token, first_message),
+                  ])
+                None =>
+                  ctx.raise_diagnostic([
+                    diagnostic_at_offset_with_caret(
+                      ctx.input,
+                      ctx.offset,
+                      first_message,
+                      1,
+                    ),
+                  ])
+              }
+          }
+        }
+      }
+      match key_expr {
+        Literal(String(name)) => Filter::field(name)
+        _ => {
+          dynamic_string_key = Some(key_expr)
           Filter::identity()
         }
       }
@@ -542,136 +661,118 @@ fn FilterCursor::parse_dot_suffix(
     false
   }
   match dynamic_string_key {
-    Some(key) =>
-      ctx.lower_bracket_keys_on_base(Filter::identity(), [key], optional)
+    Some(key) => ctx.lower_bracket_keys_on_base(base_input, [key], optional)
     None =>
       if optional {
         match base {
-          Field(name) => Filter::field_opt(name)
-          Index(i) => Filter::index_opt(i)
-          Slice(start, end) => Filter::slice_opt(start, end)
-          Iter => Filter::iter_opt()
-          _ => base
+          Field(name) => Filter::pipe(base_input, Filter::field_opt(name))
+          Index(i) => Filter::pipe(base_input, Filter::index_opt(i))
+          Slice(start, end) =>
+            Filter::pipe(base_input, Filter::slice_opt(start, end))
+          Iter => Filter::pipe(base_input, Filter::iter_opt())
+          _ => Filter::pipe(base_input, base)
         }
       } else {
-        base
+        Filter::pipe(base_input, base)
       }
   }
 }
 
 ///|
 fn FilterCursor::parse_dot_expr(ctx : FilterCursor) -> Filter raise FilterError {
+  let dot_offset = ctx.offset
   ctx.expect_char('.')
   if ctx.peek_char() is Some('.') {
     ctx.read_char() |> ignore
     return Filter::recurse()
   }
-  let dot_offset = ctx.offset - 1
-  let saved_after_dot = ctx.offset
-  ctx.skip_ws()
-  if ctx.peek_char() is Some('.') &&
-    ctx.offset + 1 < ctx.end_offset &&
-    ctx.input.unsafe_get(ctx.offset + 1).to_int().unsafe_to_char() == '.' {
-    let token_offset = ctx.offset
-    let first = diagnostic_at(
-      ctx.input,
-      token_offset,
-      "syntax error, unexpected ..",
-    )
-    let second = diagnostic_at(
-      ctx.input,
-      dot_offset,
-      "try .[\"field\"] instead of .field for unusually named fields",
-      prev=filter_offset_to_position(ctx.input, token_offset),
-    )
-    ctx.raise_diagnostic([first, second])
-  }
-  ctx.offset = saved_after_dot
-  let mut current = Filter::identity()
   match ctx.peek_char() {
-    Some('[') => current = ctx.parse_bracket_postfix(current)
-    Some('\"' | '.') => {
-      let first = ctx.parse_dot_suffix()
-      if first is Identity {
-        ()
-      } else {
-        current = Filter::pipe(current, first)
-      }
-    }
-    Some(c) if c is ('a'..<='z' | 'A'..<='Z' | '_') => {
-      let first = ctx.parse_dot_suffix()
-      if first is Identity {
-        ()
-      } else {
-        current = Filter::pipe(current, first)
-      }
-    }
+    Some(c) if c is ('a'..<='z' | 'A'..<='Z' | '_') =>
+      return ctx.parse_dot_suffix()
     _ => ()
   }
-  let mut parsing = true
-  while parsing {
-    ctx.skip_ws()
-    match ctx.peek_char() {
-      Some('.') =>
-        match ctx.parse_postfix_dot_suffix() {
-          Some(suffix) =>
-            if suffix is Identity {
-              ()
-            } else {
-              current = Filter::pipe(current, suffix)
-            }
-          None => parsing = false
-        }
-      Some('[') => current = ctx.parse_bracket_postfix(current)
-      _ => parsing = false
+  match ctx.next_significant_token_at(ctx.offset) {
+    None => Filter::identity()
+    Some(token) if token.name == "IDENT" => {
+      let after = ctx.next_significant_token_at(token.end)
+      let first_message = match after {
+        Some(next) => "syntax error, unexpected " + next.name
+        None => "syntax error, unexpected end of file"
+      }
+      let error_token = match after {
+        Some(next) => Some(next)
+        None => ctx.last_jq_token()
+      }
+      ctx.raise_diagnostic_with_span_hint(
+        dot_offset, error_token, first_message, "try .[\"field\"] instead of .field for unusually named fields",
+      )
     }
+    Some(token) if token.name == "QQSTRING_START" || token.name == "FORMAT" =>
+      ctx.parse_dot_suffix(dot_hint_offset=dot_offset)
+    Some(token) if token.name == "'['" ||
+      token.name == "'?'" ||
+      token.name == "FIELD" ||
+      jq_token_can_follow_term(token.name) => Filter::identity()
+    Some(token) =>
+      ctx.raise_diagnostic_with_span_hint(
+        dot_offset,
+        Some(token),
+        "syntax error, unexpected " + token.name,
+        "try .[\"field\"] instead of .field for unusually named fields",
+      )
   }
-  current
 }
 
 ///|
 fn FilterCursor::parse_postfix_dot_suffix(
   ctx : FilterCursor,
+  base : Filter,
 ) -> Filter? raise FilterError {
-  let dot_offset = ctx.offset
-  let saved = ctx.offset
-  ctx.read_char() |> ignore
-  match ctx.peek_char() {
-    Some(c) if c is ('0'..<='9') => {
-      ctx.offset = saved
-      None
-    }
-    Some(c) if c is ('a'..<='z' | 'A'..<='Z' | '_' | '[' | '"') =>
-      Some(ctx.parse_dot_suffix())
-    _ => {
-      ctx.skip_ws()
-      let had_ws = ctx.offset > dot_offset + 1
-      match ctx.peek_char() {
-        Some('[' | '"') => Some(ctx.parse_dot_suffix())
-        Some('.') if !had_ws =>
-          ctx.raise_syntax_error_at(dot_offset, "..", expecting="end of file")
-        None =>
-          ctx.raise_diagnostic([
-            diagnostic_at(
-              ctx.input,
-              dot_offset,
-              "syntax error, unexpected end of file, expecting FORMAT or QQSTRING_START or '['",
-            ),
-          ])
-        Some(_) =>
-          ctx.raise_unexpected_at(
-            ctx.offset,
-            expecting="FORMAT or QQSTRING_START or '['",
-          )
-      }
-    }
+  match ctx.next_significant_token_at(ctx.offset) {
+    Some(token) if token.name == ".." => return None
+    _ => ()
   }
+  ctx.read_char() |> ignore
+  match ctx.next_significant_token_at(ctx.offset) {
+    Some(token) if token.name == "'['" =>
+      Some(ctx.parse_bracket_postfix(base, allow_slice=false))
+    Some(token) if token.name == "QQSTRING_START" || token.name == "FORMAT" =>
+      Some(ctx.parse_dot_suffix(base_input=base))
+    Some(token) =>
+      ctx.raise_syntax_error_at(
+        token.start,
+        token.name,
+        expecting="FORMAT or QQSTRING_START or '['",
+      )
+    None => ctx.raise_eof_expecting(expecting="FORMAT or QQSTRING_START or '['")
+  }
+}
+
+///|
+fn FilterCursor::unterminated_lines(
+  ctx : FilterCursor,
+  primary_offset : Int32,
+  message : String,
+  first_lines : Array[Diagnostic],
+  end_offset : Int32,
+) -> Array[Diagnostic] {
+  let span = filter_utf8_byte_len_between(ctx.input, primary_offset, end_offset)
+  let out = first_lines.copy()
+  out.push(
+    diagnostic_at_offset_with_caret(ctx.input, primary_offset, message, span),
+  )
+  out
 }
 
 ///|
 fn FilterCursor::parse_primary(ctx : FilterCursor) -> Filter raise FilterError {
   ctx.skip_ws()
   let primary_offset = ctx.offset
+  match ctx.next_significant_token_at(ctx.offset) {
+    Some(token) if jq_token_is_term_reject_keyword(token.name) =>
+      ctx.raise_syntax_error_at(token.start, token.name)
+    _ => ()
+  }
   fn parse_postfix(base0 : Filter) -> Filter raise FilterError {
     let mut base = base0
     let mut parsing = true
@@ -679,15 +780,26 @@ fn FilterCursor::parse_primary(ctx : FilterCursor) -> Filter raise FilterError {
       ctx.skip_ws()
       match ctx.peek_char() {
         Some('[') => base = ctx.parse_bracket_postfix(base)
+        Some('?') => {
+          ctx.read_char() |> ignore
+          base = Filter::try_(base)
+        }
         Some('.') =>
-          match ctx.parse_postfix_dot_suffix() {
-            Some(suffix) =>
-              if suffix is Identity {
-                ()
-              } else {
-                base = Filter::pipe(base, suffix)
+          match ctx.next_significant_token_at(ctx.offset) {
+            Some(token) if token.name == "FIELD" => {
+              let name = ctx.input
+                .exact_view(start=token.start + 1, end=token.end)
+                .to_owned()
+              ctx.offset = token.end
+              base = Filter::pipe(base, Filter::field(name))
+            }
+            Some(token) if token.name == ".." || token.name == "LITERAL" =>
+              parsing = false
+            _ =>
+              match ctx.parse_postfix_dot_suffix(base) {
+                Some(next) => base = next
+                None => parsing = false
               }
-            None => parsing = false
           }
         _ => parsing = false
       }
@@ -771,20 +883,31 @@ fn FilterCursor::parse_primary(ctx : FilterCursor) -> Filter raise FilterError {
     }
   }
 
-  fn parse_label_expr() -> Filter raise FilterError {
-    ctx.skip_ws()
-    ctx.expect_char('$')
-    let name = ctx.parse_identifier()
-    ctx.skip_ws()
-    ctx.expect_as_pipe()
-    let body = ctx.parse_comma()
-    Filter::label(name, body)
-  }
-
   fn parse_break_expr() -> Filter raise FilterError {
     ctx.skip_ws()
-    ctx.expect_char('$')
-    Filter::break_(ctx.parse_identifier())
+    match ctx.next_significant_token_at(ctx.offset) {
+      Some(token) if token.name == "BINDING" => {
+        ctx.offset = token.end
+        let name = ctx.input
+          .exact_view(start=token.start + 1, end=token.end)
+          .to_owned()
+        Filter::break_(name)
+      }
+      Some(token) =>
+        ctx.raise_diagnostic_with_span_hint(
+          primary_offset,
+          Some(token),
+          "syntax error, unexpected " + token.name + ", expecting BINDING",
+          "break requires a label to break to",
+        )
+      None =>
+        ctx.raise_diagnostic_with_span_hint(
+          primary_offset,
+          ctx.last_jq_token(),
+          "syntax error, unexpected end of file, expecting BINDING",
+          "break requires a label to break to",
+        )
+    }
   }
 
   let base = match ctx.peek_char() {
@@ -803,22 +926,32 @@ fn FilterCursor::parse_primary(ctx : FilterCursor) -> Filter raise FilterError {
     Some('{') => ctx.parse_object_literal()
     Some('(') => ctx.parse_paren_expr()
     Some('$') => {
-      ctx.read_char() |> ignore
-      Filter::var_(ctx.parse_qualified_identifier())
+      let token = ctx.next_significant_token_at(ctx.offset)
+      if token is Some(tok) && tok.name == "'$'" {
+        ctx.read_char() |> ignore
+        match ctx.next_significant_token_at(ctx.offset) {
+          None => ctx.raise_eof_expecting(expecting="'$'")
+          Some(next) => ctx.raise_expected_token_or_eof(Some(next), "'$'")
+        }
+      } else {
+        ctx.read_char() |> ignore
+        Filter::var_(ctx.parse_qualified_identifier())
+      }
     }
     Some('@') => {
-      ctx.read_char() |> ignore
-      match ctx.peek_char() {
-        Some(c) if c is ('a'..<='z' | 'A'..<='Z' | '_') => {
-          let name = "@" + ctx.parse_identifier()
-          ctx.skip_ws()
-          if ctx.peek_char() is Some('\"') {
-            ctx.parse_format_string_expr(name)
-          } else {
-            Filter::builtin(name)
-          }
-        }
-        _ => ctx.invalid_char(shift=-1)
+      let token = match ctx.next_significant_token_at(ctx.offset) {
+        Some(tok) if tok.name == "FORMAT" => tok
+        _ => ctx.invalid_char()
+      }
+      let name = ctx.input
+        .exact_view(start=token.start, end=token.end)
+        .to_owned()
+      ctx.offset = token.end
+      ctx.skip_ws()
+      if ctx.peek_char() is Some('\"') {
+        ctx.parse_format_string_expr(name)
+      } else {
+        Filter::builtin(name)
       }
     }
     Some('\"') => ctx.parse_string_expr()
@@ -830,33 +963,58 @@ fn FilterCursor::parse_primary(ctx : FilterCursor) -> Filter raise FilterError {
         let inner = ctx.parse_unary()
         ctx.skip_ws()
         if ctx.try_keyword("catch") {
-          let handler_result : Result[Filter, FilterError] = try
-            ctx.parse_unary()
-          catch {
-            err => Err(err)
-          } noraise {
-            value => Ok(value)
+          let next_token = ctx.next_significant_token_at(ctx.offset)
+          let can_start = match next_token {
+            Some(token) => jq_token_can_start_expr(token.name)
+            None => false
           }
-          let handler = match handler_result {
-            Ok(value) => value
-            Err(InvalidEof(pos)) => {
-              let eof_offset = filter_position_to_offset(ctx.input, pos)
-              ctx.raise_diagnostic([
-                diagnostic_at(
-                  ctx.input,
-                  eof_offset,
-                  "syntax error, unexpected end of file",
-                ),
-                diagnostic_at(
-                  ctx.input,
-                  primary_offset,
-                  "Possibly unterminated 'try' statement",
-                  prev=pos,
-                ),
-              ])
+          if !can_start {
+            let (first_lines, end_offset) = match next_token {
+              Some(token) =>
+                (
+                  [
+                    diagnostic_at_jq_token(
+                      ctx.input,
+                      token,
+                      "syntax error, unexpected " + token.name,
+                    ),
+                  ],
+                  token.end,
+                )
+              None =>
+                match ctx.last_jq_token() {
+                  Some(token) =>
+                    (
+                      [
+                        diagnostic_at_jq_token(
+                          ctx.input,
+                          token,
+                          "syntax error, unexpected end of file",
+                        ),
+                      ],
+                      token.end,
+                    )
+                  None =>
+                    (
+                      [
+                        diagnostic_at_offset_with_caret(
+                          ctx.input,
+                          primary_offset,
+                          "syntax error, unexpected end of file",
+                          1,
+                        ),
+                      ],
+                      primary_offset + 1,
+                    )
+                }
             }
-            Err(other) => raise other
+            let lines = ctx.unterminated_lines(
+              primary_offset, "Possibly unterminated 'try' statement", first_lines,
+              end_offset,
+            )
+            ctx.raise_diagnostic(lines)
           }
+          let handler = ctx.parse_unary()
           Filter::try_catch(inner, handler)
         } else {
           Filter::try_catch(inner, Filter::empty())
@@ -884,12 +1042,6 @@ fn FilterCursor::parse_primary(ctx : FilterCursor) -> Filter raise FilterError {
       } else {
         ctx.parse_identifier_or_call()
       }
-    Some('l') =>
-      if ctx.try_keyword("label") {
-        parse_label_expr()
-      } else {
-        ctx.parse_identifier_or_call()
-      }
     Some('b') =>
       if ctx.try_keyword("break") {
         parse_break_expr()
@@ -901,52 +1053,162 @@ fn FilterCursor::parse_primary(ctx : FilterCursor) -> Filter raise FilterError {
         ctx.skip_ws()
         let cond0 = ctx.parse_comma()
         ctx.skip_ws()
-        guard ctx.try_keyword("then") else { ctx.invalid_char() }
-        let then0 = ctx.parse_comma()
-        let branches = [(cond0, then0)]
-        ctx.skip_ws()
-        while ctx.try_keyword("elif") {
-          let elif_cond = ctx.parse_comma()
-          ctx.skip_ws()
-          guard ctx.try_keyword("then") else { ctx.invalid_char() }
-          let elif_then = ctx.parse_comma()
-          branches.push((elif_cond, elif_then))
-          ctx.skip_ws()
+        guard ctx.try_keyword("then") else {
+          ctx.raise_unexpected_at(ctx.offset, expecting="then or '|' or ','")
         }
-        let mut has_else = false
-        let else_branch = if ctx.try_keyword("else") {
-          has_else = true
-          ctx.parse_comma()
-        } else {
-          Filter::identity()
-        }
-        ctx.skip_ws()
-        if ctx.peek_char() is None {
-          let eof = filter_eof_position(ctx.input)
-          let eof_offset = filter_position_to_offset(ctx.input, eof)
-          let prefix = if has_else {
-            "syntax error, unexpected end of file, expecting end or '|' or ','"
-          } else {
-            "syntax error, unexpected end of file"
+        let tail_result : Result[Filter, FilterError] = try {
+          let then0 = ctx.parse_comma()
+          let branches = [(cond0, then0)]
+          ctx.skip_ws()
+          while ctx.try_keyword("elif") {
+            let elif_cond = ctx.parse_comma()
+            ctx.skip_ws()
+            guard ctx.try_keyword("then") else {
+              ctx.raise_unexpected_at(
+                ctx.offset,
+                expecting="then or '|' or ','",
+              )
+            }
+            let elif_then = ctx.parse_comma()
+            branches.push((elif_cond, elif_then))
+            ctx.skip_ws()
           }
-          ctx.raise_diagnostic([
-            diagnostic_at(ctx.input, eof_offset, prefix),
-            diagnostic_at(
-              ctx.input,
-              primary_offset,
-              "Possibly unterminated 'if' statement",
-              prev=eof,
-            ),
-          ])
+          let mut has_else = false
+          let else_branch = if ctx.try_keyword("else") {
+            has_else = true
+            ctx.parse_comma()
+          } else {
+            Filter::identity()
+          }
+          ctx.skip_ws()
+          let expectation = if has_else {
+            ", expecting end or '|' or ','"
+          } else {
+            ""
+          }
+          if ctx.peek_char() is None {
+            let first_lines = match ctx.last_jq_token() {
+              Some(token) =>
+                [
+                  diagnostic_at_jq_token(
+                    ctx.input,
+                    token,
+                    "syntax error, unexpected end of file" + expectation,
+                  ),
+                ]
+              None =>
+                [
+                  diagnostic_at_offset_with_caret(
+                    ctx.input,
+                    primary_offset,
+                    "syntax error, unexpected end of file" + expectation,
+                    1,
+                  ),
+                ]
+            }
+            let end_offset = match ctx.last_jq_token() {
+              Some(token) => token.end
+              None => primary_offset + 1
+            }
+            let lines = ctx.unterminated_lines(
+              primary_offset, "Possibly unterminated 'if' statement", first_lines,
+              end_offset,
+            )
+            ctx.raise_diagnostic(lines)
+          }
+          let token = match ctx.next_significant_token_at(ctx.offset) {
+            Some(token) => token
+            None =>
+              ctx.raise_diagnostic(
+                ctx.unterminated_lines(
+                  primary_offset,
+                  "Possibly unterminated 'if' statement",
+                  [
+                    diagnostic_at_offset_with_caret(
+                      ctx.input,
+                      primary_offset,
+                      "syntax error, unexpected end of file" + expectation,
+                      1,
+                    ),
+                  ],
+                  primary_offset + 1,
+                ),
+              )
+          }
+          let first = diagnostic_at_jq_token(
+            ctx.input,
+            token,
+            "syntax error, unexpected " + token.name + expectation,
+          )
+          let lines = ctx.unterminated_lines(
+            primary_offset,
+            "Possibly unterminated 'if' statement",
+            [first],
+            token.end,
+          )
+          match token.name {
+            "QQSTRING_INTERP_END" | "')'" | "']'" | "'}'" => {
+              for line in lines {
+                ctx.pending_diagnostics.push(line)
+              }
+              Filter::identity()
+            }
+            _ => {
+              guard ctx.try_keyword("end") else { ctx.raise_diagnostic(lines) }
+              let mut out = else_branch
+              for i in 0..<branches.length() {
+                let idx = branches.length() - 1 - i
+                let (c, t) = branches[idx]
+                out = Filter::if_else(c, t, out)
+              }
+              out
+            }
+          }
+        } catch {
+          err => Err(err)
+        } noraise {
+          value => Ok(value)
         }
-        guard ctx.try_keyword("end") else { ctx.invalid_char() }
-        let mut out = else_branch
-        for i in 0..<branches.length() {
-          let idx = branches.length() - 1 - i
-          let (c, t) = branches[idx]
-          out = Filter::if_else(c, t, out)
+        match tail_result {
+          Ok(value) => value
+          Err(err) =>
+            match err {
+              Diagnostics(lines) => {
+                let mut already_unterminated = false
+                for line in lines {
+                  if line.message.has_prefix(
+                      "Possibly unterminated 'if' statement",
+                    ) {
+                    already_unterminated = true
+                  }
+                }
+                if already_unterminated {
+                  ctx.raise_diagnostic(lines)
+                } else {
+                  let (first_lines, end_offset) = (
+                    lines,
+                    filter_error_to_diagnostic_and_end(ctx.input, err).1,
+                  )
+                  let lines = ctx.unterminated_lines(
+                    primary_offset, "Possibly unterminated 'if' statement", first_lines,
+                    end_offset,
+                  )
+                  ctx.raise_diagnostic(lines)
+                }
+              }
+              _ => {
+                let (first_lines, end_offset) = filter_error_to_diagnostic_and_end(
+                  ctx.input,
+                  err,
+                )
+                let lines = ctx.unterminated_lines(
+                  primary_offset, "Possibly unterminated 'if' statement", first_lines,
+                  end_offset,
+                )
+                ctx.raise_diagnostic(lines)
+              }
+            }
         }
-        out
       } else {
         ctx.parse_identifier_or_call()
       }
@@ -967,18 +1229,10 @@ fn FilterCursor::parse_primary(ctx : FilterCursor) -> Filter raise FilterError {
       | ','
       | ';'
       | ':') => ctx.raise_unexpected_at(ctx.offset)
-    Some(_) => ctx.invalid_char()
-    None => raise InvalidEof(filter_eof_position(ctx.input))
+    Some(_) => ctx.raise_unexpected_at(ctx.offset)
+    None => ctx.raise_invalid_eof()
   }
-  let base = parse_postfix(base)
-  ctx.skip_ws()
-  match ctx.peek_char() {
-    Some('?') => {
-      ctx.read_char() |> ignore
-      Filter::try_(base)
-    }
-    _ => base
-  }
+  parse_postfix(base)
 }
 
 ///|
@@ -1304,7 +1558,8 @@ fn FilterCursor::parse_object_literal_body(
       state.first_key_offset = entry_start_offset
     }
     state.phase = 0
-    let (key_filter0, var_key_name) = match ctx.peek_char() {
+    let mut computed_key = false
+    let (key_filter0, var_key_name, loc_key) = match ctx.peek_char() {
       Some('\"') => {
         let key_result : Result[Filter, FilterError] = try
           ctx.parse_string_expr()
@@ -1314,39 +1569,111 @@ fn FilterCursor::parse_object_literal_body(
           value => Ok(value)
         }
         match key_result {
-          Ok(value) => (value, None)
+          Ok(value) => (value, None, false)
           Err(err) => {
             ctx.error_consumed = true
             raise err
           }
         }
       }
+      Some('@') => {
+        let token = match ctx.next_significant_token_at(ctx.offset) {
+          Some(tok) if tok.name == "FORMAT" => tok
+          _ => ctx.invalid_char()
+        }
+        let format_name = ctx.input
+          .exact_view(start=token.start, end=token.end)
+          .to_owned()
+        ctx.offset = token.end
+        ctx.skip_ws()
+        match ctx.next_significant_token_at(ctx.offset) {
+          Some(quote) if quote.name == "QQSTRING_START" => {
+            ctx.offset = quote.start
+            let key_result : Result[Filter, FilterError] = try
+              ctx.parse_format_string_expr(format_name)
+            catch {
+              err => Err(err)
+            } noraise {
+              value => Ok(value)
+            }
+            match key_result {
+              Ok(value) => (value, None, false)
+              Err(err) => {
+                ctx.error_consumed = true
+                raise err
+              }
+            }
+          }
+          Some(quote) =>
+            ctx.raise_expected_token_or_eof(Some(quote), "QQSTRING_START")
+          None => ctx.raise_eof_expecting(expecting="QQSTRING_START")
+        }
+      }
       Some('(') => {
+        computed_key = true
         ctx.read_char() |> ignore
         ctx.skip_ws()
         let key_offset = ctx.offset
         let key_expr = ctx.parse_scoped()
         ctx.skip_ws()
+        let key_end = filter_trim_trailing_ws_between(
+          ctx.input,
+          key_offset,
+          ctx.offset,
+        )
         match ctx.peek_char() {
           Some(')') => ctx.read_char() |> ignore
           Some(_) =>
             ctx.raise_unexpected_at(ctx.offset, expecting="'|' or ',' or ')'")
           None => ctx.raise_eof_expecting(expecting="'|' or ',' or ')'")
         }
-        let key_diag = object_key_diagnostic_prefix_from_filter(key_expr)
-        match key_diag {
-          Some(prefix) => ctx.raise_diagnostic_at(key_offset, prefix)
-          None => ()
+        let key_span = filter_utf8_byte_len_between(
+          ctx.input,
+          key_offset,
+          key_end,
+        )
+        match filter_constant_value(key_expr) {
+          Some(value) =>
+            match value {
+              String(name) =>
+                (Filter::literal(Value::string(name)), None, false)
+              _ =>
+                match object_key_diagnostic_prefix_from_value(value) {
+                  Some(prefix) => {
+                    ctx.pending_diagnostics.push(
+                      diagnostic_at_offset_with_caret(
+                        ctx.input,
+                        key_offset,
+                        prefix,
+                        key_span,
+                      ),
+                    )
+                    (key_expr, None, false)
+                  }
+                  None => (key_expr, None, false)
+                }
+            }
+          None => (key_expr, None, false)
         }
-        (key_expr, None)
       }
-      Some('$') => {
-        ctx.read_char() |> ignore
-        let name = ctx.parse_identifier()
-        (Filter::literal(Value::string(name)), Some(name))
-      }
+      Some('$') =>
+        match ctx.next_significant_token_at(ctx.offset) {
+          Some(token) if token.name == "BINDING" => {
+            ctx.offset = token.end
+            let name = ctx.input
+              .exact_view(start=token.start + 1, end=token.end)
+              .to_owned()
+            (Filter::literal(Value::string(name)), Some(name), false)
+          }
+          Some(token) if token.name == "$__loc__" => {
+            ctx.offset = token.end
+            (Filter::literal(Value::string("__loc__")), Some("__loc__"), true)
+          }
+          Some(token) => ctx.raise_syntax_error_at(token.start, token.name)
+          None => ctx.raise_invalid_eof()
+        }
       Some(c) if c is ('a'..<='z' | 'A'..<='Z' | '_') =>
-        (Filter::literal(Value::string(ctx.parse_identifier())), None)
+        (Filter::literal(Value::string(ctx.parse_identifier())), None, false)
       Some(_) => ctx.raise_unexpected_at(ctx.offset)
       None => ctx.raise_eof_expecting()
     }
@@ -1355,6 +1682,27 @@ fn FilterCursor::parse_object_literal_body(
     ctx.skip_ws()
     let mut shorthand_dynamic = false
     let value = if ctx.peek_char() is Some(':') {
+      if loc_key {
+        let colon_offset = ctx.offset
+        ctx.error_consumed = true
+        let primary = diagnostic_at_offset_with_caret(
+          ctx.input,
+          colon_offset,
+          "syntax error, unexpected ':', expecting '}'",
+          1,
+        )
+        let hint = diagnostic_at_offset_with_caret(
+          ctx.input,
+          state.current_key_offset,
+          "May need parentheses around object key expression",
+          filter_utf8_byte_len_between(
+            ctx.input,
+            state.current_key_offset,
+            colon_offset + 1,
+          ),
+        )
+        ctx.raise_diagnostic([primary, hint])
+      }
       ctx.read_char() |> ignore
       state.phase = 1
       match var_key_name {
@@ -1365,7 +1713,7 @@ fn FilterCursor::parse_object_literal_body(
         None => ()
       }
       let value_result : Result[Filter, FilterError] = try
-        ctx.parse_pipe_scoped()
+        ctx.parse_dict_expr()
       catch {
         err => Err(err)
       } noraise {
@@ -1381,6 +1729,9 @@ fn FilterCursor::parse_object_literal_body(
         Err(other) => raise other
       }
     } else {
+      if computed_key {
+        ctx.raise_unexpected_at(ctx.offset, expecting="':'")
+      }
       match var_key_name {
         Some(name) => Filter::var_(name)
         None =>

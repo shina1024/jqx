@@ -374,6 +374,81 @@ test "execute regex nested quantifiers and escape edge cases" {
 }
 
 ///|
+test "execute regex backtracking backref levels and conditional references" {
+  @debug.assert_eq(
+    must_execute(
+      compile("test(\"(?<x>x)(?<x>xx)\\\\k<x>\")"),
+      must_parse("\"xxxx\""),
+    ),
+    [Value::boolean(true)],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile("test(\"(?:\\\\k'+1'B|(A)C)*\")"),
+      must_parse("\"ACAB\""),
+    ),
+    [Value::boolean(true)],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile("test(\"\\\\A(a|b\\\\g<1>c)\\\\k<1+3>\\\\z\")"),
+      must_parse("\"bbacca\""),
+    ),
+    [Value::boolean(true)],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile("test(\"\\\\A(a|b\\\\g<1>c)\\\\k<1+2>\\\\z\")"),
+      must_parse("\"bbaccbac\""),
+    ),
+    [Value::boolean(true)],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile("test(\"\\\\A(a|b\\\\g<1>c)\\\\k<1+1>\\\\z\")"),
+      must_parse("\"bbaccbbacc\""),
+    ),
+    [Value::boolean(true)],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile("test(\"\\\\A(a|b\\\\g<1>c)\\\\k<1+0>\\\\z\")"),
+      must_parse("\"bbacca\""),
+    ),
+    [Value::boolean(false)],
+  )
+  @debug.assert_eq(
+    must_execute(compile("test(\"(a)(?(1+0)b|c)\")"), must_parse("\"ab\"")),
+    [Value::boolean(true)],
+  )
+  @debug.assert_eq(
+    must_execute(compile("test(\"(a)(?(1+1)b|c)\")"), must_parse("\"ac\"")),
+    [Value::boolean(true)],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile("test(\"(?:aa|())(?(<1>)aa|bb)a\")"),
+      must_parse("\"aabba\""),
+    ),
+    [Value::boolean(true)],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile("test(\"(?<x>a)(?('x+0')b|c)\")"),
+      must_parse("\"ab\""),
+    ),
+    [Value::boolean(true)],
+  )
+  @debug.assert_eq(
+    must_execute(
+      compile("test(\"\\\\A(a|b\\\\g<1>c)(?(1+2)a|X)\\\\z\")"),
+      must_parse("\"bbacca\""),
+    ),
+    [Value::boolean(true)],
+  )
+}
+
+///|
 test "execute regex jq-compatible error messages" {
   let input = must_parse("\"a\"")
   fn contains_error(filter_src : String, expected : String) -> Bool {
@@ -445,5 +520,19 @@ test "execute regex jq-compatible error messages" {
   }
   guard contains_error("test(\"a{100001}\")", "too big number for repeat range") else {
     fail("expected jq repeat bound error")
+  }
+  guard contains_error("test(\"(?<x>a)(?(<x>+0)b|c)\")", "end pattern in group") else {
+    fail("expected jq conditional end pattern error")
+  }
+  guard contains_error("test(\"(a)(?(+1)b|c)\")", "invalid backref number/name") else {
+    fail("expected jq conditional invalid backref error")
+  }
+  guard contains_error(
+    "test(\"(a)(?(<x>b|c)\")", "undefined name <x> reference",
+  ) else {
+    fail("expected jq conditional undefined name error")
+  }
+  guard contains_error("test(\"\\\\k<+>\")", "invalid group name <+>") else {
+    fail("expected jq invalid relative group name error")
   }
 }

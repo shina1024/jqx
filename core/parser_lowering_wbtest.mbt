@@ -97,22 +97,22 @@ test "import and include metadata diagnostics" {
 ///|
 test "as pattern object key diagnostics cover scalar constants" {
   guard compile_diagnostic_contains(
-    ". as { (true): $x }; $x", "Cannot use boolean (true) as object key",
+    ". as { (true): $x } | $x", "Cannot use boolean (true) as object key",
   ) else {
     fail("expected boolean true object key diagnostic")
   }
   guard compile_diagnostic_contains(
-    ". as { (false): $x }; $x", "Cannot use boolean (false) as object key",
+    ". as { (false): $x } | $x", "Cannot use boolean (false) as object key",
   ) else {
     fail("expected boolean false object key diagnostic")
   }
   guard compile_diagnostic_contains(
-    ". as { (null): $x }; $x", "Cannot use null (null) as object key",
+    ". as { (null): $x } | $x", "Cannot use null (null) as object key",
   ) else {
     fail("expected null object key diagnostic")
   }
   guard compile_diagnostic_contains(
-    ". as { (1): $x }; $x", "Cannot use number (1) as object key",
+    ". as { (1): $x } | $x", "Cannot use number (1) as object key",
   ) else {
     fail("expected number object key diagnostic")
   }

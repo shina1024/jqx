@@ -1,4 +1,26 @@
 ///|
+fn FilterCursor::parse_label_expr(
+  ctx : FilterCursor,
+) -> Filter raise FilterError {
+  ctx.skip_ws()
+  ctx.try_keyword("label") |> ignore
+  match ctx.next_significant_token_at(ctx.offset) {
+    Some(token) if token.name == "BINDING" => {
+      ctx.offset = token.end
+      let name = ctx.input
+        .exact_view(start=token.start + 1, end=token.end)
+        .to_owned()
+      ctx.skip_ws()
+      ctx.expect_as_pipe()
+      let body = ctx.parse_comma()
+      Filter::label(name, body)
+    }
+    Some(token) => ctx.raise_expected_token_or_eof(Some(token), "BINDING")
+    None => ctx.raise_eof_expecting(expecting="BINDING")
+  }
+}
+
+///|
 fn FilterCursor::expect_as_pipe(ctx : FilterCursor) -> Unit raise FilterError {
   ctx.skip_ws()
   match ctx.peek_char() {
@@ -130,6 +152,9 @@ fn FilterCursor::parse_pipe_no_comma(
       Filter::scope(defs, raw_filter)
     }
   }
+  if ctx.peek_keyword("label") {
+    return ctx.parse_label_expr()
+  }
   let mut left = ctx.parse_fallback(allow_as~)
   let mut parsing = true
   while parsing {
@@ -171,6 +196,8 @@ fn FilterCursor::parse_pipe_no_comma(
         } else {
           let mut right = if ctx.peek_keyword("def") {
             ctx.parse_scoped(allow_as~)
+          } else if ctx.peek_keyword("label") {
+            ctx.parse_label_expr()
           } else {
             ctx.parse_fallback(allow_as~)
           }
@@ -215,6 +242,10 @@ fn FilterCursor::parse_comma_tight(
   ctx : FilterCursor,
   allow_as~ : Bool = true,
 ) -> Filter raise FilterError {
+  ctx.skip_ws()
+  if ctx.peek_keyword("label") {
+    return ctx.parse_label_expr()
+  }
   let mut left = ctx.parse_fallback(allow_as~)
   let mut parsing = true
   while parsing {
@@ -224,10 +255,38 @@ fn FilterCursor::parse_comma_tight(
         ctx.read_char() |> ignore
         let right = if ctx.peek_keyword("def") {
           ctx.parse_scoped(allow_as~)
+        } else if ctx.peek_keyword("label") {
+          ctx.parse_label_expr()
         } else {
           ctx.parse_fallback(allow_as~)
         }
         left = Filter::comma(left, right)
+      }
+      _ => parsing = false
+    }
+  }
+  left
+}
+
+///|
+fn FilterCursor::parse_dict_expr(
+  ctx : FilterCursor,
+) -> Filter raise FilterError {
+  let mut left = ctx.parse_fallback(allow_as=false)
+  let mut parsing = true
+  while parsing {
+    ctx.skip_ws()
+    match ctx.peek_char() {
+      Some('|') => {
+        let saved = ctx.offset
+        ctx.read_char() |> ignore
+        if ctx.peek_char() is Some('=') {
+          ctx.offset = saved
+          parsing = false
+        } else {
+          let right = ctx.parse_fallback(allow_as=false)
+          left = Filter::pipe(left, right)
+        }
       }
       _ => parsing = false
     }
@@ -318,20 +377,6 @@ fn FilterCursor::parse_pipe(
     }
   }
   left
-}
-
-///|
-fn FilterCursor::parse_pipe_scoped(
-  ctx : FilterCursor,
-  allow_as~ : Bool = true,
-) -> Filter raise FilterError {
-  let defs = ctx.parse_definition_prefix()
-  let raw_filter = ctx.parse_pipe_no_comma(allow_as~)
-  if defs.length() == 0 {
-    raw_filter
-  } else {
-    Filter::scope(defs, raw_filter)
-  }
 }
 
 ///|
@@ -447,14 +492,18 @@ fn FilterCursor::parse_compare(
         }
       }
       Some('!') => {
+        let bang_offset = ctx.offset
         ctx.read_char() |> ignore
-        match ctx.read_char() {
+        match ctx.peek_char() {
           Some('=') => {
+            ctx.read_char() |> ignore
             let right = ctx.parse_add()
             left = Filter::neq(left, right)
           }
-          Some(_) => ctx.invalid_char(shift=-1)
-          None => raise InvalidEof(filter_eof_position(ctx.input))
+          _ => {
+            ctx.offset = bang_offset
+            parsing = false
+          }
         }
       }
       Some('<') => {
@@ -531,6 +580,26 @@ fn FilterCursor::parse_fallback(
   while parsing {
     ctx.skip_ws()
     match ctx.peek_char() {
+      Some('/') => {
+        let saved = ctx.offset
+        ctx.read_char() |> ignore
+        match ctx.peek_char() {
+          Some('/') => {
+            ctx.read_char() |> ignore
+            if ctx.peek_char() is Some('=') {
+              ctx.offset = saved
+              parsing = false
+            } else {
+              let right = ctx.parse_update(allow_as~)
+              left = Filter::fallback(left, right)
+            }
+          }
+          _ => {
+            ctx.offset = saved
+            parsing = false
+          }
+        }
+      }
       Some('?') => {
         let saved = ctx.offset
         ctx.read_char() |> ignore
@@ -546,26 +615,6 @@ fn FilterCursor::parse_fallback(
                 parsing = false
               }
             }
-          _ => {
-            ctx.offset = saved
-            parsing = false
-          }
-        }
-      }
-      Some('/') => {
-        let saved = ctx.offset
-        ctx.read_char() |> ignore
-        match ctx.peek_char() {
-          Some('/') => {
-            ctx.read_char() |> ignore
-            if ctx.peek_char() is Some('=') {
-              ctx.offset = saved
-              parsing = false
-            } else {
-              let right = ctx.parse_update(allow_as~)
-              left = Filter::fallback(left, right)
-            }
-          }
           _ => {
             ctx.offset = saved
             parsing = false

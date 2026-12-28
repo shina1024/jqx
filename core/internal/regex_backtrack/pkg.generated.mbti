@@ -46,6 +46,7 @@ pub fn MatchResult::capture(Self, Int32) -> (Int32, Int32)?
 
 pub enum Node {
   Empty
+  Fail
   Char(@rechar_set.RecharSet)
   Literal(@rechar_set.RecharSet, Bool)
   Sequence(ReadOnlyArray[Node])
@@ -55,8 +56,18 @@ pub enum Node {
   Assertion(AssertionKind)
   GraphemeCluster
   BackrefNumber(Int32, String, Bool)
-  BackrefName(String, Bool)
+  BackrefLevel(ReadOnlyArray[Int32], Int32, Bool)
   Backref(ReadOnlyArray[Int32], Bool)
+  Subroutine(Int32)
+  SubroutineNumber(Int32, String)
+  SubroutineName(String)
+  ConditionalRef(ReadOnlyArray[Int32], Node, Node)
+  ConditionalRefLevel(ReadOnlyArray[Int32], Int32, Node, Node)
+  Conditional(Node, Node, Node)
+  Absent(Node)
+  AbsentExpr(Node, Node)
+  AbsentStopper(Node)
+  RangeClear
   Lookahead(Bool, Node)
   Lookbehind(Bool, Node)
   Atomic(Node)

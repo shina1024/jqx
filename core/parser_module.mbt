@@ -13,11 +13,16 @@ priv struct ModuleSearchPathState {
 pub struct ModuleSource {
   source : String
   directory : String?
+  path : String?
 }
 
 ///|
-pub fn ModuleSource::new(source~ : String, directory? : String) -> ModuleSource {
-  { source, directory, }
+pub fn ModuleSource::new(
+  source~ : String,
+  directory? : String,
+  path? : String,
+) -> ModuleSource {
+  { source, directory, path, }
 }
 
 ///|
@@ -26,11 +31,12 @@ pub fn ModuleSource::new(source~ : String, directory? : String) -> ModuleSource 
 pub struct CompileHost {
   module_loader : ((String, Array[String]) -> ModuleSource?)?
   data_loader : ((String, Array[String]) -> ModuleSource?)?
+  home_dir : String?
 }
 
 ///|
 pub fn CompileHost::default() -> CompileHost {
-  { module_loader: None, data_loader: None, }
+  { module_loader: None, data_loader: None, home_dir: None, }
 }
 
 ///|
@@ -38,7 +44,11 @@ pub fn CompileHost::with_module_loader(
   self : CompileHost,
   module_loader : (String, Array[String]) -> ModuleSource?,
 ) -> CompileHost {
-  { module_loader: Some(module_loader), data_loader: self.data_loader, }
+  {
+    module_loader: Some(module_loader),
+    data_loader: self.data_loader,
+    home_dir: self.home_dir,
+  }
 }
 
 ///|
@@ -46,7 +56,23 @@ pub fn CompileHost::with_data_loader(
   self : CompileHost,
   data_loader : (String, Array[String]) -> ModuleSource?,
 ) -> CompileHost {
-  { module_loader: self.module_loader, data_loader: Some(data_loader), }
+  {
+    module_loader: self.module_loader,
+    data_loader: Some(data_loader),
+    home_dir: self.home_dir,
+  }
+}
+
+///|
+pub fn CompileHost::with_home_dir(
+  self : CompileHost,
+  home_dir : String,
+) -> CompileHost {
+  {
+    module_loader: self.module_loader,
+    data_loader: self.data_loader,
+    home_dir: Some(home_dir),
+  }
 }
 
 ///|
@@ -55,6 +81,7 @@ priv struct CompileContext {
   module_search_paths : Array[String]
   module_loader : ((String, Array[String]) -> ModuleSource?)?
   data_loader : ((String, Array[String]) -> ModuleSource?)?
+  home_dir : String?
 }
 
 ///|
@@ -117,6 +144,7 @@ fn default_compile_context(
     module_search_paths: clone_module_search_paths(),
     module_loader: host.module_loader,
     data_loader: host.data_loader,
+    home_dir: host.home_dir,
   }
 }
 
@@ -127,49 +155,12 @@ priv enum ModuleLoadResult {
 }
 
 ///|
-fn filter_constant_json_for_diagnostics(filter : Filter) -> Value? {
-  match filter {
-    Literal(v) => Some(v)
-    Add(left, right) =>
-      match
-        (
-          filter_constant_json_for_diagnostics(left),
-          filter_constant_json_for_diagnostics(right),
-        ) {
-        (Some(String(a)), Some(String(b))) => Some(Value::string(a + b))
-        _ => None
-      }
-    Array(items) => {
-      let values = []
-      for item in items {
-        match filter_constant_json_for_diagnostics(item) {
-          Some(value) => values.push(value)
-          None => return None
-        }
-      }
-      Some(Value::array(values))
-    }
-    Object(items) => {
-      let builder = JsonObjectBuilder::new()
-      for kv in items {
-        match filter_constant_json_for_diagnostics(kv.1) {
-          Some(value) => builder.set(kv.0, value)
-          None => return None
-        }
-      }
-      Some(builder.build_value())
-    }
-    _ => None
-  }
-}
-
-///|
 fn FilterCursor::parse_constant_object_metadata(
   ctx : FilterCursor,
   metadata : Filter,
   metadata_offset : Int32,
 ) -> Value raise FilterError {
-  match filter_constant_json_for_diagnostics(metadata) {
+  match filter_constant_value(metadata) {
     Some(value) =>
       match value {
         Object(_) => value
@@ -190,12 +181,36 @@ fn FilterCursor::parse_module_path_string(
   ctx : FilterCursor,
 ) -> String raise FilterError {
   ctx.skip_ws()
-  let path_offset = ctx.offset
-  if !(ctx.peek_char() is Some('\"')) {
-    ctx.invalid_char()
+  let token = match ctx.next_significant_token_at(ctx.offset) {
+    Some(token) => token
+    None => ctx.raise_eof_expecting(expecting="FORMAT or QQSTRING_START")
   }
-  let path_expr = ctx.parse_string_expr()
-  match filter_constant_json_for_diagnostics(path_expr) {
+  let path_offset = token.start
+  let path_expr = match token.name {
+    "QQSTRING_START" => {
+      ctx.offset = token.start
+      ctx.parse_string_expr()
+    }
+    "FORMAT" => {
+      let format_name = ctx.input
+        .exact_view(start=token.start, end=token.end)
+        .to_owned()
+      ctx.offset = token.end
+      ctx.skip_ws()
+      match ctx.next_significant_token_at(ctx.offset) {
+        Some(quote) if quote.name == "QQSTRING_START" => {
+          ctx.offset = quote.start
+          ctx.parse_format_string_expr(format_name)
+        }
+        Some(quote) =>
+          ctx.raise_expected_token_or_eof(Some(quote), "QQSTRING_START")
+        None => ctx.raise_eof_expecting(expecting="QQSTRING_START")
+      }
+    }
+    _ =>
+      ctx.raise_expected_token_or_eof(Some(token), "FORMAT or QQSTRING_START")
+  }
+  match filter_constant_value(path_expr) {
     Some(String(path)) => path
     _ => ctx.raise_diagnostic_at(path_offset, "Import path must be constant")
   }
@@ -265,19 +280,30 @@ fn lookup_module_source_in_registry(
 }
 
 ///|
+priv struct ResolvedModuleSource {
+  source : String
+  directory : String?
+  path : String?
+}
+
+///|
 fn lookup_module_source(
   compile_context : CompileContext,
   module_name : String,
   search_dirs : Array[String],
-) -> (String, String?)? {
+) -> ResolvedModuleSource? {
   match lookup_module_source_in_registry(compile_context, module_name) {
-    Some(source) => Some((source, None))
+    Some(source) => Some({ source, directory: None, path: None, })
     None =>
       match compile_context.module_loader {
         Some(module_loader) =>
           match module_loader(module_name, search_dirs) {
             Some(module_source) =>
-              Some((module_source.source, module_source.directory))
+              Some({
+                source: module_source.source,
+                directory: module_source.directory,
+                path: module_source.path,
+              })
             None => None
           }
         None => None
@@ -290,18 +316,22 @@ fn lookup_data_module_source(
   compile_context : CompileContext,
   module_name : String,
   search_dirs : Array[String],
-) -> (String, String?)? {
+) -> ResolvedModuleSource? {
   match compile_context.module_sources.get(module_name) {
-    Some(source) => Some((source, None))
+    Some(source) => Some({ source, directory: None, path: None, })
     None =>
       match compile_context.module_sources.get(module_name + ".json") {
-        Some(source) => Some((source, None))
+        Some(source) => Some({ source, directory: None, path: None, })
         None =>
           match compile_context.data_loader {
             Some(data_loader) =>
               match data_loader(module_name, search_dirs) {
                 Some(module_source) =>
-                  Some((module_source.source, module_source.directory))
+                  Some({
+                    source: module_source.source,
+                    directory: module_source.directory,
+                    path: module_source.path,
+                  })
                 None => None
               }
             None => None
@@ -680,12 +710,33 @@ fn load_data_module_value(
 ) -> Value? raise FilterError {
   match lookup_data_module_source(compile_context, module_name, search_dirs) {
     None => None
-    Some((source, _)) =>
+    Some(resolved) =>
       Some(
         if raw {
-          Value::string(source)
+          Value::string(resolved.source)
         } else {
-          Value::array(parse_json_data_values(source))
+          let values = try parse_json_data_values(resolved.source) catch {
+            Diagnostics(lines) => {
+              let detail = if lines.length() > 0 {
+                lines[0].message
+              } else {
+                ""
+              }
+              let label = match resolved.path {
+                Some(path) => path
+                None => module_name
+              }
+              raise Diagnostics([
+                diagnostic_raw(
+                  "error loading data file " + label + ": " + detail,
+                ),
+              ])
+            }
+            other => raise other
+          } noraise {
+            values => values
+          }
+          Value::array(values)
         },
       )
   }
@@ -732,10 +783,15 @@ fn FilterCursor::parse_optional_module_declaration(
   }
   ctx.skip_ws()
   let metadata_offset = ctx.offset
-  let metadata = ctx.parse_comma(allow_as=false)
-  let value = ctx.parse_constant_object_metadata(metadata, metadata_offset)
+  let metadata = ctx.parse_comma()
   ctx.skip_ws()
-  ctx.expect_char(';')
+  match ctx.next_significant_token_at(ctx.offset) {
+    Some(token) if token.name == "';'" => ctx.offset = token.end
+    Some(token) =>
+      ctx.raise_expected_token_or_eof(Some(token), "'|' or ',' or ';'")
+    None => ctx.raise_eof_expecting(expecting="'|' or ',' or ';'")
+  }
+  let value = ctx.parse_constant_object_metadata(metadata, metadata_offset)
   Some(value)
 }
 
@@ -750,27 +806,54 @@ fn FilterCursor::parse_import_decl(
   let mut is_data = false
   if is_import {
     ctx.skip_ws()
-    if !ctx.try_keyword("as") {
-      ctx.invalid_char()
+    match ctx.next_significant_token_at(ctx.offset) {
+      Some(token) if token.name == "as" => ctx.offset = token.end
+      Some(token) => ctx.raise_expected_token_or_eof(Some(token), "as")
+      None => ctx.raise_eof_expecting(expecting="as")
     }
     ctx.skip_ws()
-    if ctx.peek_char() is Some('$') {
-      ctx.read_char() |> ignore
-      is_data = true
+    match ctx.next_significant_token_at(ctx.offset) {
+      Some(token) if token.name == "BINDING" => {
+        ctx.offset = token.end
+        is_data = true
+        binding_alias = Some(
+          ctx.input.exact_view(start=token.start + 1, end=token.end).to_owned(),
+        )
+      }
+      Some(token) if token.name == "IDENT" => {
+        ctx.offset = token.end
+        binding_alias = Some(
+          ctx.input.exact_view(start=token.start, end=token.end).to_owned(),
+        )
+      }
+      Some(token) =>
+        ctx.raise_expected_token_or_eof(Some(token), "IDENT or BINDING")
+      None => ctx.raise_eof_expecting(expecting="IDENT or BINDING")
     }
-    binding_alias = Some(ctx.parse_identifier())
   }
   ctx.skip_ws()
   let mut metadata : Value? = None
+  let metadata_offset = ctx.offset
+  let mut metadata_filter : Filter? = None
   if !(ctx.peek_char() is Some(';')) {
-    let metadata_offset = ctx.offset
-    let metadata_filter = ctx.parse_comma(allow_as=false)
-    metadata = Some(
-      ctx.parse_constant_object_metadata(metadata_filter, metadata_offset),
-    )
+    metadata_filter = Some(ctx.parse_comma())
+    ctx.skip_ws()
+    match ctx.next_significant_token_at(ctx.offset) {
+      Some(token) if token.name == "';'" => ctx.offset = token.end
+      Some(token) =>
+        ctx.raise_expected_token_or_eof(Some(token), "'|' or ',' or ';'")
+      None => ctx.raise_eof_expecting(expecting="'|' or ',' or ';'")
+    }
+  } else {
+    ctx.expect_char(';')
   }
-  ctx.skip_ws()
-  ctx.expect_char(';')
+  match metadata_filter {
+    Some(filter) =>
+      metadata = Some(
+        ctx.parse_constant_object_metadata(filter, metadata_offset),
+      )
+    None => ()
+  }
   let builder = JsonObjectBuilder::new()
   match metadata {
     Some(Object(obj)) =>
@@ -798,45 +881,233 @@ fn FilterCursor::parse_import_decl(
 }
 
 ///|
+fn annotate_module_diagnostic(
+  diag : Diagnostic,
+  source : String,
+  source_path : String?,
+) -> Diagnostic {
+  let needs_annotation = diag.line > 0 &&
+    (match (diag.source_name, diag.source_line) {
+      (None, None) => true
+      _ => false
+    })
+  if needs_annotation {
+    {
+      ..diag,
+      source_name: source_path,
+      source_line: Some(
+        diagnostic_source_line_at(source.exact_view(), diag.line),
+      ),
+    }
+  } else {
+    diag
+  }
+}
+
+///|
+fn annotate_module_error(
+  err : FilterError,
+  source : String,
+  source_path : String?,
+) -> FilterError {
+  let annotate_lines = fn(lines : Array[Diagnostic]) {
+    lines.map(fn(diag) { annotate_module_diagnostic(diag, source, source_path) })
+  }
+  match err {
+    Diagnostics(lines) => Diagnostics(annotate_lines(lines))
+    InvalidChar(pos, _) =>
+      match filter_error_to_diagnostics(source.exact_view(), err) {
+        Some(lines) => Diagnostics(annotate_lines(lines))
+        None =>
+          Diagnostics([
+            annotate_module_diagnostic(
+              {
+                message: "syntax error, unexpected INVALID_CHARACTER",
+                line: pos.line,
+                column: pos.column,
+                caret_length: 1,
+                source_name: None,
+                source_line: None,
+              },
+              source,
+              source_path,
+            ),
+          ])
+      }
+    InvalidEof(pos) =>
+      match filter_error_to_diagnostics(source.exact_view(), err) {
+        Some(lines) => Diagnostics(annotate_lines(lines))
+        None =>
+          Diagnostics([
+            annotate_module_diagnostic(
+              {
+                message: "syntax error, unexpected end of file",
+                line: pos.line,
+                column: pos.column,
+                caret_length: 1,
+                source_name: None,
+                source_line: None,
+              },
+              source,
+              source_path,
+            ),
+          ])
+      }
+    InvalidNumber(pos, text) =>
+      Diagnostics([
+        annotate_module_diagnostic(
+          {
+            message: "Invalid number " + text,
+            line: pos.line,
+            column: pos.column,
+            caret_length: text.length(),
+            source_name: None,
+            source_line: None,
+          },
+          source,
+          source_path,
+        ),
+      ])
+  }
+}
+
+///|
+fn FilterCursor::parse_module_trailing_program(
+  ctx : FilterCursor,
+) -> Unit raise FilterError {
+  ctx.skip_ws()
+  if ctx.offset >= ctx.end_offset {
+    return
+  }
+  ignore(ctx.parse_comma())
+  ctx.skip_ws()
+  if ctx.offset < ctx.end_offset {
+    match ctx.next_significant_token_at(ctx.offset) {
+      Some(token) =>
+        ctx.raise_syntax_error_at(
+          token.start,
+          token.name,
+          expecting="end of file",
+        )
+      None =>
+        ctx.raise_syntax_error_at(
+          ctx.offset,
+          "end of file",
+          expecting="end of file",
+        )
+    }
+  }
+  raise Diagnostics([
+    diagnostic_raw(
+      "jq: error: library should only have function definitions, not a main expression",
+    ),
+  ])
+}
+
+///|
+fn FilterCursor::load_module_definitions_from_source(
+  ctx : FilterCursor,
+  module_name : String,
+  source : String,
+  source_dir : String?,
+  source_path : String?,
+  loading_stack : Array[(String, String?)],
+  search_dirs : Array[String],
+) -> ModuleLoadResult raise FilterError {
+  let nested_stack = loading_stack.copy()
+  nested_stack.push((module_name, source_path))
+  try {
+    let module_ctx = FilterCursor::make_with_compile_context(
+      source.exact_view(),
+      ctx.compile_context,
+    )
+    ignore(module_ctx.parse_optional_module_declaration())
+    let prefix = module_ctx.parse_module_prefix_with_stack(
+      nested_stack, search_dirs, source_dir,
+    )
+    match prefix.missing_module {
+      Some(missing_name) => Missing(missing_name)
+      None => {
+        let defs = module_ctx.parse_definition_prefix()
+        module_ctx.skip_ws()
+        if module_ctx.offset < module_ctx.end_offset {
+          module_ctx.parse_module_trailing_program()
+        }
+        let out = prefix.defs.copy()
+        append_defs(out, wrap_data_bindings_in_defs(defs, prefix.data_bindings))
+        Loaded(out)
+      }
+    }
+  } catch {
+    err => raise annotate_module_error(err, source, source_path)
+  } noraise {
+    value => value
+  }
+}
+
+///|
 fn FilterCursor::load_module_definitions(
   ctx : FilterCursor,
   module_name : String,
-  loading_stack : Array[String],
+  loading_stack : Array[(String, String?)],
   search_dirs : Array[String],
 ) -> ModuleLoadResult raise FilterError {
-  if loading_stack.contains(module_name) {
-    raise Diagnostics([diagnostic_raw("circular import of " + module_name)])
+  let mut circular = false
+  let mut circular_path : String? = None
+  for entry in loading_stack {
+    if entry.0 == module_name {
+      circular = true
+      circular_path = entry.1
+    }
+  }
+  if circular {
+    let label = match circular_path {
+      Some(path) => path
+      None => module_name
+    }
+    raise Diagnostics([diagnostic_raw("circular import of " + label)])
   }
   match lookup_module_source(ctx.compile_context, module_name, search_dirs) {
     None => Missing(module_name)
-    Some((source, source_dir)) => {
-      let nested_stack = loading_stack.copy()
-      nested_stack.push(module_name)
-      let module_ctx = FilterCursor::make_with_compile_context(
-        source.exact_view(),
-        ctx.compile_context,
+    Some(resolved) =>
+      ctx.load_module_definitions_from_source(
+        module_name,
+        resolved.source,
+        resolved.directory,
+        resolved.path,
+        loading_stack,
+        search_dirs,
       )
-      ignore(module_ctx.parse_optional_module_declaration())
-      let prefix = module_ctx.parse_module_prefix_with_stack(
-        nested_stack, search_dirs, source_dir,
-      )
-      match prefix.missing_module {
-        Some(missing_name) => Missing(missing_name)
-        None => {
-          let defs = module_ctx.parse_definition_prefix()
-          module_ctx.skip_ws()
-          if module_ctx.offset < module_ctx.end_offset {
-            module_ctx.invalid_char()
-          }
-          let out = prefix.defs.copy()
-          append_defs(
-            out,
-            wrap_data_bindings_in_defs(defs, prefix.data_bindings),
-          )
-          Loaded(out)
-        }
+  }
+}
+
+///|
+fn FilterCursor::load_implicit_home_module(
+  ctx : FilterCursor,
+) -> Array[(String, Array[String], Filter)] raise FilterError {
+  let home = match ctx.compile_context.home_dir {
+    Some(home) => home
+    None => return []
+  }
+  let loader = match ctx.compile_context.module_loader {
+    Some(loader) => loader
+    None => return []
+  }
+  match loader("", [home]) {
+    None => []
+    Some(module_source) =>
+      match
+        ctx.load_module_definitions_from_source(
+          "",
+          module_source.source,
+          module_source.directory,
+          module_source.path,
+          [],
+          ctx.compile_context.module_search_paths.copy(),
+        ) {
+        Loaded(defs) => defs
+        Missing(_) => []
       }
-    }
   }
 }
 
@@ -854,7 +1125,7 @@ fn FilterCursor::parse_module_prefix(
 ///|
 fn FilterCursor::parse_module_prefix_with_stack(
   ctx : FilterCursor,
-  loading_stack : Array[String],
+  loading_stack : Array[(String, String?)],
   search_dirs : Array[String],
   current_dir : String?,
 ) -> ModulePrefixResult raise FilterError {

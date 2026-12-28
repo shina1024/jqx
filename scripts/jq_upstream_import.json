@@ -15,6 +15,197 @@
   "case_overrides": [
     {
       "source_file": "jq.test",
+      "filter": "[strftime(\"%Y年%m月%d日 ✓\"), strflocaltime(\"%H時%M分 📅\")]",
+      "input": "[2015,5,30,15,19,2,2,180]",
+      "compat_status": "temporary_exception",
+      "compat_platforms": [
+        "win32"
+      ],
+      "compat_ledger_id": "jq-1.8.2-windows-strftime-unicode",
+      "compat_reason": "jq 1.8.2 on Windows can fail to format non-ASCII text under the active code page; jqx preserves Unicode",
+      "compat_removal_condition": "Windows jq release preserves Unicode format text across code pages",
+      "compat_stale_policy": "allow"
+    },
+    {
+      "source_file": "jq.test",
+      "filter": "[(\"+012015-03-05T23:51:47Z\", \"-000001-01-01T00:00:00Z\", \"+0020150305T235147Z\", \"+2025-03-05\", \"+02025-03-05\", \"+0002025-03-05\") | try fromdateiso8601 catch \"ERR\"]",
+      "input": "null",
+      "compat_status": "temporary_exception",
+      "compat_platforms": [],
+      "compat_ledger_id": "jq-1.8.2-iso-expanded-year",
+      "compat_reason": "jq 1.8.2 lacks support for padded and expanded ISO years; jqx follows the vendored fixture",
+      "compat_removal_condition": "latest jq release parses and formats expanded ISO years as specified by the fixture",
+      "compat_stale_policy": "fail"
+    },
+    {
+      "source_file": "jq.test",
+      "filter": "map(todate)",
+      "input": "[[1,0,1,0,0,0,0,0],[999,11,31,23,59,59,0,0],[1000,0,1,0,0,0,0,0],[1970,0,1,0,0,0,0,0],[9999,11,31,23,59,59,0,0],[10000,0,1,0,0,0,0,0],[12015,2,5,23,51,47,0,0],[1000000,0,1,0,0,0,0,0],[0,0,1,0,0,0,0,0],[-1,0,1,0,0,0,0,0]]",
+      "compat_status": "temporary_exception",
+      "compat_platforms": [],
+      "compat_ledger_id": "jq-1.8.2-iso-expanded-year",
+      "compat_reason": "jq 1.8.2 lacks support for padded and expanded ISO years; jqx follows the vendored fixture",
+      "compat_removal_condition": "latest jq release parses and formats expanded ISO years as specified by the fixture",
+      "compat_stale_policy": "fail"
+    },
+    {
+      "source_file": "optional.test",
+      "filter": "[-62135596800,-30641760000,253402300800,316995119507,-62167219200,-62198755200 | todate | [., fromdate]]",
+      "input": "null",
+      "compat_status": "temporary_exception",
+      "compat_platforms": [],
+      "compat_ledger_id": "jq-1.8.2-iso-expanded-year",
+      "compat_reason": "jq 1.8.2 lacks support for padded and expanded ISO years; jqx follows the vendored fixture",
+      "compat_removal_condition": "latest jq release parses and formats expanded ISO years as specified by the fixture",
+      "compat_stale_policy": "fail"
+    },
+    {
+      "source_file": "jq.test",
+      "filter": "[label $out | (1, break $out, 2)?, 3]",
+      "input": "null",
+      "compat_status": "temporary_exception",
+      "compat_platforms": [],
+      "compat_ledger_id": "jq-1.8.2-optional-break",
+      "compat_reason": "jq 1.8.2 catches break in the optional operator; jqx follows the vendored upstream fixture",
+      "compat_removal_condition": "latest jq release propagates break through the optional operator and matches the fixture",
+      "compat_stale_policy": "fail"
+    },
+    {
+      "source_file": "jq.test",
+      "filter": "[label $out | try (label $in | (1, break $in, 2)?, 3) catch ., 4]",
+      "input": "null",
+      "compat_status": "temporary_exception",
+      "compat_platforms": [],
+      "compat_ledger_id": "jq-1.8.2-optional-break",
+      "compat_reason": "jq 1.8.2 catches break in the optional operator; jqx follows the vendored upstream fixture",
+      "compat_removal_condition": "latest jq release propagates break through the optional operator and matches the fixture",
+      "compat_stale_policy": "fail"
+    },
+    {
+      "source_file": "jq.test",
+      "filter": ".[0:2] == .[1:3]",
+      "input": "[10,20,30]",
+      "compat_status": "temporary_exception",
+      "compat_platforms": [],
+      "compat_ledger_id": "jq-1.8.2-slice-offset",
+      "compat_reason": "jq 1.8.2 ignores offsets when comparing slices of the same array (#3802); jqx follows the vendored upstream fixture",
+      "compat_removal_condition": "latest jq release distinguishes slices at different offsets (#3802) and matches the fixture",
+      "compat_stale_policy": "fail"
+    },
+    {
+      "source_file": "jq.test",
+      "filter": "[.[0:2], .[1:3]] | unique",
+      "input": "[10,20,30]",
+      "compat_status": "temporary_exception",
+      "compat_platforms": [],
+      "compat_ledger_id": "jq-1.8.2-slice-offset",
+      "compat_reason": "jq 1.8.2 ignores offsets when comparing slices of the same array (#3802); jqx follows the vendored upstream fixture",
+      "compat_removal_condition": "latest jq release distinguishes slices at different offsets (#3802) and matches the fixture",
+      "compat_stale_policy": "fail"
+    },
+    {
+      "source_file": "jq.test",
+      "filter": "try delpaths([[.[0:2], 0], [.[1:3]]]) catch .",
+      "input": "[10,20,30]",
+      "compat_status": "temporary_exception",
+      "compat_platforms": [],
+      "compat_ledger_id": "jq-1.8.2-slice-offset",
+      "compat_reason": "jq 1.8.2 ignores offsets when comparing slices of the same array (#3802); jqx follows the vendored upstream fixture",
+      "compat_removal_condition": "latest jq release distinguishes slices at different offsets (#3802) and matches the fixture",
+      "compat_stale_policy": "fail"
+    },
+    {
+      "source_file": "jq.test",
+      "filter": "try strptime(\"%Y-%m-%d\") catch .",
+      "input": "\"2015-03-05\\u0000x\"",
+      "compat_status": "temporary_exception",
+      "compat_platforms": [],
+      "compat_ledger_id": "jq-1.8.2-datetime-nul",
+      "compat_reason": "jq 1.8.2 truncates datetime inputs or formats at NUL; jqx follows the vendored upstream fixture",
+      "compat_removal_condition": "latest jq release rejects embedded NUL in datetime inputs and formats and matches the fixture",
+      "compat_stale_policy": "fail"
+    },
+    {
+      "source_file": "jq.test",
+      "filter": "try strptime(\"%Y-%m-%d\\u0000x\") catch .",
+      "input": "\"2015-03-05\"",
+      "compat_status": "temporary_exception",
+      "compat_platforms": [],
+      "compat_ledger_id": "jq-1.8.2-datetime-nul",
+      "compat_reason": "jq 1.8.2 truncates datetime inputs or formats at NUL; jqx follows the vendored upstream fixture",
+      "compat_removal_condition": "latest jq release rejects embedded NUL in datetime inputs and formats and matches the fixture",
+      "compat_stale_policy": "fail"
+    },
+    {
+      "source_file": "jq.test",
+      "filter": "try strftime(\"%Y\\u0000%m\") catch .",
+      "input": "0",
+      "compat_status": "temporary_exception",
+      "compat_platforms": [],
+      "compat_ledger_id": "jq-1.8.2-datetime-nul",
+      "compat_reason": "jq 1.8.2 truncates datetime inputs or formats at NUL; jqx follows the vendored upstream fixture",
+      "compat_removal_condition": "latest jq release rejects embedded NUL in datetime inputs and formats and matches the fixture",
+      "compat_stale_policy": "fail"
+    },
+    {
+      "source_file": "jq.test",
+      "filter": "try strftime(\"%Y\\u0000%m\") catch .",
+      "input": "[2015,2,5,23,51,47,4,63]",
+      "compat_status": "temporary_exception",
+      "compat_platforms": [],
+      "compat_ledger_id": "jq-1.8.2-datetime-nul",
+      "compat_reason": "jq 1.8.2 truncates datetime inputs or formats at NUL; jqx follows the vendored upstream fixture",
+      "compat_removal_condition": "latest jq release rejects embedded NUL in datetime inputs and formats and matches the fixture",
+      "compat_stale_policy": "fail"
+    },
+    {
+      "source_file": "jq.test",
+      "filter": "try strflocaltime(\"%Y\\u0000%m\") catch .",
+      "input": "0",
+      "compat_status": "temporary_exception",
+      "compat_platforms": [],
+      "compat_ledger_id": "jq-1.8.2-datetime-nul",
+      "compat_reason": "jq 1.8.2 truncates datetime inputs or formats at NUL; jqx follows the vendored upstream fixture",
+      "compat_removal_condition": "latest jq release rejects embedded NUL in datetime inputs and formats and matches the fixture",
+      "compat_stale_policy": "fail"
+    },
+    {
+      "source_file": "jq.test",
+      "filter": "try strflocaltime(\"%Y\\u0000%m\") catch .",
+      "input": "[2015,2,5,23,51,47,4,63]",
+      "compat_status": "temporary_exception",
+      "compat_platforms": [],
+      "compat_ledger_id": "jq-1.8.2-datetime-nul",
+      "compat_reason": "jq 1.8.2 truncates datetime inputs or formats at NUL; jqx follows the vendored upstream fixture",
+      "compat_removal_condition": "latest jq release rejects embedded NUL in datetime inputs and formats and matches the fixture",
+      "compat_stale_policy": "fail"
+    },
+    {
+      "source_file": "optional.test",
+      "filter": "[67767976233532800, 67767977879755200, 67768036191676000 | [gmtime, todate, (gmtime | mktime)]]",
+      "input": "null",
+      "compat_status": "temporary_exception",
+      "compat_platforms": [],
+      "compat_ledger_id": "jq-1.8.2-tm-year-overflow",
+      "compat_reason": "jq 1.8.2 cannot reliably represent calendar years above INT_MAX; jqx follows the vendored upstream fixture",
+      "compat_removal_condition": "latest jq release preserves calendar years above INT_MAX for supported timestamps and matches the fixture",
+      "compat_stale_policy": "fail"
+    },
+    {
+      "source_file": "optional.test",
+      "filter": "(\"67767977879755200\" | try strptime(\"%s\") catch .) | (type == \"array\" and .[0] == 2147483700) or . == \"date \\\"67767977879755200\\\" does not match format \\\"%s\\\"\"",
+      "input": "null",
+      "compat_status": "temporary_exception",
+      "compat_platforms": [
+        "linux"
+      ],
+      "compat_ledger_id": "jq-1.8.2-tm-year-overflow",
+      "compat_reason": "jq 1.8.2 cannot reliably represent calendar years above INT_MAX; jqx follows the vendored upstream fixture",
+      "compat_removal_condition": "latest jq release preserves calendar years above INT_MAX for supported timestamps and matches the fixture",
+      "compat_stale_policy": "fail"
+    },
+    {
+      "source_file": "jq.test",
       "filter": "del(.[0][-6], .[-1][6]), del(.[-1][-6], .[0][6])",
       "input": "[[0,1,2,3,4,5,6,7,8,9]]",
       "compat_status": "temporary_exception",
