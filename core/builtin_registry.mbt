@@ -256,6 +256,7 @@ fn builtin_signature_supported(name : String, arity : Int32) -> Bool {
     "_strindices" | "__neg" => arity == 1
     "_slice" => arity == 2
     "_set_slice" => arity == 3
+    "__jqx_object_entry" => arity == 2
     _ => false
   }
 }

@@ -1,27 +1,4 @@
 ///|
-fn call_parse_non_negative_count(
-  value : Value,
-  negative_msg : String,
-) -> Int32? raise EvalError {
-  match value {
-    Number(n, _) =>
-      if n != n || n == @double.neg_infinity || n < 0.0 {
-        raise TypeError(negative_msg)
-      } else if n == @double.infinity || n > int32_max_double {
-        None
-      } else {
-        let count = n.to_int()
-        if count < 0 {
-          raise TypeError(negative_msg)
-        } else {
-          Some(count)
-        }
-      }
-    _ => raise TypeError("count must be a number")
-  }
-}
-
-///|
 fn call_parse_limit_count(
   value : Value,
   negative_msg : String,
@@ -75,40 +52,87 @@ fn call_parse_nth_index(value : Value) -> Int32? raise EvalError {
 }
 
 ///|
-fn combinations_from_groups(groups : Array[Array[Value]]) -> Array[Value] {
-  let out = []
-  let group_count = groups.length()
-  if group_count == 0 {
+fn combinations_collect(
+  input : Value,
+  out : Array[Value],
+) -> Unit raise EvalError {
+  let len = jq_length_number(input)
+  if len == 0.0 {
     out.push(Value::array([]))
-    return out
+    return
   }
-  for group in groups {
-    if group.length() == 0 {
-      return out
-    }
+  let first0 = jv_get_value(input, Value::number(0.0))
+  let root_items = match input {
+    Array(items) => items
+    _ => abort("unreachable: non-empty combinations input must be an array")
   }
-  let indexes = []
-  for _ in 0..<group_count {
-    indexes.push(0)
+  let level_count = root_items.length()
+  let first_choices = collection_values(first0)
+  if first_choices.length() == 0 {
+    return
   }
-  while true {
-    let combination = []
-    for i in 0..<group_count {
-      combination.push(groups[i][indexes[i]])
-    }
-    out.push(Value::array(combination))
-    let mut pos = group_count - 1
-    while pos >= 0 {
-      indexes[pos] += 1
-      if indexes[pos] < groups[pos].length() {
-        break
+  let choice_sets : Array[Array[Value]] = [first_choices]
+  let choice_indexes = [0]
+  let prefix = [first_choices[0]]
+  let mut level = 0
+  let mut descending = true
+  while level >= 0 {
+    if descending {
+      if level == level_count - 1 {
+        out.push(Value::array(prefix.copy()))
+        descending = false
+      } else {
+        let next_choices = collection_values(root_items[level + 1])
+        if next_choices.length() == 0 {
+          descending = false
+        } else {
+          level += 1
+          choice_sets.push(next_choices)
+          choice_indexes.push(0)
+          prefix.push(next_choices[0])
+        }
       }
-      indexes[pos] = 0
-      pos -= 1
+    } else {
+      let next_index = choice_indexes[level] + 1
+      if next_index < choice_sets[level].length() {
+        choice_indexes[level] = next_index
+        prefix[level] = choice_sets[level][next_index]
+        descending = true
+      } else {
+        choice_sets.pop() |> ignore
+        choice_indexes.pop() |> ignore
+        prefix.pop() |> ignore
+        level -= 1
+      }
     }
-    if pos < 0 {
-      break
+  }
+}
+
+///|
+fn combinations_nullary(input : Value) -> Array[Value] raise EvalError {
+  let out = []
+  combinations_collect(input, out)
+  out
+}
+
+///|
+fn combinations_with_count(
+  runtime : RuntimeContext,
+  input : Value,
+  count_filter : Filter,
+  env : Map[String, Value],
+) -> Array[Value] raise EvalError {
+  let counts = execute_with_runtime(runtime, count_filter, input, env)
+  let out = []
+  for count_value in counts {
+    let n = range_bound_number(count_value)
+    let groups = []
+    let mut current = 0.0
+    while !(current >= n) {
+      groups.push(input)
+      current += 1.0
     }
+    combinations_collect(Value::array(groups), out)
   }
   out
 }
@@ -117,43 +141,20 @@ fn combinations_from_groups(groups : Array[Array[Value]]) -> Array[Value] {
 fn truncate_stream_token(
   token : Value,
   selector : Value,
+  max_depth : Int32,
 ) -> Value? raise EvalError {
-  match token {
-    Array(entries) =>
-      if entries.length() == 2 {
-        match entries[0] {
-          Array(path) =>
-            if path.length() == 0 || path[0] != selector {
-              None
-            } else {
-              let trimmed = []
-              for i in 1..<path.length() {
-                trimmed.push(path[i])
-              }
-              Some(Value::array([Value::array(trimmed), entries[1]]))
-            }
-          _ => raise TypeError("truncate_stream token path must be an array")
-        }
-      } else if entries.length() == 1 {
-        match entries[0] {
-          Array(path) =>
-            if path.length() == 0 || path[0] != selector {
-              None
-            } else if path.length() == 1 {
-              None
-            } else {
-              let trimmed = []
-              for i in 1..<path.length() {
-                trimmed.push(path[i])
-              }
-              Some(Value::array([Value::array(trimmed)]))
-            }
-          _ => raise TypeError("truncate_stream token path must be an array")
-        }
-      } else {
-        raise TypeError("truncate_stream token must be [path] or [path, value]")
-      }
-    _ => raise TypeError("truncate_stream token must be an array")
+  let first = jv_get_value(token, Value::number(0.0))
+  let first_len = jq_length_value(first)
+  let keep = json_compare_pair(">", first_len, selector, max_depth)
+  match keep {
+    JTrue => {
+      let sliced = jv_get_value(
+        first,
+        slice_bounds_value(selector, Value::null()),
+      )
+      Some(setpath_on_input(token, [Value::number(0.0)], sliced))
+    }
+    _ => None
   }
 }
 
@@ -167,25 +168,24 @@ fn fromstream_tokens(tokens : Array[Value]) -> Array[Value] raise EvalError {
       current = Value::null()
       emit_next = false
     }
-    match token {
-      Array(entries) =>
-        if entries.length() == 2 {
-          match entries[0] {
-            Array(path) => {
-              emit_next = path.length() == 0
-              current = setpath_on_input(current, path, entries[1])
-            }
-            _ => raise TypeError("fromstream token path must be an array")
-          }
-        } else if entries.length() == 1 {
-          match entries[0] {
-            Array(path) => emit_next = path.length() == 1
-            _ => raise TypeError("fromstream token path must be an array")
-          }
-        } else {
-          raise TypeError("fromstream token must be [path] or [path, value]")
-        }
-      _ => raise TypeError("fromstream token must be an array")
+    let token_len = jq_length_value(token)
+    if json_equal_checked(token_len, Value::number(2.0)) {
+      let first = jv_get_value(token, Value::number(0.0))
+      let first_len = jq_length_value(first)
+      let next_emit = json_equal_checked(first_len, Value::number(0.0))
+      let path_suffix = json_add_pair(Value::array([Value::string("x")]), first)
+      let full_path = normalize_setpath_arg(path_suffix)
+      let path = []
+      for i in 1..<full_path.length() {
+        path.push(full_path[i])
+      }
+      let value = jv_get_value(token, Value::number(1.0))
+      current = setpath_on_input(current, path, value)
+      emit_next = next_emit
+    } else {
+      let first = jv_get_value(token, Value::number(0.0))
+      let first_len = jq_length_value(first)
+      emit_next = json_equal_checked(first_len, Value::number(1.0))
     }
     if emit_next {
       out.push(current)
@@ -863,62 +863,23 @@ fn dispatch_stream_builtin(
       }
     "combinations" =>
       if args.length() == 0 {
-        match input {
-          Array(groups_raw) => {
-            let groups = []
-            for entry in groups_raw {
-              match entry {
-                Array(group) => groups.push(group)
-                _ =>
-                  raise TypeError(
-                    "combinations input must be an array of arrays",
-                  )
-              }
-            }
-            Some(combinations_from_groups(groups))
-          }
-          _ => raise TypeError("combinations input must be an array")
-        }
+        Some(combinations_nullary(input))
       } else if args.length() == 1 {
-        match input {
-          Array(pool) => {
-            let counts = execute_with_runtime(runtime, args[0], input, env)
-            let out = []
-            for count_value in counts {
-              match
-                call_parse_non_negative_count(
-                  count_value, "combinations doesn't support negative count",
-                ) {
-                Some(count) => {
-                  let groups = []
-                  for _ in 0..<count {
-                    groups.push(pool)
-                  }
-                  for combo in combinations_from_groups(groups) {
-                    out.push(combo)
-                  }
-                }
-                None => ()
-              }
-            }
-            Some(out)
-          }
-          _ => raise TypeError("combinations input must be an array")
-        }
+        Some(combinations_with_count(runtime, input, args[0], env))
       } else {
         raise UnknownFunction("combinations")
       }
     "truncate_stream" =>
-      if args.length() == 0 {
+      if args.length() != 1 {
         raise UnknownFunction("truncate_stream")
       } else {
+        let tokens = execute_with_runtime(runtime, args[0], Value::null(), env)
         let out = []
-        for arg in args {
-          for token in execute_with_runtime(runtime, arg, input, env) {
-            match truncate_stream_token(token, input) {
-              Some(next) => out.push(next)
-              None => ()
-            }
+        for token in tokens {
+          match
+            truncate_stream_token(token, input, runtime.host.max_value_depth) {
+            Some(next) => out.push(next)
+            None => ()
           }
         }
         Some(out)

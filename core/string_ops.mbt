@@ -123,33 +123,30 @@ fn implode_array(a : Array[Value]) -> String raise EvalError {
   for v in a {
     match v {
       Number(n, _) =>
-        if n != n || n == @double.infinity || n == @double.neg_infinity {
+        if n != n {
           raise TypeError(
-            json_type_with_value(v) +
+            json_type_with_value_dump_trunc(v) +
             " can't be imploded, unicode codepoint needs to be numeric",
           )
         } else {
-          let code = n.to_int()
-          let ch = codepoint_or_replacement(code)
+          let truncated = n.trunc()
+          let ch = if truncated < 0.0 ||
+            truncated > 1114111.0 ||
+            (truncated >= 55296.0 && truncated <= 57343.0) {
+            '\u{fffd}'
+          } else {
+            truncated.to_int().unsafe_to_char()
+          }
           buf.write_char(ch)
         }
       _ =>
         raise TypeError(
-          json_type_with_value(v) +
+          json_type_with_value_dump_trunc(v) +
           " can't be imploded, unicode codepoint needs to be numeric",
         )
     }
   }
   buf.to_string()
-}
-
-///|
-fn codepoint_or_replacement(code : Int32) -> Char {
-  if code < 0 || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF) {
-    '\u{fffd}'
-  } else {
-    code.unsafe_to_char()
-  }
 }
 
 ///|

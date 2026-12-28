@@ -16,6 +16,11 @@ fn json_type_with_value(j : Value) -> String {
 }
 
 ///|
+fn json_type_with_value_dump_trunc(j : Value) -> String {
+  json_type_name(j) + " (" + json_value_dump_trunc(j) + ")"
+}
+
+///|
 fn json_value_preview(s : String) -> String {
   let max_preview = 26
   if s.length() <= max_preview {
@@ -123,6 +128,39 @@ fn json_number_abs_value(n : Double, repr : String?) -> Value {
         None => json_number_value(builtin_fabs_number(n))
       }
     None => json_number_value(builtin_fabs_number(n))
+  }
+}
+
+///|
+fn json_number_length_value(n : Double, repr : String?) -> Value {
+  match repr {
+    Some(s) =>
+      match decimal_length_abs_repr(s) {
+        Some(next_repr) => Value::number(builtin_fabs_number(n), repr=next_repr)
+        None => json_number_value(builtin_fabs_number(n))
+      }
+    None => json_number_value(builtin_fabs_number(n))
+  }
+}
+
+///|
+fn jq_length_value(input : Value) -> Value raise EvalError {
+  match input {
+    Array(a) => Value::number(a.length().to_double())
+    Object(o) => Value::number(o.length().to_double())
+    String(s) => Value::number(string_codepoint_length(s).to_double())
+    JNull => Value::number(0.0)
+    Number(n, repr) => json_number_length_value(n, repr)
+    JTrue | JFalse =>
+      raise TypeError(json_type_with_value_dump_trunc(input) + " has no length")
+  }
+}
+
+///|
+fn jq_length_number(input : Value) -> Double raise EvalError {
+  match jq_length_value(input) {
+    Number(n, _) => n
+    _ => abort("unreachable: jq_length_value must return a number")
   }
 }
 

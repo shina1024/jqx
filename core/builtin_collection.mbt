@@ -7,11 +7,6 @@ fn index_object_key(value : Value) -> String {
 }
 
 ///|
-fn by_key_from_values(values : Array[Value]) -> Value {
-  Value::array(values)
-}
-
-///|
 fn collection_iter_values(input : Value) -> Array[Value] raise EvalError {
   match input {
     Array(items) => items
@@ -23,6 +18,45 @@ fn collection_iter_values(input : Value) -> Array[Value] raise EvalError {
       out
     }
     _ => raise TypeError("Cannot iterate over " + json_type_with_value(input))
+  }
+}
+
+///|
+fn keyed_collection_values(
+  runtime : RuntimeContext,
+  input : Value,
+  key_filter : Filter,
+  env : Map[String, Value],
+  type_error_message : String,
+) -> Array[(Value, Value)] raise EvalError {
+  match input {
+    Array(a) => {
+      let keyed = []
+      for v in a {
+        let key_values = execute_with_runtime(runtime, key_filter, v, env)
+        keyed.push((Value::array(key_values), v))
+      }
+      keyed
+    }
+    Object(o) => {
+      let mapped = []
+      for kv in object_entries_in_order(o) {
+        mapped.push(
+          Value::array(execute_with_runtime(runtime, key_filter, kv.1, env)),
+        )
+      }
+      raise TypeError(
+        json_type_with_value_dump_trunc(input) +
+        " and " +
+        json_type_with_value_dump_trunc(Value::array(mapped)) +
+        " " +
+        type_error_message,
+      )
+    }
+    _ =>
+      raise TypeError(
+        "Cannot iterate over " + json_type_with_value_dump_trunc(input),
+      )
   }
 }
 
@@ -69,6 +103,46 @@ fn dispatch_collection_builtin(
   env : Map[String, Value],
 ) -> Array[Value]? raise EvalError {
   match name {
+    "__jqx_object_entry" =>
+      if args.length() != 2 {
+        raise UnknownFunction("__jqx_object_entry")
+      } else {
+        let out = []
+        let key_filter = args[0]
+        let value_filter = args[1]
+        let entry_input = Value::object(Map([]))
+        let emit_key : (Value) -> Bool raise EvalError = fn(
+          key,
+        ) raise EvalError {
+          let emit_value : (Value) -> Bool raise EvalError = fn(
+            value,
+          ) raise EvalError {
+            match key {
+              String(name) =>
+                out.push(Value::object_from_entries([(name, value)]))
+              _ =>
+                raise TypeError(
+                  "Cannot use " +
+                  json_type_with_value_dump_trunc(key) +
+                  " as object key",
+                )
+            }
+            false
+          }
+          ignore(
+            eval_filter(runtime, value_filter, entry_input, env, emit_value),
+          )
+          false
+        }
+        try
+          ignore(eval_filter(runtime, key_filter, entry_input, env, emit_key))
+        catch {
+          err => raise_with_prefix(out, err)
+        } noraise {
+          _ => ()
+        }
+        Some(out)
+      }
     "contains" =>
       if args.length() != 1 {
         raise UnknownFunction("contains")
@@ -230,141 +304,109 @@ fn dispatch_collection_builtin(
       if args.length() != 1 {
         raise UnknownFunction("sort_by")
       } else {
-        match input {
-          Array(a) => {
-            let keyed = []
-            let key_filter = args[0]
-            for v in a {
-              let key_values = execute_with_runtime(runtime, key_filter, v, env)
-              let key = by_key_from_values(key_values)
-              keyed.push((key, v))
-            }
-            let sorted = sort_keyed_pairs(keyed)
-            let out = []
-            for kv in sorted {
-              out.push(kv.1)
-            }
-            Some([Value::array(out)])
-          }
-          _ =>
-            raise TypeError(
-              "Cannot iterate over " + json_type_with_value(input),
-            )
+        let keyed = keyed_collection_values(
+          runtime,
+          input,
+          args[0],
+          env,
+          "cannot be sorted, as they are not both arrays",
+        )
+        let sorted = sort_keyed_pairs(keyed)
+        let out = []
+        for kv in sorted {
+          out.push(kv.1)
         }
+        Some([Value::array(out)])
       }
     "group_by" =>
       if args.length() != 1 {
         raise UnknownFunction("group_by")
       } else {
-        match input {
-          Array(a) => {
-            let keyed = []
-            let key_filter = args[0]
-            for v in a {
-              let key_values = execute_with_runtime(runtime, key_filter, v, env)
-              let key = by_key_from_values(key_values)
-              keyed.push((key, v))
-            }
-            let sorted = sort_keyed_pairs(keyed)
-            let groups = []
-            let mut current : Array[Value] = []
-            let mut current_key = Value::null()
-            let mut has_current = false
-            for kv in sorted {
-              if !has_current ||
-                compare_json(
-                  current_key,
-                  kv.0,
-                  max_depth=runtime.host.max_value_depth,
-                ) !=
-                0 {
-                if has_current {
-                  groups.push(Value::array(current))
-                }
-                current = []
-                current_key = kv.0
-                has_current = true
-              }
-              current.push(kv.1)
-            }
+        let keyed = keyed_collection_values(
+          runtime,
+          input,
+          args[0],
+          env,
+          "cannot be sorted, as they are not both arrays",
+        )
+        let sorted = sort_keyed_pairs(keyed)
+        let groups = []
+        let mut current : Array[Value] = []
+        let mut current_key = Value::null()
+        let mut has_current = false
+        for kv in sorted {
+          if !has_current ||
+            compare_json(
+              current_key,
+              kv.0,
+              max_depth=runtime.host.max_value_depth,
+            ) !=
+            0 {
             if has_current {
               groups.push(Value::array(current))
             }
-            Some([Value::array(groups)])
+            current = []
+            current_key = kv.0
+            has_current = true
           }
-          _ =>
-            raise TypeError(
-              "Cannot iterate over " + json_type_with_value(input),
-            )
+          current.push(kv.1)
         }
+        if has_current {
+          groups.push(Value::array(current))
+        }
+        Some([Value::array(groups)])
       }
     "min_by" =>
       if args.length() != 1 {
         raise UnknownFunction("min_by")
       } else {
-        match input {
-          Array(a) =>
-            Some([
-              minmax_by_json_array(runtime, a, args[0], env, choose_max=false),
-            ])
-          _ =>
-            raise TypeError(
-              "Cannot iterate over " + json_type_with_value(input),
-            )
-        }
+        let keyed = keyed_collection_values(
+          runtime,
+          input,
+          args[0],
+          env,
+          "cannot be iterated over",
+        )
+        Some([minmax_by_keyed(keyed, choose_max=false)])
       }
     "max_by" =>
       if args.length() != 1 {
         raise UnknownFunction("max_by")
       } else {
-        match input {
-          Array(a) =>
-            Some([
-              minmax_by_json_array(runtime, a, args[0], env, choose_max=true),
-            ])
-          _ =>
-            raise TypeError(
-              "Cannot iterate over " + json_type_with_value(input),
-            )
-        }
+        let keyed = keyed_collection_values(
+          runtime,
+          input,
+          args[0],
+          env,
+          "cannot be iterated over",
+        )
+        Some([minmax_by_keyed(keyed, choose_max=true)])
       }
     "unique_by" =>
       if args.length() != 1 {
         raise UnknownFunction("unique_by")
       } else {
-        match input {
-          Array(a) => {
-            let keyed = []
-            let key_filter = args[0]
-            for v in a {
-              let key_values = execute_with_runtime(runtime, key_filter, v, env)
-              let key = by_key_from_values(key_values)
-              keyed.push((key, v))
-            }
-            let sorted = sort_keyed_pairs(keyed)
-            let out = []
-            let mut prev_key = Value::null()
-            let mut has_prev = false
-            for kv in sorted {
-              if !has_prev ||
-                compare_json(
-                  prev_key,
-                  kv.0,
-                  max_depth=runtime.host.max_value_depth,
-                ) !=
-                0 {
-                out.push(kv.1)
-                prev_key = kv.0
-                has_prev = true
-              }
-            }
-            Some([Value::array(out)])
+        let keyed = keyed_collection_values(
+          runtime,
+          input,
+          args[0],
+          env,
+          "cannot be sorted, as they are not both arrays",
+        )
+        let sorted = sort_keyed_pairs(keyed)
+        let out = []
+        let mut prev_key = Value::null()
+        let mut has_prev = false
+        for kv in sorted {
+          if !has_prev ||
+            compare_json(prev_key, kv.0, max_depth=runtime.host.max_value_depth) !=
+            0 {
+            out.push(kv.1)
+            prev_key = kv.0
+            has_prev = true
           }
-          _ =>
-            raise TypeError(
-              "Cannot iterate over " + json_type_with_value(input),
-            )
         }
+        Some([Value::array(out)])
       }
     "bsearch" =>
       if args.length() != 1 {

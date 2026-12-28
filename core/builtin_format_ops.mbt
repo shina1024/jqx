@@ -81,6 +81,8 @@ fn format_csv_field_string(input : String) -> String {
   for ch in input {
     if ch == '\"' {
       buf.write_string("\"\"")
+    } else if ch.to_int() == 0 {
+      buf.write_string("\\0")
     } else {
       buf.write_char(ch)
     }
@@ -97,7 +99,9 @@ fn format_csv_scalar(value : Value) -> String raise EvalError {
     Number(n, _) => if n != n { "" } else { value.to_json_string() }
     JTrue | JFalse => value.to_json_string()
     _ =>
-      raise TypeError("@csv only supports null, booleans, numbers, and strings")
+      raise TypeError(
+        json_type_with_value_dump_trunc(value) + " is not valid in a csv row",
+      )
   }
 }
 
@@ -113,6 +117,8 @@ fn format_tsv_escape(input : String) -> String {
       buf.write_string("\\r")
     } else if ch == '\n' {
       buf.write_string("\\n")
+    } else if ch.to_int() == 0 {
+      buf.write_string("\\0")
     } else {
       buf.write_char(ch)
     }
@@ -128,7 +134,9 @@ fn format_tsv_scalar(value : Value) -> String raise EvalError {
     Number(n, _) => if n != n { "" } else { value.to_json_string() }
     JTrue | JFalse => value.to_json_string()
     _ =>
-      raise TypeError("@tsv only supports null, booleans, numbers, and strings")
+      raise TypeError(
+        json_type_with_value_dump_trunc(value) + " is not valid in a csv row",
+      )
   }
 }
 
@@ -145,7 +153,11 @@ fn format_csv_row(input : Value) -> String raise EvalError {
       }
       buf.to_string()
     }
-    _ => raise TypeError("@csv input must be an array")
+    _ =>
+      raise TypeError(
+        json_type_with_value_dump_trunc(input) +
+        " cannot be csv-formatted, only array",
+      )
   }
 }
 
@@ -162,7 +174,11 @@ fn format_tsv_row(input : Value) -> String raise EvalError {
       }
       buf.to_string()
     }
-    _ => raise TypeError("@tsv input must be an array")
+    _ =>
+      raise TypeError(
+        json_type_with_value_dump_trunc(input) +
+        " cannot be tsv-formatted, only array",
+      )
   }
 }
 

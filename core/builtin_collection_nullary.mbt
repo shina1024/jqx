@@ -4,16 +4,7 @@ fn dispatch_nullary_collection_builtin(
   input : Value,
 ) -> Array[Value]? raise EvalError {
   let out = match name {
-    "length" =>
-      match input {
-        Array(a) => [Value::number(a.length().to_double())]
-        Object(o) => [Value::number(o.length().to_double())]
-        String(s) => [Value::number(string_codepoint_length(s).to_double())]
-        JNull => [Value::number(0.0)]
-        Number(n, repr) => [json_number_abs_value(n, repr)]
-        _ =>
-          raise TypeError("Cannot get length of " + json_type_with_value(input))
-      }
+    "length" => [jq_length_value(input)]
     "keys" =>
       match input {
         Object(o) => {
@@ -94,21 +85,7 @@ fn dispatch_nullary_collection_builtin(
       [Value::boolean(ok)]
     }
     "flatten" => [flatten_default(input)]
-    "combinations" =>
-      match input {
-        Array(groups_raw) => {
-          let groups = []
-          for entry in groups_raw {
-            match entry {
-              Array(group) => groups.push(group)
-              _ =>
-                raise TypeError("combinations input must be an array of arrays")
-            }
-          }
-          combinations_from_groups(groups)
-        }
-        _ => raise TypeError("combinations input must be an array")
-      }
+    "combinations" => combinations_nullary(input)
     "transpose" => [transpose_json(input)]
     "to_entries" => [to_entries_json(input)]
     "from_entries" => [from_entries_json(input)]
@@ -117,7 +94,7 @@ fn dispatch_nullary_collection_builtin(
         Array(a) => [Value::array(sort_json_array(a))]
         _ =>
           raise TypeError(
-            json_type_with_value(input) +
+            json_type_with_value_dump_trunc(input) +
             " cannot be sorted, as it is not an array",
           )
       }
@@ -126,9 +103,9 @@ fn dispatch_nullary_collection_builtin(
         Array(a) => [min_json_array(a)]
         _ =>
           raise TypeError(
-            json_type_with_value(input) +
+            json_type_with_value_dump_trunc(input) +
             " and " +
-            json_type_with_value(input) +
+            json_type_with_value_dump_trunc(input) +
             " cannot be iterated over",
           )
       }
@@ -137,9 +114,9 @@ fn dispatch_nullary_collection_builtin(
         Array(a) => [max_json_array(a)]
         _ =>
           raise TypeError(
-            json_type_with_value(input) +
+            json_type_with_value_dump_trunc(input) +
             " and " +
-            json_type_with_value(input) +
+            json_type_with_value_dump_trunc(input) +
             " cannot be iterated over",
           )
       }
@@ -148,43 +125,11 @@ fn dispatch_nullary_collection_builtin(
         Array(a) => [Value::array(unique_sorted_json_array(sort_json_array(a)))]
         _ =>
           raise TypeError(
-            json_type_with_value(input) +
+            json_type_with_value_dump_trunc(input) +
             " cannot be sorted, as it is not an array",
           )
       }
-    "reverse" =>
-      match input {
-        Array(a) => {
-          let out = []
-          for i in 0..<a.length() {
-            out.push(a[a.length() - 1 - i])
-          }
-          [Value::array(out)]
-        }
-        JNull => [Value::array([])]
-        Number(n, _) =>
-          if n == 0.0 {
-            [Value::array([])]
-          } else {
-            index_type_error(input, Value::number(0.0))
-          }
-        String(s) => {
-          let len = string_codepoint_length(s)
-          if len == 0 {
-            [Value::array([])]
-          } else {
-            index_type_error(input, Value::number((len - 1).to_double()))
-          }
-        }
-        Object(o) =>
-          if o.length() == 0 {
-            [Value::array([])]
-          } else {
-            index_type_error(input, Value::number(0.0))
-          }
-        JTrue | JFalse =>
-          raise TypeError(json_type_with_value(input) + " has no length")
-      }
+    "reverse" => [reverse_json(input)]
     _ => return None
   }
   Some(out)

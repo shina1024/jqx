@@ -303,3 +303,14 @@ fn decimal_abs_repr(raw : String) -> String? {
     decimal_canonical_repr(raw)
   }
 }
+
+///|
+/// jq's `length` on a number uses `jv_number_abs`, which always clears the
+/// sign, including for zero values (`-0` becomes `0`, `-0.0` becomes `0.0`).
+fn decimal_length_abs_repr(raw : String) -> String? {
+  if raw.has_prefix("-") {
+    decimal_canonical_repr(raw.exact_view(start=1, end=raw.length()).to_owned())
+  } else {
+    decimal_canonical_repr(raw)
+  }
+}

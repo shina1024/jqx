@@ -1171,10 +1171,9 @@ fn FilterCursor::lower_object_item_filter(
   } else {
     Filter::pipe(input_var, value_filter)
   }
-  let path = Filter::Array([key_var])
   let set_expr = Filter::pipe(
     Filter::literal(Value::object(Map([]))),
-    Filter::call("setpath", [path, value_on_input]),
+    Filter::call("__jqx_object_entry", [key_var, value_on_input]),
   )
   Filter::as_(
     Filter::identity(),

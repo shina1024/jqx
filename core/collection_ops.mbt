@@ -9,127 +9,110 @@ fn collection_values(input : Value) -> Array[Value] raise EvalError {
       }
       out
     }
-    _ => raise TypeError("Cannot iterate over " + json_type_with_value(input))
+    _ =>
+      raise TypeError(
+        "Cannot iterate over " + json_type_with_value_dump_trunc(input),
+      )
   }
 }
 
 ///|
-fn flatten_array_full(a : Array[Value]) -> Array[Value] {
+fn flatten_sub_one(depth : Value) -> Value raise EvalError {
+  match depth {
+    Number(n, _) => json_number_value(n - 1.0)
+    _ =>
+      raise TypeError(
+        json_type_with_value_dump_trunc(depth) +
+        " and number (1) cannot be subtracted",
+      )
+  }
+}
+
+///|
+fn flatten_collect(
+  input : Value,
+  depth : Value,
+  check_negative : Bool,
+) -> Value raise EvalError {
+  if check_negative && compare_json(depth, Value::number(0.0)) < 0 {
+    raise TypeError("flatten depth must not be negative")
+  }
+  let root = collection_values(input)
   let out = []
-  let pending = []
-  a.rev_each(v => pending.push(v))
-  while pending.length() > 0 {
-    let v = pending.pop().unwrap()
-    match v {
-      Array(inner) => inner.rev_each(x => pending.push(x))
-      _ => out.push(v)
-    }
+  let stack : Array[(Value, Value)] = []
+  for i = root.length() - 1; i >= 0; i = i - 1 {
+    stack.push((root[i], depth))
   }
-  out
-}
-
-///|
-fn flatten_array_depth(a : Array[Value], depth : Int32) -> Array[Value] {
-  if depth <= 0 {
-    a
-  } else {
-    let out = []
-    let pending = []
-    a.rev_each(v => pending.push((v, depth)))
-    while pending.length() > 0 {
-      let (v, remaining) = pending.pop().unwrap()
-      match v {
-        Array(inner) =>
-          if remaining > 0 {
-            inner.rev_each(x => pending.push((x, remaining - 1)))
-          } else {
-            out.push(v)
+  while stack.length() > 0 {
+    let (item, current_depth) = stack.pop().unwrap()
+    match item {
+      Array(inner) =>
+        if !json_equal_checked(current_depth, Value::number(0.0)) {
+          let next_depth = flatten_sub_one(current_depth)
+          for i = inner.length() - 1; i >= 0; i = i - 1 {
+            stack.push((inner[i], next_depth))
           }
-        _ => out.push(v)
-      }
+        } else {
+          out.push(item)
+        }
+      _ => out.push(item)
     }
-    out
   }
+  Value::array(out)
 }
 
 ///|
 fn flatten_default(input : Value) -> Value raise EvalError {
-  match input {
-    Array(a) => Value::array(flatten_array_full(a))
-    _ => raise TypeError("Cannot iterate over " + json_type_with_value(input))
-  }
+  flatten_collect(input, Value::number(-1.0), false)
 }
 
 ///|
 fn flatten_with_depth(input : Value, depth : Value) -> Value raise EvalError {
-  match input {
-    Array(a) =>
-      match depth {
-        Number(n, _) =>
-          if n != n || n == @double.neg_infinity || n < 0.0 {
-            raise TypeError("flatten depth must not be negative")
-          } else if n == @double.infinity {
-            Value::array(flatten_array_full(a))
-          } else {
-            let d = n.to_int()
-            if d.to_double() == n {
-              Value::array(flatten_array_depth(a, d))
-            } else {
-              // jq behavior: non-integer positive depths flatten fully.
-              Value::array(flatten_array_full(a))
-            }
-          }
-        String(_) =>
-          raise TypeError(
-            json_type_with_value(depth) + " and number (1) cannot be subtracted",
-          )
-        _ => raise TypeError("flatten depth must not be negative")
-      }
-    _ => raise TypeError("Cannot iterate over " + json_type_with_value(input))
-  }
+  flatten_collect(input, depth, true)
 }
 
 ///|
-fn transpose_row_length(row : Value) -> Int32 raise EvalError {
-  match row {
-    Array(a) => a.length()
-    Object(o) => o.length()
-    String(s) => string_codepoint_length(s)
-    JNull => 0
-    Number(n, _) => if n == 0.0 { 0 } else { 1 }
-    JTrue | JFalse =>
-      raise TypeError(json_type_with_value(row) + " has no length")
+fn reverse_json(input : Value) -> Value raise EvalError {
+  let len = jq_length_number(input)
+  let out = []
+  let mut current = 0.0
+  while !(current >= len) {
+    let index = len - 1.0 - current
+    out.push(jv_get_value(input, json_number_value(index)))
+    current += 1.0
   }
-}
-
-///|
-fn transpose_row_index(row : Value, i : Int32) -> Value raise EvalError {
-  jv_get_value(row, Value::number(i.to_double()))
+  Value::array(out)
 }
 
 ///|
 fn transpose_json(input : Value) -> Value raise EvalError {
-  match input {
-    Array(rows) => {
-      let mut max_len = 0
-      for row in rows {
-        let n = transpose_row_length(row)
-        if n > max_len {
-          max_len = n
-        }
-      }
-      let out = []
-      for i in 0..<max_len {
-        let col = []
-        for row in rows {
-          col.push(transpose_row_index(row, i))
-        }
-        out.push(Value::array(col))
-      }
-      Value::array(out)
-    }
-    _ => raise TypeError("Cannot iterate over " + json_type_with_value(input))
+  let rows = collection_values(input)
+  let lengths = []
+  for row in rows {
+    lengths.push(jq_length_value(row))
   }
+  let max_value = if lengths.length() == 0 {
+    Value::null()
+  } else {
+    max_json_array(lengths)
+  }
+  let max_len = match max_value {
+    JNull | JFalse => 0.0
+    Number(n, _) => n
+    _ => 0.0
+  }
+  let out = []
+  let mut i = 0.0
+  while !(i >= max_len) {
+    let key = json_number_value(i)
+    let col = []
+    for row in rows {
+      col.push(jv_get_value(row, key))
+    }
+    out.push(Value::array(col))
+    i += 1.0
+  }
+  Value::array(out)
 }
 
 ///|
@@ -165,57 +148,43 @@ fn to_entries_json(input : Value) -> Value raise EvalError {
 
 ///|
 fn entry_key_value(entry : Value) -> (Value, Value) raise EvalError {
-  match entry {
-    Object(o) => {
-      let key = match o.get("key") {
-        Some(v) => v
-        None =>
-          match o.get("Key") {
-            Some(v) => v
-            None =>
-              match o.get("name") {
-                Some(v) => v
-                None =>
-                  match o.get("Name") {
-                    Some(v) => v
-                    None => Value::null()
-                  }
-              }
+  let key = match jv_field_access(entry, "key") {
+    Some(v) if is_truthy(v) => v
+    _ =>
+      match jv_field_access(entry, "Key") {
+        Some(v) if is_truthy(v) => v
+        _ =>
+          match jv_field_access(entry, "name") {
+            Some(v) if is_truthy(v) => v
+            _ => jv_field_access(entry, "Name").unwrap_or(Value::null())
           }
       }
-      let value = match o.get("value") {
-        Some(v) => v
-        None =>
-          match o.get("Value") {
-            Some(v) => v
-            None => Value::null()
-          }
-      }
-      (key, value)
-    }
-    _ => index_type_error(entry, Value::string("key"))
   }
+  let value = if has_key(entry, Value::string("value")) {
+    jv_field_access(entry, "value").unwrap_or(Value::null())
+  } else {
+    jv_field_access(entry, "Value").unwrap_or(Value::null())
+  }
+  (key, value)
 }
 
 ///|
 fn from_entries_json(input : Value) -> Value raise EvalError {
-  match input {
-    Array(a) => {
-      let builder = JsonObjectBuilder::new()
-      for entry in a {
-        let (key, value) = entry_key_value(entry)
-        match key {
-          String(name) => builder.set(name, value)
-          _ =>
-            raise TypeError(
-              "Cannot use " + json_type_with_value(key) + " as object key",
-            )
-        }
-      }
-      builder.build_value()
+  let entries = collection_values(input)
+  let builder = JsonObjectBuilder::new()
+  for entry in entries {
+    let (key, value) = entry_key_value(entry)
+    match key {
+      String(name) => builder.set(name, value)
+      _ =>
+        raise TypeError(
+          "Cannot use " +
+          json_type_with_value_dump_trunc(key) +
+          " as object key",
+        )
     }
-    _ => raise TypeError("Cannot iterate over " + json_type_with_value(input))
   }
+  builder.build_value()
 }
 
 ///|
@@ -417,32 +386,26 @@ fn max_json_array(a : Array[Value]) -> Value raise EvalError {
 }
 
 ///|
-fn minmax_by_json_array(
-  runtime : RuntimeContext,
-  a : Array[Value],
-  key_filter : Filter,
-  env : Map[String, Value],
+fn minmax_by_keyed(
+  keyed : Array[(Value, Value)],
   choose_max~ : Bool,
 ) -> Value raise EvalError {
-  if a.length() == 0 {
+  if keyed.length() == 0 {
     return Value::null()
   }
-  fn key_for(value : Value) -> Value raise EvalError {
-    Value::array(execute_with_runtime(runtime, key_filter, value, env))
-  }
-  let mut best_value = a[0]
-  let mut best_key = key_for(best_value)
-  for i in 1..<a.length() {
-    let v = a[i]
-    let key = key_for(v)
+  let mut best_value = keyed[0].1
+  let mut best_key = keyed[0].0
+  for i in 1..<keyed.length() {
+    let value = keyed[i].1
+    let key = keyed[i].0
     let cmp = compare_json(key, best_key)
     if choose_max {
       if cmp >= 0 {
-        best_value = v
+        best_value = value
         best_key = key
       }
     } else if cmp < 0 {
-      best_value = v
+      best_value = value
       best_key = key
     }
   }
